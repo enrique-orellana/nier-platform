@@ -54,6 +54,8 @@ export default function ResultCard({
   workflowStatus = "not_reviewed",
   workflowStatusSaving = false,
   onWorkflowStatusChange,
+  onDeleteClip,
+  clipDeleteSaving = false,
   editorOpen = false,
   editorVersionId = null,
   onEditorOpen,
@@ -821,6 +823,8 @@ export default function ResultCard({
       <ClipControlsModal
         isOpen={showControlsModal}
         onClose={() => setShowControlsModal(false)}
+        onDeleteClip={onDeleteClip}
+        clipDeleteSaving={clipDeleteSaving}
         clip={clip}
         index={index}
         jobId={jobId}

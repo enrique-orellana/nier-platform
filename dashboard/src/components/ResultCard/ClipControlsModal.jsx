@@ -1,5 +1,5 @@
 import React from "react";
-import { Sliders, X, Film, Copy, Sparkles } from "lucide-react";
+import { Sliders, X, Film, Copy, Sparkles, Trash2 } from "lucide-react";
 import ClipRenderControls from "../ClipRenderControls";
 import CardContent from "./CardContent";
 import CardActions from "./CardActions";
@@ -16,6 +16,8 @@ import {
 export default function ClipControlsModal({
   isOpen,
   onClose,
+  onDeleteClip,
+  clipDeleteSaving = false,
   clip,
   index,
   masterDuration,
@@ -54,6 +56,11 @@ export default function ClipControlsModal({
 }) {
   const youtubeTitle =
     clip?.video_title_for_youtube_short || clip?.title || `Clip ${index + 1}`;
+  const deletionPending = clip?.deletion_pending === true;
+  const handleDeleteClip = async () => {
+    if (!onDeleteClip || clipDeleteSaving) return;
+    if (await onDeleteClip(index, clip)) onClose();
+  };
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
@@ -159,6 +166,26 @@ export default function ClipControlsModal({
                 setShowClipRangeEditor={setShowClipRangeEditor}
                 hasClipRangeEditor={Boolean(onSaveClipRange)}
               />
+            </section>
+          )}
+          {onDeleteClip && (
+            <section className="space-y-3">
+              <Separator />
+              <Button
+                variant="destructive"
+                size="sm"
+                type="button"
+                className="w-full"
+                disabled={clipDeleteSaving}
+                onClick={handleDeleteClip}
+              >
+                {clipDeleteSaving ? (
+                  <span className="size-4 animate-spin rounded-full border-2 border-current border-r-transparent" />
+                ) : (
+                  <Trash2 className="size-4" />
+                )}
+                {deletionPending ? "Retry cleanup" : "Delete clip"}
+              </Button>
             </section>
           )}
         </div>

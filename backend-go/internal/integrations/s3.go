@@ -311,6 +311,40 @@ func (s *S3Store) DeletePrefix(ctx context.Context, prefix string) (int, error) 
 	return deleted, nil
 }
 
+func (s *S3Store) DeleteObjects(ctx context.Context, keys ...string) (int, error) {
+	if s.Client == nil || s.Bucket == "" {
+		return 0, fmt.Errorf("S3 store is not configured")
+	}
+	identifiers := make([]types.ObjectIdentifier, 0, len(keys))
+	for _, key := range keys {
+		key = strings.TrimSpace(key)
+		if key == "" {
+			continue
+		}
+		identifiers = append(identifiers, types.ObjectIdentifier{Key: aws.String(key)})
+	}
+	deleted := 0
+	for len(identifiers) > 0 {
+		batchSize := min(len(identifiers), 1000)
+		response, err := s.Client.DeleteObjects(ctx, &s3.DeleteObjectsInput{
+			Bucket: aws.String(s.Bucket),
+			Delete: &types.Delete{Objects: identifiers[:batchSize], Quiet: aws.Bool(false)},
+		}, func(options *s3.Options) {
+			options.APIOptions = append(options.APIOptions, addContentMD5Middleware)
+		})
+		if err != nil {
+			return deleted, err
+		}
+		if len(response.Errors) > 0 {
+			first := response.Errors[0]
+			return deleted, fmt.Errorf("S3 delete failed for %q: %s", aws.ToString(first.Key), aws.ToString(first.Message))
+		}
+		deleted += len(response.Deleted)
+		identifiers = identifiers[batchSize:]
+	}
+	return deleted, nil
+}
+
 func (s *S3Store) DownloadSourceObject(ctx context.Context, bucket, key, destination string, maxBytes int64) error {
 	if s.Client == nil || s.SourceBucket == "" {
 		return fmt.Errorf("S3 source store is not configured")

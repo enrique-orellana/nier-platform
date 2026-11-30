@@ -31,6 +31,20 @@ func (s *Server) clipRoutes(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"detail": "Not found"})
 		return
 	}
+	videoURLRoute := r.Method == http.MethodPost && len(segments) == 1 && segments[0] == "video-url"
+	if r.Method != http.MethodGet && !isClipRenderMutationRoute(r.Method, segments) && !videoURLRoute {
+		s.projectClipMutationMu.Lock()
+		defer s.projectClipMutationMu.Unlock()
+		deleted, err := s.projectClipIsDeleted(r.Context(), jobID, clipIndex)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"detail": "Could not verify clip availability"})
+			return
+		}
+		if deleted {
+			writeJSON(w, http.StatusNotFound, map[string]string{"detail": "Clip not found"})
+			return
+		}
+	}
 	switch {
 	case len(segments) == 1 && segments[0] == "face-tracking" && r.Method != http.MethodPost:
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"detail": "Method not allowed"})
@@ -85,6 +99,10 @@ func (s *Server) clipRoutes(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeJSON(w, http.StatusNotFound, map[string]string{"detail": "Not found"})
 	}
+}
+
+func isClipRenderMutationRoute(method string, segments []string) bool {
+	return method == http.MethodPost && len(segments) == 3 && segments[0] == "versions" && (segments[2] == "render" || segments[2] == "complete")
 }
 
 func parseClipPath(path string) (string, int, []string, error) {
@@ -184,12 +202,26 @@ func (s *Server) updateVersion(w http.ResponseWriter, r *http.Request, jobID str
 }
 
 func (s *Server) renderVersion(w http.ResponseWriter, r *http.Request, jobID string, clipIndex int, versionID string) {
+	s.projectClipMutationMu.Lock()
+	deleted, availabilityErr := s.projectClipIsDeleted(r.Context(), jobID, clipIndex)
+	if availabilityErr != nil {
+		s.projectClipMutationMu.Unlock()
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"detail": "Could not verify clip availability"})
+		return
+	}
+	if deleted {
+		s.projectClipMutationMu.Unlock()
+		writeJSON(w, http.StatusNotFound, map[string]string{"detail": "Clip not found"})
+		return
+	}
 	version, manifest, err := s.versionRepository.Load(r.Context(), jobID, clipIndex, versionID)
 	if err != nil {
+		s.projectClipMutationMu.Unlock()
 		writeJSON(w, http.StatusConflict, map[string]string{"detail": err.Error()})
 		return
 	}
 	if err != nil || manifest["manifest_revision"] != version.ManifestRevision {
+		s.projectClipMutationMu.Unlock()
 		writeJSON(w, http.StatusConflict, map[string]string{"detail": "manifest revision mismatch"})
 		return
 	}
@@ -208,13 +240,16 @@ func (s *Server) renderVersion(w http.ResponseWriter, r *http.Request, jobID str
 	}
 	encoded, err := json.Marshal(body)
 	if err != nil {
+		s.projectClipMutationMu.Unlock()
 		writeJSON(w, http.StatusBadRequest, map[string]string{"detail": err.Error()})
 		return
 	}
 	if _, err := s.versionRepository.UpdateRender(r.Context(), jobID, clipIndex, versionID, versions.RenderStatusRendering, ""); err != nil {
+		s.projectClipMutationMu.Unlock()
 		writeJSON(w, http.StatusConflict, map[string]string{"detail": err.Error()})
 		return
 	}
+	s.projectClipMutationMu.Unlock()
 	upstream, err := http.NewRequestWithContext(r.Context(), http.MethodPost, strings.TrimRight(s.config.RenderServiceURL, "/")+"/render", strings.NewReader(string(encoded)))
 	if err != nil {
 		_, _ = s.versionRepository.UpdateRender(r.Context(), jobID, clipIndex, versionID, versions.RenderStatusFailed, err.Error())
@@ -340,6 +375,17 @@ func versionOutputObjectKey(parsed *url.URL, bucket, jobID string) (string, erro
 }
 
 func (s *Server) completeVersion(w http.ResponseWriter, r *http.Request, jobID string, clipIndex int, versionID string) {
+	s.projectClipMutationMu.Lock()
+	defer s.projectClipMutationMu.Unlock()
+	deleted, availabilityErr := s.projectClipIsDeleted(r.Context(), jobID, clipIndex)
+	if availabilityErr != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"detail": "Could not verify clip availability"})
+		return
+	}
+	if deleted {
+		writeJSON(w, http.StatusNotFound, map[string]string{"detail": "Clip not found"})
+		return
+	}
 	var request struct {
 		OutputURL string `json:"output_url"`
 		Error     string `json:"error"`

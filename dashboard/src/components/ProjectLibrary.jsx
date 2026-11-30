@@ -413,6 +413,7 @@ export default function ProjectLibrary({
   const rediscoverySettingsRequestRef = useRef(0);
   const rediscoveryLanguageEditedRef = useRef(false);
   const [isLoadingClips, setIsLoadingClips] = useState(false);
+  const [deletingClipIndex, setDeletingClipIndex] = useState(null);
   const [clipStatuses, setClipStatuses] = useState({});
   const [clipRenderJobs, setClipRenderJobs] = useState({});
   const [statusError, setStatusError] = useState("");
@@ -517,13 +518,11 @@ export default function ProjectLibrary({
           throw new Error(await res.text());
         }
         const data = await res.json();
-        let clips =
-          Array.isArray(data.clips) &&
-          (data.clips.length > 0 || !project.clips?.length)
-            ? data.clips
-            : Array.isArray(project.clips)
-              ? project.clips
-              : [];
+        let clips = Array.isArray(data.clips)
+          ? data.clips
+          : Array.isArray(project.clips)
+            ? project.clips
+            : [];
         if (statusRes?.ok) {
           const statusPayload = await statusRes.json();
           setClipRenderJobs(activeClipRenderJobs(statusPayload?.clip_renders));
@@ -973,6 +972,118 @@ export default function ProjectLibrary({
     } catch (err) {
       console.error("Delete error:", err);
       alert("Failed to delete project: " + err.message);
+    }
+  };
+
+  const handleDeleteClip = async (clipIndex, clip) => {
+    const jobId =
+      selectedProject?.job_id ||
+      selectedProject?.session_id ||
+      selectedProject?.id;
+    if (!jobId || deletingClipIndex !== null) return;
+    const title =
+      clip?.video_title_for_youtube_short ||
+      clip?.title ||
+      `Clip ${Number(clipIndex) + 1}`;
+    const isRetry = clip?.deletion_pending === true;
+    if (
+      !window.confirm(
+        isRetry
+          ? `Retry cleanup for "${title}"? This will finish removing its saved renders, editor versions, and linked preview cache. The source video and other clips will stay.`
+          : `Delete "${title}" and remove its saved renders, editor versions, and linked preview cache? The source video and other clips will stay. This cannot be undone.`,
+      )
+    ) {
+      return;
+    }
+
+    const targetIndex = Number(clipIndex);
+    const key = String(targetIndex);
+    const removeClip = (clips) =>
+      (Array.isArray(clips) ? clips : []).filter(
+        (item, index) => Number(item.index ?? index) !== targetIndex,
+      );
+    setDeletingClipIndex(key);
+    try {
+      const response = await fetch(
+        getApiUrl(
+          `/api/projects/${encodeURIComponent(jobId)}/clips/${encodeURIComponent(targetIndex)}`,
+        ),
+        { method: "DELETE" },
+      );
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(payload.detail || "Could not delete clip");
+      }
+
+      if (
+        payload.cleanup_complete === false &&
+        payload.deletion_pending === true
+      ) {
+        const setPending = (clips) =>
+          (Array.isArray(clips) ? clips : []).map((item, index) =>
+            Number(item.index ?? index) === targetIndex
+              ? { ...item, deletion_pending: true }
+              : item,
+          );
+        setProjectClips(setPending);
+        setProjects((current) =>
+          current.map((project) => {
+            const projectId =
+              project.job_id || project.session_id || project.id;
+            return projectId === jobId
+              ? { ...project, clips: setPending(project.clips) }
+              : project;
+          }),
+        );
+        setSelectedProject((current) => {
+          if (!current) return current;
+          const projectId = current.job_id || current.session_id || current.id;
+          return projectId === jobId
+            ? { ...current, clips: setPending(current.clips) }
+            : current;
+        });
+        window.alert(
+          `The clip is marked for deletion, but cleanup did not finish: ${payload.cleanup_error || "unknown cleanup error"}. Use “Retry cleanup” to try again.`,
+        );
+        return false;
+      }
+
+      setProjectClips((current) => removeClip(current));
+      setProjects((current) =>
+        current.map((project) => {
+          const projectId = project.job_id || project.session_id || project.id;
+          if (projectId !== jobId) return project;
+          const clips = removeClip(project.clips);
+          return { ...project, clips, clip_count: clips.length };
+        }),
+      );
+      setSelectedProject((current) => {
+        if (!current) return current;
+        const projectId = current.job_id || current.session_id || current.id;
+        if (projectId !== jobId) return current;
+        const clips = removeClip(current.clips);
+        return { ...current, clips, clip_count: clips.length };
+      });
+      setClipStatuses((current) => {
+        const next = { ...current };
+        delete next[key];
+        return next;
+      });
+      setClipRenderJobs((current) => {
+        const next = { ...current };
+        delete next[key];
+        return next;
+      });
+      if (editorClipIndex === targetIndex) onCloseEditor?.();
+      return true;
+    } catch (deleteError) {
+      await loadProjectClips(selectedProject, { showLoading: false });
+      window.alert(
+        `Could not finish deleting the clip: ${deleteError.message}`,
+      );
+      return false;
+    } finally {
+      setDeletingClipIndex(null);
     }
   };
 
@@ -2150,6 +2261,10 @@ export default function ProjectLibrary({
                     }
                     onWorkflowStatusChange={(nextStatus) =>
                       handleClipStatusChange(clip.index ?? index, nextStatus)
+                    }
+                    onDeleteClip={handleDeleteClip}
+                    clipDeleteSaving={
+                      deletingClipIndex === String(clip.index ?? index)
                     }
                     editorOpen={
                       editorOpen && (clip.index ?? index) === editorClipIndex

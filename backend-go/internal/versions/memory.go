@@ -255,6 +255,19 @@ func (r *MemoryRepository) Delete(_ context.Context, projectID string, clipIndex
 	return record, replacement.VersionID, nil
 }
 
+func (r *MemoryRepository) DeleteClip(_ context.Context, projectID string, clipIndex int) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for key := range r.records {
+		if key.projectID == projectID && key.clipIndex == clipIndex {
+			delete(r.records, key)
+			delete(r.manifests, key)
+		}
+	}
+	delete(r.heads, clipKey{projectID: projectID, clipIndex: clipIndex})
+	return nil
+}
+
 func (r *MemoryRepository) hasRecordLocked(projectID string, clipIndex int, versionID string) bool {
 	_, ok := r.records[versionKey{projectID: projectID, clipIndex: clipIndex, versionID: versionID}]
 	return ok

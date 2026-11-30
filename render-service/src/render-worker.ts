@@ -212,6 +212,7 @@ export async function executeRender(params: RenderParams): Promise<void> {
         outputDir,
         serverPort: Number(process.env.PORT || 3100),
         jobId,
+        clipIndex,
         startSeconds: props.videoStartSeconds || 0,
         durationSeconds: props.durationInFrames / props.fps,
         includeStandardBackground: layoutContainsStandardSegment(props.layout),

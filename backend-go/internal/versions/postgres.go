@@ -438,6 +438,34 @@ func (r *PostgresRepository) Delete(ctx context.Context, projectID string, clipI
 	return record, replacement, nil
 }
 
+func (r *PostgresRepository) DeleteClip(ctx context.Context, projectID string, clipIndex int) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin clip version cleanup: %w", err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `
+		DELETE FROM clip_version_heads WHERE project_id = $1 AND clip_index = $2
+	`, projectID, clipIndex); err != nil {
+		return fmt.Errorf("delete clip version head: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE clip_versions SET parent_version_id = NULL
+		WHERE project_id = $1 AND clip_index = $2
+	`, projectID, clipIndex); err != nil {
+		return fmt.Errorf("unlink clip versions: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `
+		DELETE FROM clip_versions WHERE project_id = $1 AND clip_index = $2
+	`, projectID, clipIndex); err != nil {
+		return fmt.Errorf("delete clip versions: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit clip version cleanup: %w", err)
+	}
+	return nil
+}
+
 type scanner interface {
 	Scan(...any) error
 }

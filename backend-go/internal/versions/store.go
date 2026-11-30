@@ -38,6 +38,7 @@ type Repository interface {
 	Complete(context.Context, string, int, string, string) (VersionRecord, error)
 	Promote(context.Context, string, int, string, string) (VersionRecord, error)
 	Delete(context.Context, string, int, string) (VersionRecord, string, error)
+	DeleteClip(context.Context, string, int) error
 }
 
 var (

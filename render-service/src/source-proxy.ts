@@ -16,6 +16,7 @@ interface RangeProxyOptions {
   outputDir: string;
   serverPort: number;
   jobId: string;
+  clipIndex?: number;
   startSeconds: number;
   durationSeconds: number;
   includeStandardBackground?: boolean;
@@ -206,6 +207,7 @@ export function prepareRangeProxy(options: RangeProxyOptions): Promise<RangeProx
     outputDir,
     serverPort,
     jobId,
+    clipIndex,
     startSeconds,
     durationSeconds,
     includeStandardBackground = false,
@@ -235,7 +237,10 @@ export function prepareRangeProxy(options: RangeProxyOptions): Promise<RangeProx
   const sourceMtimeMs = sourceStat?.mtimeMs ?? 0;
   // Keep range proxies inside the owning job directory so project deletion
   // removes the cache together with the rendered output.
-  const cacheDir = path.join(outputDir, jobId, "render-cache");
+  const sharedCacheDir = path.join(outputDir, jobId, "render-cache");
+  const cacheDir = Number.isInteger(clipIndex) && clipIndex! >= 0
+    ? path.join(sharedCacheDir, `clip-${clipIndex}`)
+    : sharedCacheDir;
   const cachePath = path.join(
     cacheDir,
     rangeProxyCacheName(cacheSourceIdentity, startSeconds, durationSeconds, sourceSize, sourceMtimeMs),

@@ -18,23 +18,24 @@ type OperationClient interface {
 }
 
 type Server struct {
-	config              config.Config
-	mux                 *http.ServeMux
-	store               jobs.Store
-	runner              *jobs.Runner
-	scheduler           *jobs.Scheduler
-	translationRunner   OperationClient
-	codexAuth           *integrations.CodexAuth
-	mediaRunner         media.CommandRunner
-	s3Store             *integrations.S3Store
-	artifactURLOverride func(string, string) string
-	publicationMu       sync.Mutex
-	publishedOutputs    map[string]string
-	versionRepository   versions.Repository
-	runtimeMetadataMu   sync.Mutex
-	runtimeMetadata     map[string]map[string]any
-	faceTrackingMu      sync.Mutex
-	faceTrackingRunning map[string]*faceTrackingCall
+	config                config.Config
+	mux                   *http.ServeMux
+	store                 jobs.Store
+	runner                *jobs.Runner
+	scheduler             *jobs.Scheduler
+	translationRunner     OperationClient
+	codexAuth             *integrations.CodexAuth
+	mediaRunner           media.CommandRunner
+	s3Store               *integrations.S3Store
+	artifactURLOverride   func(string, string) string
+	publicationMu         sync.Mutex
+	projectClipMutationMu sync.Mutex
+	publishedOutputs      map[string]string
+	versionRepository     versions.Repository
+	runtimeMetadataMu     sync.Mutex
+	runtimeMetadata       map[string]map[string]any
+	faceTrackingMu        sync.Mutex
+	faceTrackingRunning   map[string]*faceTrackingCall
 }
 
 func NewServer(cfg config.Config) *Server {

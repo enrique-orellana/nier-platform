@@ -36,6 +36,21 @@ func (s *Server) subtitle(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"detail": "Invalid JSON request body"})
 		return
 	}
+	if !validProjectJobID(request.JobID) || request.ClipIndex < 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"detail": "Invalid project clip"})
+		return
+	}
+	s.projectClipMutationMu.Lock()
+	defer s.projectClipMutationMu.Unlock()
+	deleted, err := s.projectClipIsDeleted(r.Context(), request.JobID, request.ClipIndex)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"detail": "Could not verify clip availability"})
+		return
+	}
+	if deleted {
+		writeJSON(w, http.StatusNotFound, map[string]string{"detail": "Clip not found"})
+		return
+	}
 	job, ok := s.store.Get(r.Context(), request.JobID)
 	if !ok {
 		writeJSON(w, http.StatusNotFound, map[string]string{"detail": "Job not found"})
@@ -183,6 +198,21 @@ func (s *Server) translateClip(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"detail": "Invalid JSON request body"})
+		return
+	}
+	if !validProjectJobID(request.JobID) || request.ClipIndex < 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"detail": "Invalid project clip"})
+		return
+	}
+	s.projectClipMutationMu.Lock()
+	defer s.projectClipMutationMu.Unlock()
+	deleted, err := s.projectClipIsDeleted(r.Context(), request.JobID, request.ClipIndex)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"detail": "Could not verify clip availability"})
+		return
+	}
+	if deleted {
+		writeJSON(w, http.StatusNotFound, map[string]string{"detail": "Clip not found"})
 		return
 	}
 	if request.TargetLanguage == "" {

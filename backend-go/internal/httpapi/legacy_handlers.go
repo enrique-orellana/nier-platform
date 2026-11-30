@@ -38,6 +38,25 @@ func (s *Server) legacyJSONRouteWithExtras(action string, extras map[string]any)
 		}
 		payload["action"] = action
 		payload["output_dir"] = s.config.OutputDir
+		if action == "clip_video_url" {
+			jobID := fmt.Sprint(payload["job_id"])
+			clipIndex, ok := payload["clip_index"].(int)
+			if !ok || !validProjectJobID(jobID) || clipIndex < 0 {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"detail": "Invalid project clip"})
+				return
+			}
+			s.projectClipMutationMu.Lock()
+			defer s.projectClipMutationMu.Unlock()
+			deleted, err := s.projectClipIsDeleted(r.Context(), jobID, clipIndex)
+			if err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"detail": "Could not verify clip availability"})
+				return
+			}
+			if deleted {
+				writeJSON(w, http.StatusNotFound, map[string]string{"detail": "Clip not found"})
+				return
+			}
+		}
 		result, err := s.translationRunner.Run(r.Context(), action+"-"+fmt.Sprint(payload["job_id"]), "legacy_api", payload, translationHeaders(r))
 		if err != nil {
 			writeJSON(w, http.StatusBadGateway, map[string]string{"detail": err.Error()})
@@ -46,7 +65,7 @@ func (s *Server) legacyJSONRouteWithExtras(action string, extras map[string]any)
 		if action == "clip_video_url" {
 			if renderJobID, ok := payload["render_job_id"].(string); ok {
 				if clipIndex, ok := payload["clip_index"].(int); ok {
-					if err := s.persistClipRenderJobID(r.Context(), fmt.Sprint(payload["job_id"]), clipIndex, renderJobID); err != nil {
+					if err := s.persistClipRenderJobIDLocked(r.Context(), fmt.Sprint(payload["job_id"]), clipIndex, renderJobID); err != nil {
 						writeJSON(w, http.StatusInternalServerError, map[string]string{"detail": "Could not persist clip render ID"})
 						return
 					}

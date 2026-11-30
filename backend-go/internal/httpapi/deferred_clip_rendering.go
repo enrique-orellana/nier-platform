@@ -291,6 +291,17 @@ func (s *Server) clipRenderRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	parentID := parts[0]
+	s.projectClipMutationMu.Lock()
+	defer s.projectClipMutationMu.Unlock()
+	deleted, availabilityErr := s.projectClipIsDeleted(r.Context(), parentID, clipIndex)
+	if availabilityErr != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"detail": "Could not verify clip availability"})
+		return
+	}
+	if deleted {
+		writeJSON(w, http.StatusNotFound, map[string]string{"detail": "Clip not found"})
+		return
+	}
 	if parts[3] == "source-range" {
 		if r.Method != http.MethodPatch {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"detail": "Method not allowed"})

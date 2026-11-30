@@ -343,6 +343,12 @@ func refreshProjectTranscriptForRangeWithWordTimings(clip, transcript map[string
 }
 
 func (s *Server) updateProjectSourceTranscript(w http.ResponseWriter, r *http.Request, jobID string) {
+	s.projectClipMutationMu.Lock()
+	defer s.projectClipMutationMu.Unlock()
+	if !validProjectJobID(jobID) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"detail": "Project not found"})
+		return
+	}
 	var request struct {
 		Transcript             map[string]any    `json:"transcript"`
 		SubtitleTracks         *[]map[string]any `json:"subtitle_tracks"`

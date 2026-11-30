@@ -133,7 +133,26 @@ func (s *Server) renderProxy(w http.ResponseWriter, r *http.Request) {
 			status, _ := payload["status"].(string)
 			outputURL, _ := payload["outputUrl"].(string)
 			if (status == "done" || status == "completed") && outputURL != "" {
-				publishedURL, publishErr := s.publishRenderOutput(r.Context(), outputURL, renderID)
+				var publishedURL string
+				var publishErr error
+				if renderJob, exists := s.store.Get(r.Context(), renderID); exists && renderJob.Kind == "clip-render" {
+					s.projectClipMutationMu.Lock()
+					deleted, availabilityErr := s.projectClipIsDeleted(r.Context(), renderJob.ParentJobID, renderJob.ClipIndex)
+					if availabilityErr != nil {
+						s.projectClipMutationMu.Unlock()
+						writeJSON(w, http.StatusInternalServerError, map[string]string{"detail": "Could not verify clip availability"})
+						return
+					}
+					if deleted {
+						s.projectClipMutationMu.Unlock()
+						writeJSON(w, http.StatusConflict, map[string]string{"detail": "Clip was deleted before its render could be published"})
+						return
+					}
+					publishedURL, publishErr = s.publishRenderOutput(r.Context(), outputURL, renderID)
+					s.projectClipMutationMu.Unlock()
+				} else {
+					publishedURL, publishErr = s.publishRenderOutput(r.Context(), outputURL, renderID)
+				}
 				if publishErr != nil {
 					writeJSON(w, http.StatusBadGateway, map[string]string{"detail": fmt.Sprintf("Could not publish rendered artifact: %s", publishErr)})
 					return
