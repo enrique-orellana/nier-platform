@@ -54,6 +54,15 @@ export interface SubtitleReactionStyle {
   spacing?: number;
 }
 
+export interface SubtitleCensor {
+  id: string;
+  startMs: number;
+  endMs: number;
+  category: string;
+  confidence: number;
+  soundId: "bleep" | "boing";
+}
+
 export interface SubtitleConfig {
   captions: CaptionWord[];
   blocks?: SubtitleBlock[];
@@ -61,6 +70,7 @@ export interface SubtitleConfig {
   style: SubtitleStyle;
   reactions?: SubtitleReaction[];
   reactionStyle?: SubtitleReactionStyle;
+  censors?: SubtitleCensor[];
 }
 
 export interface SubtitleTrack {
@@ -73,6 +83,7 @@ export interface SubtitleTrack {
   style?: SubtitleStyle;
   reactions?: SubtitleReaction[];
   reactionStyle?: SubtitleReactionStyle;
+  censors?: SubtitleCensor[];
 }
 
 // --- Hook config ---
@@ -246,12 +257,22 @@ export const subtitleReactionStyleSchema = z.object({
   spacing: z.number().min(0).max(96).default(16),
 });
 
+export const subtitleCensorSchema = z.object({
+  id: z.string(),
+  startMs: z.number().min(0),
+  endMs: z.number().positive(),
+  category: z.string(),
+  confidence: z.number().min(0).max(1),
+  soundId: z.enum(["bleep", "boing"]),
+});
+
 export const subtitleConfigSchema = z.object({
   captions: z.array(captionWordSchema),
   position: z.enum(["top", "middle", "bottom"]),
   style: subtitleStyleSchema,
   reactions: z.array(subtitleReactionSchema).optional(),
   reactionStyle: subtitleReactionStyleSchema.optional(),
+  censors: z.array(subtitleCensorSchema).optional(),
 });
 
 export const subtitleTrackSchema = z.object({
@@ -264,6 +285,7 @@ export const subtitleTrackSchema = z.object({
   style: subtitleStyleSchema.optional(),
   reactions: z.array(subtitleReactionSchema).optional(),
   reactionStyle: subtitleReactionStyleSchema.optional(),
+  censors: z.array(subtitleCensorSchema).optional(),
 });
 
 export const hookConfigSchema = z.object({

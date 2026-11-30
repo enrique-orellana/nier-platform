@@ -52,6 +52,7 @@ export const normalizeGeneratedCues = (captions, durationMs) => {
       startMs: segment.startMs,
       endMs: segment.endMs,
       captions: segment.captions,
+      captionTimingSource: "transcription",
     }))
     .filter(
       (cue) =>

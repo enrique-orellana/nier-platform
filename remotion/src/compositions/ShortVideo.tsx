@@ -1,7 +1,10 @@
 import React from "react";
 import {
+  Audio,
   AbsoluteFill,
   Html5Video,
+  Sequence,
+  staticFile,
   useCurrentFrame,
   useRemotionEnvironment,
   useVideoConfig,
@@ -11,6 +14,7 @@ import type {
   FaceTrackingCache,
   LayoutConfig,
   ShortVideoProps,
+  SubtitleCensor,
   SourcePoint,
   SourceRegion,
 } from "../lib/types";
@@ -31,6 +35,48 @@ const FACECAM_HEIGHT_RATIOS = {
   large: 0.46,
 } as const;
 
+const isCensoredAtFrame = (
+  censors: SubtitleCensor[],
+  fps: number,
+  frame: number,
+) => {
+  const timeMs = (frame / fps) * 1000;
+  return censors.some(
+    (censor) => timeMs >= censor.startMs && timeMs < censor.endMs,
+  );
+};
+
+const CensorAudioTracks: React.FC<{
+  censors: SubtitleCensor[];
+  fps: number;
+}> = ({ censors, fps }) => (
+  <>
+    {censors.map((censor) => {
+      const startFrame = Math.max(0, Math.round((censor.startMs / 1000) * fps));
+      const durationInFrames = Math.max(
+        1,
+        Math.round(((censor.soundId === "boing" ? 0.32 : 0.22) * fps)),
+      );
+      return (
+        <Sequence
+          key={censor.id}
+          from={startFrame}
+          durationInFrames={durationInFrames}
+          layout="none"
+        >
+          <Audio
+            src={staticFile(
+              censor.soundId === "boing"
+                ? "sounds/censor-boing.wav"
+                : "sounds/censor-bleep.wav",
+            )}
+          />
+        </Sequence>
+      );
+    })}
+  </>
+);
+
 const sourceAspectRatio = (layout: LayoutConfig | null | undefined) => {
   const width = Number(layout?.source_width);
   const height = Number(layout?.source_height);
@@ -43,6 +89,8 @@ const StreamerPanel: React.FC<{
   videoUrl: string;
   videoStartFrame: number;
   muted: boolean;
+  censors: SubtitleCensor[];
+  fps: number;
   isRendering: boolean;
   heightRatio: number;
   topRatio?: number;
@@ -62,6 +110,8 @@ const StreamerPanel: React.FC<{
   videoUrl,
   videoStartFrame,
   muted,
+  censors,
+  fps,
   isRendering,
   heightRatio,
   topRatio = 0,
@@ -123,6 +173,9 @@ const StreamerPanel: React.FC<{
           trimBefore={videoStartFrame}
           objectFit={standardLayout && !cropOverride ? "contain" : undefined}
           muted={muted}
+          volume={(frame) =>
+            muted || isCensoredAtFrame(censors, fps, frame) ? 0 : 1
+          }
           style={style}
         />
       ) : (
@@ -131,6 +184,9 @@ const StreamerPanel: React.FC<{
           src={videoUrl}
           trimBefore={videoStartFrame}
           muted={muted}
+          volume={(frame) =>
+            muted || isCensoredAtFrame(censors, fps, frame) ? 0 : 1
+          }
           onAutoPlayError={onAutoPlayError}
           onLoadedMetadata={seekBrowserVideoToMasterOffset}
           onCanPlay={seekBrowserVideoToMasterOffset}
@@ -154,6 +210,8 @@ const LayoutVideoLayer: React.FC<{
   videoStartFrame: number;
   opacity: number;
   muted: boolean;
+  censors: SubtitleCensor[];
+  fps: number;
   isRendering: boolean;
   onAutoPlayError?: () => void;
   seekBrowserVideoToMasterOffset: (
@@ -171,6 +229,8 @@ const LayoutVideoLayer: React.FC<{
   videoStartFrame,
   opacity,
   muted,
+  censors,
+  fps,
   isRendering,
   onAutoPlayError,
   seekBrowserVideoToMasterOffset,
@@ -224,6 +284,8 @@ const LayoutVideoLayer: React.FC<{
         videoUrl={videoUrl}
         videoStartFrame={videoStartFrame}
         muted={muted}
+        censors={censors}
+        fps={fps}
         isRendering={isRendering}
         heightRatio={usesStandardLayout ? 1 : gameplayHeightRatio}
         topRatio={usesStandardLayout ? 0 : facecamHeightRatio}
@@ -246,6 +308,8 @@ const LayoutVideoLayer: React.FC<{
           videoUrl={videoUrl}
           videoStartFrame={videoStartFrame}
           muted
+          censors={censors}
+          fps={fps}
           isRendering={isRendering}
           heightRatio={facecamHeightRatio}
           region={layout?.webcam_region}
@@ -303,8 +367,10 @@ export const ShortVideo: React.FC<Record<string, unknown>> = (rawProps) => {
         style: activeTrack.style || subtitles.style,
         reactions: activeTrack.reactions || subtitles.reactions,
         reactionStyle: activeTrack.reactionStyle || subtitles.reactionStyle,
+        censors: activeTrack.censors || subtitles.censors,
       }
     : subtitles;
+  const censorSpans = activeSubtitles?.censors || [];
   const resolvedLayout = resolveLayoutAtFrame(
     layout,
     frame,
@@ -338,6 +404,8 @@ export const ShortVideo: React.FC<Record<string, unknown>> = (rawProps) => {
             videoStartFrame={videoStartFrame}
             opacity={opacity}
             muted={muted}
+            censors={censorSpans}
+            fps={Number(videoConfig.fps || fps)}
             isRendering={environment.isRendering}
             onAutoPlayError={onAutoPlayError}
             seekBrowserVideoToMasterOffset={seekBrowserVideoToMasterOffset}
@@ -348,6 +416,8 @@ export const ShortVideo: React.FC<Record<string, unknown>> = (rawProps) => {
           />
         ))}
       </VideoEffects>
+
+      <CensorAudioTracks censors={censorSpans} fps={Number(videoConfig.fps || fps)} />
 
       {/* Layer 2: Animated subtitles */}
       {activeSubtitles && <Subtitles config={activeSubtitles} />}

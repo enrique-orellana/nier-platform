@@ -24,6 +24,7 @@ import {
   normalizeSubtitleReactionStyle,
   normalizeSubtitleReactions,
 } from "../local-editor/subtitleReactions";
+import { normalizeSubtitleCensors } from "../local-editor/subtitleCensoring";
 import { readEditorPreferences } from "../local-editor/localEditorPreferences";
 import { HOOK_FONT_FAMILY } from "../../remotion/lib/hookVisual";
 import {
@@ -229,6 +230,7 @@ const transcriptCuesRelativeToClip = (
         startMs: Math.round((start - trimStart) * 1000),
         endMs: Math.round((end - trimStart) * 1000),
         ...(captions.length ? { captions } : {}),
+        ...(captions.length ? { captionTimingSource: "transcription" } : {}),
       },
     ];
   });
@@ -292,6 +294,7 @@ const transcriptCuesForEditor = (
         startMs: Math.round(start * 1000),
         endMs: Math.round(end * 1000),
         ...(captions.length ? { captions } : {}),
+        ...(captions.length ? { captionTimingSource: "transcription" } : {}),
       },
     ];
   });
@@ -312,6 +315,8 @@ const localCuesFromTrack = (track, fallbackCues = []) => {
         startMs: Number(cue.startMs || 0),
         endMs: Number(cue.endMs || cue.startMs || 0),
         captions: Array.isArray(cue.captions) ? cue.captions : undefined,
+        captionTimingSource:
+          cue.captionTimingSource || cue.caption_timing_source || undefined,
       }),
     );
   const primary = toLocalCues(cues.length ? cues : captions);
@@ -448,18 +453,10 @@ export const manifestToLocalEditorState = (
     shouldUseTranscriptFallback ||
       (!useWordLevelSubtitleTiming &&
         isWordSplitGeneratedTrack(activeTrack, source))
-      ? transcriptCuesForEditor(source, {
-          useWordLevelTiming: useWordLevelSubtitleTiming,
-        })
+      ? transcriptCuesForEditor(source, { useWordLevelTiming: true })
       : [],
   );
-  const subtitleCues = useWordLevelSubtitleTiming
-    ? loadedSubtitleCues
-    : loadedSubtitleCues.map((cue) => {
-        const cueWithoutWordTimings = { ...cue };
-        delete cueWithoutWordTimings.captions;
-        return cueWithoutWordTimings;
-      });
+  const subtitleCues = loadedSubtitleCues;
   const subtitleReactions = normalizeSubtitleReactions(
     activeTrack?.reactions ||
       ((activeTrack?.id || trackId) === "original"
@@ -472,6 +469,12 @@ export const manifestToLocalEditorState = (
       ((activeTrack?.id || trackId) === "original"
         ? legacySubtitles?.reactionStyle
         : null),
+  );
+  const subtitleCensors = normalizeSubtitleCensors(
+    activeTrack?.censors ||
+      ((activeTrack?.id || trackId) === "original"
+        ? legacySubtitles?.censors
+        : []),
   );
   return {
     subtitleCues,
@@ -488,6 +491,7 @@ export const manifestToLocalEditorState = (
       "en",
     subtitleReactions,
     subtitleReactionStyle,
+    subtitleCensors,
     hook: hook
       ? {
           id: "hook",
@@ -546,6 +550,11 @@ export const localEditorStateToManifest = (
         ? source.layers?.subtitles?.reactionStyle
         : null),
   );
+  const subtitleCensors = normalizeSubtitleCensors(
+    state.subtitleCensors ??
+      existingTrack.censors ??
+      (nextTrackId === "original" ? source.layers?.subtitles?.censors : []),
+  );
   const cues = (state.subtitleCues || []).map((cue) => {
     const normalizedCue = normalizeCueCaptions(cue);
     return {
@@ -557,6 +566,9 @@ export const localEditorStateToManifest = (
       ),
       ...(Array.isArray(normalizedCue.captions) && normalizedCue.captions.length
         ? { captions: normalizedCue.captions }
+        : {}),
+      ...(normalizedCue.captionTimingSource
+        ? { captionTimingSource: normalizedCue.captionTimingSource }
         : {}),
     };
   });
@@ -576,14 +588,21 @@ export const localEditorStateToManifest = (
     style: state.subtitleStyle || existingTrack.style || DEFAULT_SUBTITLE_STYLE,
     reactions: subtitleReactions,
     reactionStyle: subtitleReactionStyle,
+    censors: subtitleCensors,
     use_word_level_subtitle_timing: state.useWordLevelSubtitleTiming === true,
   };
-  source.subtitle_tracks = cues.length
-    ? [...existingTracks.filter((track) => track.id !== nextTrackId), nextTrack]
-    : existingTracks.filter((track) => track.id !== nextTrackId);
+  const keepAudioCensors = subtitleCensors.length > 0;
+  source.subtitle_tracks =
+    cues.length || keepAudioCensors
+      ? [
+          ...existingTracks.filter((track) => track.id !== nextTrackId),
+          nextTrack,
+        ]
+      : existingTracks.filter((track) => track.id !== nextTrackId);
   source.subtitle_tracks_disabled = !cues.length;
   source.subtitle_tracks_edited = true;
-  source.active_subtitle_track_id = cues.length ? nextTrackId : null;
+  source.active_subtitle_track_id =
+    cues.length || keepAudioCensors ? nextTrackId : null;
   const persistedHook = state.hook
     ? (() => {
         const { positionX, positionY, ...hookWithoutCoordinates } = state.hook;
@@ -634,27 +653,29 @@ export const localEditorStateToManifest = (
   );
   source.layers = {
     ...(source.layers || {}),
-    subtitles: cues.length
-      ? {
-          ...(source.layers?.subtitles || {}),
-          captions: nextTrack.captions,
-          cues,
-          style:
-            state.subtitleStyle ||
-            source.layers?.subtitles?.style ||
-            DEFAULT_SUBTITLE_STYLE,
-          language:
-            state.subtitleLanguage ||
-            source.layers?.subtitles?.language ||
-            "en",
-          ...(nextTrackId === "original"
-            ? {
-                reactions: subtitleReactions,
-                reactionStyle: subtitleReactionStyle,
-              }
-            : {}),
-        }
-      : null,
+    subtitles:
+      cues.length || keepAudioCensors
+        ? {
+            ...(source.layers?.subtitles || {}),
+            captions: nextTrack.captions,
+            cues,
+            style:
+              state.subtitleStyle ||
+              source.layers?.subtitles?.style ||
+              DEFAULT_SUBTITLE_STYLE,
+            language:
+              state.subtitleLanguage ||
+              source.layers?.subtitles?.language ||
+              "en",
+            ...(nextTrackId === "original"
+              ? {
+                  reactions: subtitleReactions,
+                  reactionStyle: subtitleReactionStyle,
+                  censors: subtitleCensors,
+                }
+              : {}),
+          }
+        : null,
     hook: persistedHook,
     layout: {
       ...sourceLayout,
@@ -684,6 +705,9 @@ export const mergeSavedSubtitleReactionFields = (
     ...(Object.prototype.hasOwnProperty.call(requestedTrack, "reactionStyle")
       ? { reactionStyle: requestedTrack.reactionStyle }
       : {}),
+    ...(Object.prototype.hasOwnProperty.call(requestedTrack, "censors")
+      ? { censors: requestedTrack.censors }
+      : {}),
   });
   const subtitleTracks = savedTracks.length
     ? savedTracks.map((savedTrack) => {
@@ -712,6 +736,9 @@ export const mergeSavedSubtitleReactionFields = (
           "reactionStyle",
         )
           ? { reactionStyle: requestedSubtitles.reactionStyle }
+          : {}),
+        ...(Object.prototype.hasOwnProperty.call(requestedSubtitles, "censors")
+          ? { censors: requestedSubtitles.censors }
           : {}),
       }
     : savedSubtitles;
@@ -1412,22 +1439,22 @@ export default function FullScreenEditor({
     const isOriginalTrack = activeTrackIdRef.current === "original";
     const transcriptCues = isOriginalTrack
       ? transcriptCuesForEditor(baseManifest, {
-          useWordLevelTiming: enabled,
+          useWordLevelTiming: true,
         })
       : [];
     const subtitleCues = !isOriginalTrack
-      ? (currentDraft.subtitleCues || []).map((cue) =>
-          syncSubtitleCue(cue, cue, { useWordLevelTiming: enabled }),
-        )
+      ? enabled
+        ? (currentDraft.subtitleCues || []).map((cue) =>
+            syncSubtitleCue(cue, cue, { useWordLevelTiming: true }),
+          )
+        : currentDraft.subtitleCues || []
       : transcriptCues.length
         ? transcriptCues
-        : (currentDraft.subtitleCues || []).map((cue) => {
-            if (enabled)
-              return syncSubtitleCue(cue, cue, { useWordLevelTiming: true });
-            const cueWithoutWordTimings = { ...cue };
-            delete cueWithoutWordTimings.captions;
-            return cueWithoutWordTimings;
-          });
+        : enabled
+          ? (currentDraft.subtitleCues || []).map((cue) =>
+              syncSubtitleCue(cue, cue, { useWordLevelTiming: true }),
+            )
+          : currentDraft.subtitleCues || [];
     const nextDraft = {
       ...currentDraft,
       useWordLevelSubtitleTiming: enabled,

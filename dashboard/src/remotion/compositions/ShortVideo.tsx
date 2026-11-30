@@ -8,8 +8,11 @@ import React, {
 } from "react";
 import { Video } from "@remotion/media";
 import {
+  Audio,
   AbsoluteFill,
   Internals,
+  Sequence,
+  staticFile,
   useCurrentFrame,
   useRemotionEnvironment,
   useVideoConfig,
@@ -18,6 +21,7 @@ import type {
   FaceTrackingCache,
   LayoutConfig,
   ShortVideoProps,
+  SubtitleCensor,
   SourcePoint,
   SourceRegion,
 } from "../lib/types";
@@ -54,6 +58,42 @@ const FACECAM_HEIGHT_RATIOS = {
 
 const PREVIEW_LAYOUT_CLOCK_UPDATE_MS = 50;
 const PREVIEW_VISUAL_DRIFT_CORRECTION_MS = 250;
+const EMPTY_SUBTITLE_CENSORS: SubtitleCensor[] = [];
+
+const isCensoredAtTime = (censors: SubtitleCensor[], timeMs: number | null) =>
+  timeMs !== null &&
+  censors.some((censor) => timeMs >= censor.startMs && timeMs < censor.endMs);
+
+const CensorAudioTracks: React.FC<{
+  censors: SubtitleCensor[];
+  fps: number;
+}> = ({ censors, fps }) => (
+  <>
+    {censors.map((censor) => {
+      const startFrame = Math.max(0, Math.round((censor.startMs / 1000) * fps));
+      const durationInFrames = Math.max(
+        1,
+        Math.round((censor.soundId === "boing" ? 0.32 : 0.22) * fps),
+      );
+      return (
+        <Sequence
+          key={censor.id}
+          from={startFrame}
+          durationInFrames={durationInFrames}
+          layout="none"
+        >
+          <Audio
+            src={staticFile(
+              censor.soundId === "boing"
+                ? "sounds/censor-boing.wav"
+                : "sounds/censor-bleep.wav",
+            )}
+          />
+        </Sequence>
+      );
+    })}
+  </>
+);
 
 const sourceAspectRatio = (layout: LayoutConfig | null | undefined) => {
   const width = Number(layout?.source_width);
@@ -77,6 +117,7 @@ const BrowserVideo: React.FC<{
   objectFit: string;
   style?: React.CSSProperties;
   muted: boolean;
+  censors?: SubtitleCensor[];
   audioOnly?: boolean;
   syncTimeMs?: number | null;
   seekRevision?: number;
@@ -91,6 +132,7 @@ const BrowserVideo: React.FC<{
   objectFit,
   style,
   muted,
+  censors = EMPTY_SUBTITLE_CENSORS,
   audioOnly = false,
   syncTimeMs = null,
   seekRevision = 0,
@@ -137,6 +179,13 @@ const BrowserVideo: React.FC<{
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
+    const mediaTimeMs = getMediaTimeMs(video.currentTime, videoStartSeconds);
+    video.volume = isCensoredAtTime(censors, mediaTimeMs) ? 0 : 1;
+  }, [censors, frame, videoStartSeconds, videoUrl]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
     if (!timeline.playing) {
       video.pause();
       return;
@@ -153,9 +202,11 @@ const BrowserVideo: React.FC<{
     let animationFrameId: number | null = null;
     const updateMediaTime = () => {
       const video = videoRef.current;
-      onMediaTimeChange?.(
-        video ? getMediaTimeMs(video.currentTime, videoStartSeconds) : null,
-      );
+      const mediaTimeMs = video
+        ? getMediaTimeMs(video.currentTime, videoStartSeconds)
+        : null;
+      if (video) video.volume = isCensoredAtTime(censors, mediaTimeMs) ? 0 : 1;
+      onMediaTimeChange?.(mediaTimeMs);
       animationFrameId = requestAnimationFrame(updateMediaTime);
     };
 
@@ -164,7 +215,7 @@ const BrowserVideo: React.FC<{
       if (animationFrameId !== null) cancelAnimationFrame(animationFrameId);
       onMediaTimeChange?.(null);
     };
-  }, [onMediaTimeChange, timeline.playing, videoStartSeconds]);
+  }, [censors, onMediaTimeChange, timeline.playing, videoStartSeconds]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -650,8 +701,10 @@ export const ShortVideo: React.FC<Record<string, unknown>> = (rawProps) => {
           captions: activeTrack.captions,
           blocks: undefined,
           style: activeTrack.style || subtitles.style,
+          censors: activeTrack.censors || subtitles.censors,
         }
       : subtitles;
+  const censorSpans = activeSubtitles?.censors || EMPTY_SUBTITLE_CENSORS;
   const hasActiveSubtitles = Boolean(activeSubtitles);
   const handleMediaTimeChange = useCallback(
     (nextMediaTimeMs: number | null) => {
@@ -734,6 +787,7 @@ export const ShortVideo: React.FC<Record<string, unknown>> = (rawProps) => {
             objectFit="contain"
             style={{ opacity: 0, pointerEvents: "none" }}
             muted={false}
+            censors={censorSpans}
             audioOnly
             seekRevision={seekRevision}
           />
@@ -766,6 +820,8 @@ export const ShortVideo: React.FC<Record<string, unknown>> = (rawProps) => {
           />
         ))}
       </VideoEffects>
+
+      <CensorAudioTracks censors={censorSpans} fps={compositionFps} />
 
       {/* Layer 2: Animated subtitles */}
       {activeSubtitles && (

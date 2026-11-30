@@ -30,7 +30,14 @@ export default function SubtitleCueModal({
     setDraft((current) => ({ ...current, captions }));
   };
 
-  const handleSave = () => onSave({ ...draft, captions: words });
+  const handleSave = () =>
+    onSave({
+      ...draft,
+      captions: words,
+      ...(showWordTimings && words.length
+        ? { captionTimingSource: "provided" }
+        : {}),
+    });
 
   return (
     <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 backdrop-blur-sm sm:p-4">

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -380,6 +381,146 @@ func (s *Server) generateSubtitleReactions(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"reactions": reactions})
+}
+
+func (s *Server) generateSubtitleCensorDetections(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"detail": "Method not allowed"})
+		return
+	}
+	if s.translationRunner == nil {
+		writeJSON(w, http.StatusNotImplemented, map[string]string{"detail": "Python worker is not configured"})
+		return
+	}
+	var payload struct {
+		TrackID  string           `json:"track_id"`
+		Language string           `json:"language"`
+		Cues     []map[string]any `json:"cues"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil || strings.TrimSpace(payload.TrackID) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"detail": "A subtitle track and valid cues are required."})
+		return
+	}
+	validCues := make([]map[string]any, 0, len(payload.Cues))
+	validWords := make(map[int]map[int]struct{}, len(payload.Cues))
+	for _, cue := range payload.Cues {
+		text := strings.TrimSpace(fmt.Sprint(cue["text"]))
+		startMs := subtitleCueMillisecondValue(cue["startMs"])
+		endMs := subtitleCueMillisecondValue(cue["endMs"])
+		cueIndex, hasCueIndex := subtitleCueIndexValue(cue["index"])
+		if text == "<nil>" || text == "" || startMs < 0 || endMs <= startMs || !hasCueIndex || cueIndex < 0 {
+			continue
+		}
+		rawWords, ok := cue["words"].([]any)
+		if !ok || len(rawWords) == 0 {
+			continue
+		}
+		words := make([]map[string]any, 0, len(rawWords))
+		validIndexes := make(map[int]struct{}, len(rawWords))
+		for _, rawWord := range rawWords {
+			word, ok := rawWord.(map[string]any)
+			if !ok || strings.TrimSpace(fmt.Sprint(word["text"])) == "" {
+				continue
+			}
+			wordIndex, validIndex := subtitleCueIndexValue(word["index"])
+			if !validIndex || wordIndex < 0 {
+				continue
+			}
+			words = append(words, word)
+			validIndexes[wordIndex] = struct{}{}
+		}
+		if len(words) == 0 {
+			continue
+		}
+		cue["words"] = words
+		validCues = append(validCues, cue)
+		validWords[cueIndex] = validIndexes
+	}
+	if len(validCues) == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"detail": "At least one subtitle cue with words is required."})
+		return
+	}
+	result, err := s.translationRunner.Run(r.Context(), "subtitle-censor-detections", "subtitle_censor_detections", map[string]any{
+		"track_id": payload.TrackID,
+		"language": strings.TrimSpace(payload.Language),
+		"cues":     validCues,
+	}, translationHeaders(r))
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"detail": fmt.Sprintf("Subtitle censor detection failed: %s", err)})
+		return
+	}
+	var response struct {
+		Detections []map[string]any `json:"detections"`
+	}
+	if err := json.Unmarshal(result, &response); err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"detail": "Invalid subtitle censor worker result"})
+		return
+	}
+	categorySet := map[string]struct{}{
+		"sexual_content":       {},
+		"nudity":               {},
+		"adult_services":       {},
+		"suggestive_reference": {},
+		"other_nsfw":           {},
+	}
+	detections := make([]map[string]any, 0, len(response.Detections))
+	seen := make(map[string]struct{}, len(response.Detections))
+	for _, detection := range response.Detections {
+		cueIndex, ok := subtitleCueIndexValue(detection["cueIndex"])
+		if !ok {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"detail": "Subtitle censor worker returned an invalid cue index"})
+			return
+		}
+		wordStart, validStart := subtitleCueIndexValue(detection["wordStartIndex"])
+		wordEnd, validEnd := subtitleCueIndexValue(detection["wordEndIndex"])
+		validCueWords, cueExists := validWords[cueIndex]
+		if !validStart || !validEnd || !cueExists || wordStart < 0 || wordEnd < wordStart {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"detail": "Subtitle censor worker returned an invalid word span"})
+			return
+		}
+		if _, ok := validCueWords[wordStart]; !ok {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"detail": "Subtitle censor worker returned an unknown word index"})
+			return
+		}
+		if _, ok := validCueWords[wordEnd]; !ok {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"detail": "Subtitle censor worker returned an unknown word index"})
+			return
+		}
+		if wordEnd-wordStart >= len(validCueWords) {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"detail": "Subtitle censor worker returned an invalid word span"})
+			return
+		}
+		for wordIndex := wordStart; wordIndex <= wordEnd; wordIndex++ {
+			if _, ok := validCueWords[wordIndex]; !ok {
+				writeJSON(w, http.StatusBadGateway, map[string]string{"detail": "Subtitle censor worker returned a non-contiguous word span"})
+				return
+			}
+		}
+		category := strings.TrimSpace(fmt.Sprint(detection["category"]))
+		if _, ok := categorySet[category]; !ok {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"detail": "Subtitle censor worker returned an unsupported category"})
+			return
+		}
+		confidence, err := strconv.ParseFloat(fmt.Sprint(detection["confidence"]), 64)
+		if err != nil || math.IsNaN(confidence) || math.IsInf(confidence, 0) || confidence < 0 || confidence > 1 {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"detail": "Subtitle censor worker returned an invalid confidence"})
+			return
+		}
+		key := fmt.Sprintf("%d:%d:%d", cueIndex, wordStart, wordEnd)
+		if _, duplicate := seen[key]; duplicate {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"detail": "Subtitle censor worker returned duplicate detections"})
+			return
+		}
+		seen[key] = struct{}{}
+		detections = append(detections, map[string]any{
+			"cueIndex":       cueIndex,
+			"wordStartIndex": wordStart,
+			"wordEndIndex":   wordEnd,
+			"category":       category,
+			"confidence":     confidence,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"detections": detections})
 }
 
 func normalizeHashtag(value string) string {

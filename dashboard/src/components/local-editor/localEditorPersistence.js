@@ -9,6 +9,7 @@ import {
   normalizeSubtitleReactions,
 } from "./subtitleReactions";
 import { normalizeAspectRatio } from "./localEditorAspectRatio";
+import { normalizeSubtitleCensors } from "./subtitleCensoring";
 
 export const EDITOR_HISTORY_STORAGE_KEY = "openshorts_local_editor_state_v1";
 export const EDITOR_VIDEO_DB_NAME = "openshorts-local-editor-v1";
@@ -37,6 +38,7 @@ export const createEmptyEditorHistory = (preferences = {}) => ({
     ).toLowerCase(),
     subtitleReactions: [],
     subtitleReactionStyle: { ...DEFAULT_SUBTITLE_REACTION_STYLE },
+    subtitleCensors: [],
     hook: null,
     markers: [],
     layoutSegments: [],
@@ -73,6 +75,7 @@ const normalizeSnapshot = (snapshot) => {
     subtitleReactionStyle: normalizeSubtitleReactionStyle(
       snapshot?.subtitleReactionStyle,
     ),
+    subtitleCensors: normalizeSubtitleCensors(snapshot?.subtitleCensors),
     hook: snapshot?.hook || null,
     markers: Array.isArray(snapshot?.markers)
       ? snapshot.markers

@@ -33,6 +33,7 @@ import {
   RotateCcw,
   Save,
   Scissors,
+  ShieldCheck,
   SkipBack,
   SkipForward,
   Split,
@@ -52,6 +53,7 @@ import { activeSoundEventAt, normalizeSoundEvents } from "./soundEventTimeline";
 import ClipMetadataPanel from "./ClipMetadataPanel";
 import SubtitleCueTable from "./SubtitleCueTable";
 import SubtitleCueModal from "./SubtitleCueModal";
+import CensorSoundCatalog from "./CensorSoundCatalog";
 import LocalEditorFeaturePanel from "./LocalEditorFeaturePanel";
 import LocalEditorFeatureRail from "./LocalEditorFeatureRail";
 import { LOCAL_EDITOR_FEATURES } from "./localEditorFeatures";
@@ -169,6 +171,7 @@ import LocalEditorSubtitleStyleInspector from "./LocalEditorSubtitleStyleInspect
 import LocalEditorHookInspector from "./LocalEditorHookInspector";
 import LocalEditorSaveProjectDialog from "./LocalEditorSaveProjectDialog";
 import SubtitleReactionReviewPanel from "./SubtitleReactionReviewPanel";
+import SubtitleCensorReviewPanel from "./SubtitleCensorReviewPanel";
 import {
   DEFAULT_SUBTITLE_REACTION_STYLE,
   makePendingReactionReview,
@@ -176,6 +179,14 @@ import {
   normalizeSubtitleReactions,
   reactionRequestCues,
 } from "./subtitleReactions";
+import {
+  applyCensorCandidates,
+  buildCensorRequestCues,
+  CENSOR_CONFIDENCE_THRESHOLD,
+  maskWholeSubtitleCue,
+  normalizeCensorDetections,
+  normalizeSubtitleCensors,
+} from "./subtitleCensoring";
 import { Button, Card, CardContent, Input, NativeSelect, Switch } from "../ui";
 
 const MIN_TIMELINE_HEIGHT = 220;
@@ -272,6 +283,14 @@ export default function LocalEditorTab({
   const remotionPlayheadTimerRef = useRef(null);
   const remotionNativeClockActiveRef = useRef(false);
   const remotionMediaPlayheadTimerRef = useRef(null);
+  const censorAudioRef = useRef(null);
+  const previewAudioTimeRef = useRef(0);
+  const censorContextRef = useRef(null);
+  censorContextRef.current = {
+    trackId: activeSubtitleTrackId,
+    projectId: initialProjectId,
+    clipIndex: initialClipIndex,
+  };
   const objectUrlRef = useRef("");
   const previewObjectUrlRef = useRef("");
   const subtitleInputRef = useRef(null);
@@ -364,6 +383,10 @@ export default function LocalEditorTab({
   );
   const [editingAppliedReactions, setEditingAppliedReactions] = useState(false);
   const [reactionError, setReactionError] = useState("");
+  const [generatingCensors, setGeneratingCensors] = useState(false);
+  const [censorReview, setCensorReview] = useState(null);
+  const [censorSoundId, setCensorSoundId] = useState("bleep");
+  const [censorError, setCensorError] = useState("");
   const [translatingSubtitles, setTranslatingSubtitles] = useState(false);
   const [translationTarget, setTranslationTarget] = useState("es");
   const [busy, setBusy] = useState(false);
@@ -504,6 +527,79 @@ export default function LocalEditorTab({
     playbackRate,
     previewVideoUrl,
     remotionPreviewProps?.videoUrl,
+    videoUrl,
+  ]);
+
+  const subtitleCensors = useMemo(
+    () => normalizeSubtitleCensors(editHistory.present?.subtitleCensors),
+    [editHistory.present?.subtitleCensors],
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.Audio !== "function")
+      return undefined;
+    const sounds = {
+      bleep: new window.Audio("/sounds/censor-bleep.wav"),
+      boing: new window.Audio("/sounds/censor-boing.wav"),
+    };
+    Object.values(sounds).forEach((sound) => {
+      sound.preload = "auto";
+    });
+    censorAudioRef.current = sounds;
+    return () => {
+      Object.values(sounds).forEach((sound) => sound.pause());
+      censorAudioRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    Object.values(censorAudioRef.current || {}).forEach((sound) => {
+      sound.muted = isMuted;
+    });
+  }, [isMuted]);
+
+  useEffect(() => {
+    if (!isPlaying || remotionPlayerRef.current || !videoRef.current)
+      return undefined;
+    let animationFrame = 0;
+    const updateCensorAudio = () => {
+      const video = videoRef.current;
+      if (!video) return;
+      const clipTimeMs = sourceTimeToClipTime(
+        video.currentTime * 1000,
+        playbackStartMs,
+        durationMs,
+      );
+      const previousMs = previewAudioTimeRef.current;
+      const activeCensor = subtitleCensors.find(
+        (censor) => clipTimeMs >= censor.startMs && clipTimeMs < censor.endMs,
+      );
+      video.volume = activeCensor ? 0 : 1;
+      if (clipTimeMs >= previousMs) {
+        const startedCensor = subtitleCensors.find(
+          (censor) =>
+            previousMs < censor.startMs && clipTimeMs >= censor.startMs,
+        );
+        const baseSound = censorAudioRef.current?.[startedCensor?.soundId];
+        if (baseSound && startedCensor) {
+          const effect = baseSound.cloneNode(true);
+          effect.currentTime = 0;
+          effect.muted = isMuted;
+          effect.play().catch(() => {});
+        }
+      }
+      previewAudioTimeRef.current = clipTimeMs;
+      animationFrame = window.requestAnimationFrame(updateCensorAudio);
+    };
+    animationFrame = window.requestAnimationFrame(updateCensorAudio);
+    return () => window.cancelAnimationFrame(animationFrame);
+  }, [
+    durationMs,
+    isMuted,
+    isPlaying,
+    playbackStartMs,
+    subtitleCensors,
+    previewVideoUrl,
     videoUrl,
   ]);
 
@@ -722,12 +818,80 @@ export default function LocalEditorTab({
     setEditHistory((current) => {
       const rawNext =
         typeof updater === "function" ? updater(current.present) : updater;
+      const existingCensors = normalizeSubtitleCensors(
+        current.present?.subtitleCensors,
+      );
+      let nextCensors = normalizeSubtitleCensors(
+        rawNext?.subtitleCensors ?? current.present?.subtitleCensors,
+      );
+      let nextCues = Array.isArray(rawNext?.subtitleCues)
+        ? rawNext.subtitleCues
+        : current.present?.subtitleCues || [];
+      const censorsChanged =
+        JSON.stringify(existingCensors) !== JSON.stringify(nextCensors);
+      if (!censorsChanged && existingCensors.length) {
+        const previousCues = new Map(
+          (current.present?.subtitleCues || []).map((cue) => [
+            String(cue?.id || ""),
+            cue,
+          ]),
+        );
+        const cueContent = (cue) =>
+          JSON.stringify({
+            text: cue?.text,
+            label: cue?.label,
+            startMs: cue?.startMs,
+            endMs: cue?.endMs,
+            captions: cue?.captions,
+          });
+        nextCues = nextCues.map((cue) => {
+          const cueId = String(cue?.id || "");
+          const related = existingCensors.filter(
+            (censor) => censor.cueId === cueId,
+          );
+          if (!related.length) return cue;
+          const previousCue = previousCues.get(cueId);
+          if (previousCue && cueContent(previousCue) === cueContent(cue))
+            return cue;
+          const startMs = Number(cue?.startMs);
+          const endMs = Number(cue?.endMs);
+          if (
+            Number.isFinite(startMs) &&
+            Number.isFinite(endMs) &&
+            endMs > startMs
+          ) {
+            const relatedIds = new Set(related.map((censor) => censor.id));
+            const primaryId = related[0].id;
+            nextCensors = nextCensors
+              .filter(
+                (censor) =>
+                  !relatedIds.has(censor.id) || censor.id === primaryId,
+              )
+              .map((censor) =>
+                censor.id === primaryId
+                  ? {
+                      ...censor,
+                      startMs: Math.max(
+                        0,
+                        startMs - Math.max(0, Number(censor.padMs) || 0),
+                      ),
+                      endMs: endMs + Math.max(0, Number(censor.padMs) || 0),
+                      wholeCue: true,
+                    }
+                  : censor,
+              );
+          }
+          return maskWholeSubtitleCue(cue);
+        });
+      }
       const next = {
         ...rawNext,
+        subtitleCues: nextCues,
         subtitleReactions: normalizeSubtitleReactions(
           rawNext?.subtitleReactions,
           rawNext?.subtitleCues,
         ),
+        subtitleCensors: nextCensors,
       };
       if (next === current.present) return current;
       if (coalesce && transaction) {
@@ -1524,11 +1688,13 @@ export default function LocalEditorTab({
         return;
       const cues = parseSubtitleFile(file.name, await file.text());
       const importedCues = cues.map((cue) => clampCue(cue, durationMs));
+      setCensorReview(null);
       commitEdit((current) => ({
         ...current,
         subtitleCues: importedCues,
         subtitleLanguage: "en",
         subtitleReactions: [],
+        subtitleCensors: [],
       }));
       setPendingSubtitle(null);
       if (subtitleInputRef.current) subtitleInputRef.current.value = "";
@@ -1603,11 +1769,13 @@ export default function LocalEditorTab({
       );
       if (!generatedCues.length)
         throw new Error("No speech was detected in this video.");
+      setCensorReview(null);
       commitEdit((current) => ({
         ...current,
         subtitleCues: generatedCues,
         subtitleLanguage: String(payload.language || "en").toLowerCase(),
         subtitleReactions: [],
+        subtitleCensors: [],
       }));
       setSelected(null);
       setSelectedCueIds([]);
@@ -1684,6 +1852,172 @@ export default function LocalEditorTab({
       normalizeSubtitleReactionStyle(subtitleReactionStyle),
     );
     setReactionError("");
+  };
+
+  const detectAndCensorSubtitles = async () => {
+    const language = String(subtitleLanguage || "auto").toLowerCase();
+    const requestCues = buildCensorRequestCues(subtitleCues, language);
+    if (!requestCues.length || generatingCensors) return;
+    const requestContext = {
+      trackId: activeSubtitleTrackId,
+      projectId: initialProjectId,
+      clipIndex: initialClipIndex,
+    };
+    setGeneratingCensors(true);
+    setCensorError("");
+    setCensorReview(null);
+    try {
+      const response = await fetch(
+        getApiUrl("/api/local-editor/censor-detections"),
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...getLocalAiHeaders(),
+          },
+          body: JSON.stringify({
+            track_id: activeSubtitleTrackId,
+            language,
+            cues: requestCues,
+          }),
+        },
+      );
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok)
+        throw new Error(payload.detail || "Could not analyze subtitles.");
+      const currentState = editHistoryRef.current.present;
+      if (
+        JSON.stringify(currentState.subtitleCues) !==
+          JSON.stringify(subtitleCues) ||
+        JSON.stringify(currentState.subtitleCensors) !==
+          JSON.stringify(subtitleCensors) ||
+        JSON.stringify(censorContextRef.current) !==
+          JSON.stringify(requestContext)
+      ) {
+        setCensorError(
+          "Subtitles changed while the safety check was running. Run it again.",
+        );
+        return;
+      }
+      const detections = normalizeCensorDetections(
+        subtitleCues,
+        payload.detections,
+        language,
+      );
+      if (!detections.length) {
+        setCensorError("No potential NSFW subtitle words were found.");
+        return;
+      }
+      const automatic = detections.filter(
+        (detection) =>
+          detection.confidence >= CENSOR_CONFIDENCE_THRESHOLD &&
+          detection.hasWordTiming,
+      );
+      const review = detections.filter(
+        (detection) => !automatic.includes(detection),
+      );
+      const baseCues = subtitleCues;
+      const baseCensors = subtitleCensors;
+      let expectedCues = baseCues;
+      let expectedCensors = baseCensors;
+      if (automatic.length) {
+        const applied = applyCensorCandidates(
+          baseCues,
+          baseCensors,
+          automatic,
+          { soundId: censorSoundId, language },
+        );
+        expectedCues = applied.subtitleCues;
+        expectedCensors = applied.subtitleCensors;
+        commitEdit((current) => ({
+          ...current,
+          subtitleCues: applied.subtitleCues,
+          subtitleCensors: applied.subtitleCensors,
+        }));
+      }
+      setCensorReview(
+        review.length
+          ? {
+              pending: review,
+              accepted: automatic,
+              baseCues,
+              baseCensors,
+              expectedCues,
+              expectedCensors,
+              language,
+            }
+          : null,
+      );
+      setCensorError(
+        automatic.length
+          ? `Censored ${automatic.length} high-confidence match${automatic.length === 1 ? "" : "es"}.`
+          : "Review the possible matches below.",
+      );
+    } catch (detectionError) {
+      setCensorError(detectionError.message || "Could not analyze subtitles.");
+    } finally {
+      setGeneratingCensors(false);
+    }
+  };
+
+  const resolveCensorReview = (candidate, wholeCue = false) => {
+    if (!censorReview) return;
+    if (
+      JSON.stringify(editHistory.present.subtitleCues) !==
+        JSON.stringify(censorReview.expectedCues) ||
+      JSON.stringify(editHistory.present.subtitleCensors) !==
+        JSON.stringify(censorReview.expectedCensors)
+    ) {
+      setCensorReview(null);
+      setCensorError(
+        "Subtitles changed during review. Run the safety check again.",
+      );
+      return;
+    }
+    const accepted = [
+      ...censorReview.accepted,
+      ...(wholeCue ? [{ ...candidate, wholeCue: true }] : [candidate]),
+    ];
+    const pending = censorReview.pending.filter(
+      (item) => item.id !== candidate.id,
+    );
+    const applied = applyCensorCandidates(
+      censorReview.baseCues,
+      censorReview.baseCensors,
+      accepted,
+      {
+        soundId: censorSoundId,
+        wholeCueIds: accepted
+          .filter((item) => item.wholeCue)
+          .map((item) => item.id),
+        language: censorReview.language,
+      },
+    );
+    commitEdit((current) => ({
+      ...current,
+      subtitleCues: applied.subtitleCues,
+      subtitleCensors: applied.subtitleCensors,
+    }));
+    setCensorReview(
+      pending.length
+        ? {
+            ...censorReview,
+            pending,
+            accepted,
+            expectedCues: applied.subtitleCues,
+            expectedCensors: applied.subtitleCensors,
+          }
+        : null,
+    );
+    setCensorError("");
+  };
+
+  const skipCensorReview = (candidateId) => {
+    if (!censorReview) return;
+    const pending = censorReview.pending.filter(
+      (candidate) => candidate.id !== candidateId,
+    );
+    setCensorReview(pending.length ? { ...censorReview, pending } : null);
   };
 
   const applyReactionReview = (approved, style) => {
@@ -1818,10 +2152,12 @@ export default function LocalEditorTab({
       if (managedTracks) {
         onSubtitleTrackCreate(translatedTrack);
       } else {
+        setCensorReview(null);
         commitEdit((current) => ({
           ...current,
           subtitleLanguage: targetLanguage,
           subtitleCues: translatedTrack.cues,
+          subtitleCensors: [],
         }));
       }
       setSelected(null);
@@ -1860,6 +2196,7 @@ export default function LocalEditorTab({
 
   const removeSubtitles = () => {
     if (!window.confirm("Remove all subtitles?")) return;
+    setCensorReview(null);
     commitEdit((current) => ({
       ...current,
       subtitleCues: [],
@@ -1867,6 +2204,7 @@ export default function LocalEditorTab({
       subtitleLanguage: "en",
       subtitleReactions: [],
       subtitleReactionStyle: DEFAULT_SUBTITLE_REACTION_STYLE,
+      subtitleCensors: [],
     }));
     setSelected((current) => (current?.type === "subtitle" ? null : current));
     setSelectedCueIds([]);
@@ -2060,6 +2398,14 @@ export default function LocalEditorTab({
 
   const handleSeek = (nextMs) => {
     const clampedMs = clamp(nextMs, 0, durationMs);
+    previewAudioTimeRef.current = clampedMs;
+    if (videoRef.current) {
+      videoRef.current.volume = subtitleCensors.some(
+        (censor) => clampedMs >= censor.startMs && clampedMs < censor.endMs,
+      )
+        ? 0
+        : 1;
+    }
     const markerAtPlayhead = markers.find(
       (marker) => Math.abs(Number(marker.timeMs) - clampedMs) <= 1,
     );
@@ -2086,13 +2432,19 @@ export default function LocalEditorTab({
     const sourceMs = event.currentTarget.currentTime * 1000;
     if (sourceMs < playbackStartMs) {
       event.currentTarget.currentTime = playbackStartMs / 1000;
+      previewAudioTimeRef.current = 0;
       setPlayheadMs(0);
       return;
     }
     const nextMs = sourceTimeToClipTime(sourceMs, playbackStartMs, durationMs);
+    const activeCensor = subtitleCensors.find(
+      (censor) => nextMs >= censor.startMs && nextMs < censor.endMs,
+    );
+    event.currentTarget.volume = activeCensor ? 0 : 1;
     if (sourceMs >= playbackStartMs + durationMs) {
       if (isLooping) {
         event.currentTarget.currentTime = playbackStartMs / 1000;
+        previewAudioTimeRef.current = 0;
         seekTo(0);
         return;
       }
@@ -2112,6 +2464,7 @@ export default function LocalEditorTab({
       event.currentTarget.currentTime =
         clipTimeToSourceTime(loopCue.startMs, playbackStartMs, durationMs) /
         1000;
+      previewAudioTimeRef.current = loopCue.startMs;
       seekTo(loopCue.startMs);
       return;
     }
@@ -2354,6 +2707,7 @@ export default function LocalEditorTab({
         subtitleStyle,
         subtitleReactions,
         subtitleReactionStyle,
+        subtitleCensors,
         hook,
         layout: previewLayout,
         onProgress: setProgress,
@@ -2414,6 +2768,8 @@ export default function LocalEditorTab({
     setVideoUrl("");
     setPreviewVideoUrl("");
     setEditHistory(createEmptyEditorHistory(editorPreferencesRef.current));
+    setCensorReview(null);
+    setCensorError("");
     setSelected(null);
     setSelectedLayoutSegmentId(null);
     setPendingSubtitle(null);
@@ -2706,15 +3062,17 @@ export default function LocalEditorTab({
       </span>
     );
   });
-  const previewSubtitles = subtitleCues.length
-    ? {
-        captions: previewSubtitleCaptions,
-        position: previewSubtitleStyle.position || "bottom",
-        style: previewSubtitleStyle,
-        reactions: previewSubtitleReactions,
-        reactionStyle: normalizeSubtitleReactionStyle(subtitleReactionStyle),
-      }
-    : null;
+  const previewSubtitles =
+    subtitleCues.length || subtitleCensors.length
+      ? {
+          captions: previewSubtitleCaptions,
+          position: previewSubtitleStyle.position || "bottom",
+          style: previewSubtitleStyle,
+          reactions: previewSubtitleReactions,
+          reactionStyle: normalizeSubtitleReactionStyle(subtitleReactionStyle),
+          censors: subtitleCensors,
+        }
+      : null;
   const hookElapsedMs = activeHook
     ? Math.max(0, playheadMs - activeHook.startMs)
     : 0;
@@ -4196,9 +4554,11 @@ export default function LocalEditorTab({
                                   useWordLevelSubtitleTiming: enabled,
                                   subtitleCues: current.subtitleCues.map(
                                     (cue) =>
-                                      syncSubtitleCue(cue, cue, {
-                                        useWordLevelTiming: enabled,
-                                      }),
+                                      enabled
+                                        ? syncSubtitleCue(cue, cue, {
+                                            useWordLevelTiming: true,
+                                          })
+                                        : cue,
                                   ),
                                 }));
                               }
@@ -4239,6 +4599,44 @@ export default function LocalEditorTab({
                             : "Generate subtitles"}
                         </Button>
                       </div>
+                      <div className="mt-3 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        <p>Censor sound catalog</p>
+                        <CensorSoundCatalog
+                          value={censorSoundId}
+                          onChange={setCensorSoundId}
+                        />
+                      </div>
+                      <Button
+                        variant="ghost"
+                        type="button"
+                        aria-label="Make safe to work"
+                        onClick={detectAndCensorSubtitles}
+                        disabled={
+                          busy || generatingCensors || !subtitleCues.length
+                        }
+                        className="mt-2 flex w-full items-center justify-center gap-2 rounded-md border border-amber-300/20 bg-amber-300/[.06] px-3 py-2 text-xs font-medium text-amber-100 transition-colors hover:bg-amber-300/10 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {generatingCensors ? (
+                          <Loader2 size={14} className="animate-spin" />
+                        ) : (
+                          <ShieldCheck size={14} />
+                        )}
+                        {generatingCensors
+                          ? "Checking subtitles..."
+                          : "Make safe to work"}
+                      </Button>
+                      <p className="mt-1 text-[10px] leading-relaxed text-muted-foreground">
+                        Analyzes subtitle text and word timing only. Unclear
+                        matches wait for your review.
+                      </p>
+                      {censorError && (
+                        <p
+                          className="mt-2 text-xs text-amber-100"
+                          role="status"
+                        >
+                          {censorError}
+                        </p>
+                      )}
                       <Button
                         variant="ghost"
                         type="button"
@@ -4439,6 +4837,15 @@ export default function LocalEditorTab({
                     </div>
                   )}
                 </section>
+                {censorReview?.pending?.length > 0 && (
+                  <div className="border-b border-border py-3">
+                    <SubtitleCensorReviewPanel
+                      candidates={censorReview.pending}
+                      onCensor={resolveCensorReview}
+                      onSkip={skipCensorReview}
+                    />
+                  </div>
+                )}
                 {reactionReview && (
                   <div className="border-b border-border py-3">
                     <SubtitleReactionReviewPanel

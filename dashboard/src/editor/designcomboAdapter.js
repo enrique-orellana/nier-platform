@@ -62,17 +62,30 @@ export function manifestToRenderProps(
         ...(activeTrack.reactionStyle
           ? { reactionStyle: clone(activeTrack.reactionStyle) }
           : {}),
+        ...(Array.isArray(activeTrack.censors)
+          ? { censors: clone(activeTrack.censors) }
+          : {}),
       }
     : {};
+  const activeCensors = Array.isArray(activeTrack?.censors)
+    ? activeTrack.censors
+    : manifest.layers?.subtitles?.censors || [];
   const subtitles =
-    activeTrack && activeCaptions.length
+    activeTrack && (activeCaptions.length || activeCensors.length)
       ? {
           ...(clone(manifest.layers?.subtitles) || {}),
           captions: activeCaptions,
           style: activeTrack.style || manifest.layers?.subtitles?.style,
           ...reactionFields,
+          censors: activeCensors,
         }
-      : null;
+      : !activeTrack && activeCensors.length
+        ? {
+            ...(clone(manifest.layers?.subtitles) || {}),
+            captions: [],
+            censors: activeCensors,
+          }
+        : null;
   const sourceLayout = manifest.layers?.layout || null;
   const sourceProbe =
     manifest.assets?.[manifest.timeline?.source_asset_id]?.probe || null;
@@ -99,7 +112,7 @@ export function manifestToRenderProps(
       : Math.max(0, Number(manifest.timeline?.trim?.start_sec) || 0),
     subtitles,
     subtitleTracks,
-    activeSubtitleTrackId: subtitles ? activeTrack.id : null,
+    activeSubtitleTrackId: subtitles && activeTrack ? activeTrack.id : null,
     layout,
     hook: manifest.layers?.hook || null,
     effects: manifest.layers?.effects || null,

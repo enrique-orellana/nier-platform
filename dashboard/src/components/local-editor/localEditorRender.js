@@ -9,6 +9,7 @@ import {
   normalizeSubtitleReactionStyle,
   normalizeSubtitleReactions,
 } from "./subtitleReactions";
+import { normalizeSubtitleCensors } from "./subtitleCensoring";
 
 const wait = (milliseconds) =>
   new Promise((resolve) => setTimeout(resolve, milliseconds));
@@ -103,6 +104,7 @@ export const normalizeCueCaptions = (cue) => {
   const cueDuration = cueEnd - cueStart;
   return {
     ...cue,
+    captionTimingSource: "estimated",
     captions: captions.map((caption) => {
       const startMs = Math.round(
         cueStart +
@@ -172,6 +174,7 @@ export const syncSubtitleCue = (
             nextCue.startMs,
             nextCue.endMs,
           ),
+          captionTimingSource: "estimated",
         }
       : nextCue;
   }
@@ -190,12 +193,14 @@ export const syncSubtitleCue = (
             nextCue.startMs,
             nextCue.endMs,
           ),
+          captionTimingSource: "estimated",
         };
   }
   if (previousText !== nextText) {
     return {
       ...nextCue,
       captions: distributeCueWords(nextText, nextCue.startMs, nextCue.endMs),
+      captionTimingSource: "estimated",
     };
   }
 
@@ -234,6 +239,11 @@ export const syncSubtitleCue = (
         ),
       ),
     })),
+    ...(normalizedPreviousCue.captionTimingSource === "estimated" ||
+    previousStart !== nextStart ||
+    previousDuration !== nextDuration
+      ? { captionTimingSource: "estimated" }
+      : {}),
   };
 };
 
@@ -276,6 +286,7 @@ export const buildRemotionRenderProps = ({
   subtitleStyle = null,
   subtitleReactions = [],
   subtitleReactionStyle = null,
+  subtitleCensors = [],
   hook = null,
   layout = null,
 }) => {
@@ -314,6 +325,16 @@ export const buildRemotionRenderProps = ({
         };
       })()
     : null;
+  const renderCensors = normalizeSubtitleCensors(subtitleCensors).map(
+    ({ id, startMs, endMs, category, confidence, soundId }) => ({
+      id,
+      startMs,
+      endMs,
+      category,
+      confidence,
+      soundId,
+    }),
+  );
 
   return {
     durationInFrames: Math.max(
@@ -325,26 +346,30 @@ export const buildRemotionRenderProps = ({
     width: Number(width),
     height: Number(height),
     videoFit,
-    subtitles: subtitleCues.length
-      ? {
-          captions: subtitleCues.flatMap((cue) => {
-            if (useWordLevelSubtitleTiming) return cueCaptionsForRender(cue);
-            const text = cueText(cue);
-            const startMs = Number(cue?.startMs);
-            const endMs = Number(cue?.endMs);
-            return text && Number.isFinite(startMs) && endMs > startMs
-              ? [{ text, startMs, endMs }]
-              : [];
-          }),
-          position: subtitleStyle?.position || "bottom",
-          style: normalizeSubtitleStyle(subtitleStyle || undefined),
-          reactions: normalizeSubtitleReactions(
-            subtitleReactions,
-            subtitleCues,
-          ),
-          reactionStyle: normalizeSubtitleReactionStyle(subtitleReactionStyle),
-        }
-      : null,
+    subtitles:
+      subtitleCues.length || renderCensors.length
+        ? {
+            captions: subtitleCues.flatMap((cue) => {
+              if (useWordLevelSubtitleTiming) return cueCaptionsForRender(cue);
+              const text = cueText(cue);
+              const startMs = Number(cue?.startMs);
+              const endMs = Number(cue?.endMs);
+              return text && Number.isFinite(startMs) && endMs > startMs
+                ? [{ text, startMs, endMs }]
+                : [];
+            }),
+            position: subtitleStyle?.position || "bottom",
+            style: normalizeSubtitleStyle(subtitleStyle || undefined),
+            reactions: normalizeSubtitleReactions(
+              subtitleReactions,
+              subtitleCues,
+            ),
+            reactionStyle: normalizeSubtitleReactionStyle(
+              subtitleReactionStyle,
+            ),
+            censors: renderCensors,
+          }
+        : null,
     hook: normalizedHook,
     layout,
     effects: null,
@@ -364,6 +389,7 @@ export async function renderLocalVideoOnBrowser({
   subtitleStyle = null,
   subtitleReactions = [],
   subtitleReactionStyle = null,
+  subtitleCensors = [],
   hook = null,
   layout = null,
   onProgress = () => {},
@@ -381,6 +407,7 @@ export async function renderLocalVideoOnBrowser({
     subtitleStyle,
     subtitleReactions,
     subtitleReactionStyle,
+    subtitleCensors,
     hook,
     layout,
   });
@@ -425,6 +452,7 @@ export async function renderLocalVideoOnBackend({
   subtitleStyle = null,
   subtitleReactions = [],
   subtitleReactionStyle = null,
+  subtitleCensors = [],
   hook = null,
   layout = null,
   onProgress = () => {},
@@ -445,6 +473,7 @@ export async function renderLocalVideoOnBackend({
     subtitleStyle,
     subtitleReactions,
     subtitleReactionStyle,
+    subtitleCensors,
     hook,
     layout,
   });
@@ -527,6 +556,7 @@ export async function burnLocalEditorSubtitles({
   subtitleStyle = null,
   subtitleReactions = [],
   subtitleReactionStyle = null,
+  subtitleCensors = [],
   hook = null,
   layout = null,
   onProgress = () => {},
@@ -549,6 +579,7 @@ export async function burnLocalEditorSubtitles({
     subtitleStyle,
     subtitleReactions,
     subtitleReactionStyle,
+    subtitleCensors,
     hook,
     layout,
     onProgress,
