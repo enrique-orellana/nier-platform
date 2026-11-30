@@ -3945,9 +3945,9 @@ export default function LocalEditorTab({
                         htmlFor="local-editor-layout-format"
                         className="shrink-0 font-medium text-muted-foreground"
                       >
-                        Video layout
+                        Layout
                       </label>
-                      <div className="w-36 shrink-0">
+                      <div className="w-40 shrink-0">
                         <NativeSelect
                           id="local-editor-layout-format"
                           aria-label="Video layout"
@@ -4002,15 +4002,18 @@ export default function LocalEditorTab({
                           }
                           className={`inline-flex h-7 items-center gap-2 rounded-md px-2.5 transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 disabled:cursor-not-allowed disabled:opacity-40 ${selectedLayoutSegment.face_tracking_enabled === true ? "bg-muted/70 text-foreground" : "text-muted-foreground"}`}
                         >
-                          <span>Follow speaker</span>
-                          <span
-                            aria-hidden="true"
-                            className={`h-1.5 w-1.5 rounded-full ${selectedLayoutSegment.face_tracking_enabled === true ? "bg-emerald-400" : "bg-muted-foreground/50"}`}
-                          />
-                          <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                          <span>
                             {faceTrackingIsAnalyzing
                               ? "Analyzing…"
-                              : faceTrackingStatusLabel}
+                              : "Follow speaker"}
+                          </span>
+                          <span
+                            aria-hidden="true"
+                            className={`inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors ${faceTrackingIsAnalyzing ? "opacity-60" : selectedLayoutSegment.face_tracking_enabled === true ? "bg-emerald-500/80" : "bg-muted-foreground/30"}`}
+                          >
+                            <span
+                              className={`size-3 rounded-full bg-background shadow-sm transition-transform ${selectedLayoutSegment.face_tracking_enabled === true ? "translate-x-3" : "translate-x-0.5"}`}
+                            />
                           </span>
                         </Button>
                       )}
