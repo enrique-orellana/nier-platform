@@ -695,6 +695,14 @@ export default function LocalEditorTab({
   const selectedLayoutSegment = effectiveLayoutSegments.find(
     (segment) => segment.id === selectedLayoutSegmentId,
   );
+  const faceTrackingIsAnalyzing =
+    selectedLayoutSegment &&
+    faceTrackingStatus[selectedLayoutSegment.id]?.status === "pending";
+  const faceTrackingStatusLabel = faceTrackingIsAnalyzing
+    ? "Analyzing"
+    : selectedLayoutSegment?.face_tracking_enabled === true
+      ? "On"
+      : "Off";
   const canSplitSelectedLayout = Boolean(
     selectedLayoutSegment &&
     playheadMs > selectedLayoutSegment.startMs &&
@@ -3760,7 +3768,7 @@ export default function LocalEditorTab({
               >
                 <div
                   data-testid="local-editor-timeline-actions"
-                  className="flex h-8 items-center gap-0.5 text-muted-foreground"
+                  className="flex h-8 min-w-0 max-w-full shrink items-center gap-0.5 overflow-x-auto text-muted-foreground whitespace-nowrap"
                 >
                   <Button
                     variant="ghost"
@@ -3929,40 +3937,48 @@ export default function LocalEditorTab({
                   {selectedLayoutSegment && (
                     <div
                       role="group"
-                      aria-label="Layout type"
+                      aria-label="Video layout and speaker framing"
                       data-testid="local-editor-layout-type-controls"
-                      className="flex h-7 shrink-0 items-center gap-0.5 rounded-md border border-input bg-muted px-1 text-[10px] text-muted-foreground"
+                      className="flex h-7 shrink-0 items-center gap-1 rounded-md border border-input bg-muted px-1.5 text-[10px] text-muted-foreground"
                     >
-                      <span className="px-1 text-muted-foreground">Layout</span>
-                      <span
-                        className="text-muted-foreground"
-                        aria-hidden="true"
+                      <label
+                        htmlFor="local-editor-layout-format"
+                        className="shrink-0 px-1 font-medium text-foreground"
                       >
-                        |
-                      </span>
-                      <Button
-                        variant="ghost"
-                        type="button"
-                        aria-label="Standard layout"
-                        aria-pressed={
-                          selectedLayoutSegment.format === "standard"
-                        }
-                        onClick={() => handleLayoutFormatChange("standard")}
-                        disabled={busy}
-                        className={`inline-flex h-6 items-center rounded px-1.5 transition-colors hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 ${selectedLayoutSegment.format === "standard" ? "bg-secondary text-primary-foreground" : "text-muted-foreground"}`}
-                      >
-                        Standard
-                      </Button>
+                        Video layout
+                      </label>
+                      <div className="w-36 shrink-0">
+                        <NativeSelect
+                          id="local-editor-layout-format"
+                          aria-label="Video layout"
+                          title={
+                            selectedLayoutSegment.format === "streamer_stack"
+                              ? "Stack the webcam above gameplay."
+                              : "One source fills the vertical frame."
+                          }
+                          value={selectedLayoutSegment.format}
+                          onChange={(event) =>
+                            handleLayoutFormatChange(event.target.value)
+                          }
+                          disabled={busy}
+                          className="h-6 border-input bg-background/60 py-0 pl-2 pr-7 text-[10px] text-foreground focus-visible:ring-amber-200/40"
+                        >
+                          <option value="standard">Single video</option>
+                          <option value="streamer_stack">
+                            Webcam + gameplay
+                          </option>
+                        </NativeSelect>
+                      </div>
                       {selectedLayoutSegment.format === "standard" && (
                         <Button
                           variant="ghost"
                           type="button"
-                          aria-label={`Face tracking ${selectedLayoutSegment.face_tracking_enabled === true ? "On" : "Off"}`}
+                          aria-label={`Follow speaker: ${faceTrackingStatusLabel}`}
                           title={
                             faceTrackingReady === false &&
                             selectedLayoutSegment.face_tracking_enabled !== true
-                              ? "Waiting for source video metadata"
-                              : "Analyze and follow the main speaker in this Standard section"
+                              ? "Waiting for video information before speaker tracking is available."
+                              : "Keep the main speaker in view."
                           }
                           aria-pressed={
                             selectedLayoutSegment.face_tracking_enabled === true
@@ -3975,45 +3991,21 @@ export default function LocalEditorTab({
                           }
                           disabled={
                             busy ||
-                            faceTrackingStatus[selectedLayoutSegment.id]
-                              ?.status === "pending" ||
+                            faceTrackingIsAnalyzing ||
                             (selectedLayoutSegment.face_tracking_enabled !==
                               true &&
                               faceTrackingReady === false)
                           }
-                          className={`ml-1 inline-flex h-6 items-center gap-1 rounded border border-input px-1.5 transition-colors hover:bg-accent hover:text-primary-foreground disabled:cursor-not-allowed disabled:opacity-40 ${selectedLayoutSegment.face_tracking_enabled === true ? "text-primary-foreground" : "text-muted-foreground"}`}
+                          className={`inline-flex h-6 items-center gap-1.5 rounded border border-input px-2 transition-colors hover:bg-accent hover:text-primary-foreground disabled:cursor-not-allowed disabled:opacity-40 ${selectedLayoutSegment.face_tracking_enabled === true ? "text-primary-foreground" : "text-muted-foreground"}`}
                         >
-                          <span aria-hidden="true">Face</span>
-                          {faceTrackingStatus[selectedLayoutSegment.id]
-                            ?.status === "pending"
-                            ? "Analyzing..."
-                            : selectedLayoutSegment.face_tracking_enabled ===
-                                true
-                              ? "On"
-                              : "Off"}
+                          <span>Follow speaker</span>
+                          <span className="rounded bg-background/70 px-1 py-0.5 text-[9px] uppercase tracking-wide">
+                            {faceTrackingIsAnalyzing
+                              ? "Analyzing…"
+                              : faceTrackingStatusLabel}
+                          </span>
                         </Button>
                       )}
-                      <span
-                        className="text-muted-foreground"
-                        aria-hidden="true"
-                      >
-                        |
-                      </span>
-                      <Button
-                        variant="ghost"
-                        type="button"
-                        aria-label="Streamer layout"
-                        aria-pressed={
-                          selectedLayoutSegment.format === "streamer_stack"
-                        }
-                        onClick={() =>
-                          handleLayoutFormatChange("streamer_stack")
-                        }
-                        disabled={busy}
-                        className={`inline-flex h-6 items-center rounded px-1.5 transition-colors hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 ${selectedLayoutSegment.format === "streamer_stack" ? "bg-secondary text-primary-foreground" : "text-muted-foreground"}`}
-                      >
-                        Streamer
-                      </Button>
                       {selectedLayoutSegment.format === "streamer_stack" && (
                         <Button
                           variant="ghost"

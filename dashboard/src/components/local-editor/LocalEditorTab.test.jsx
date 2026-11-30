@@ -269,11 +269,22 @@ describe("LocalEditorTab", () => {
     fireEvent.click(layout);
     expect(subtitle).toHaveAttribute("aria-pressed", "true");
 
-    fireEvent.click(
-      within(screen.getByTestId("local-editor-layout-type-controls")).getByRole(
-        "button",
-        { name: "Streamer layout" },
-      ),
+    const layoutControls = screen.getByTestId(
+      "local-editor-layout-type-controls",
+    );
+    expect(
+      within(layoutControls).getByRole("option", { name: "Single video" }),
+    ).toBeInTheDocument();
+    expect(
+      within(layoutControls).getByRole("option", {
+        name: "Webcam + gameplay",
+      }),
+    ).toBeInTheDocument();
+    fireEvent.change(
+      within(layoutControls).getByRole("combobox", {
+        name: "Video layout",
+      }),
+      { target: { value: "streamer_stack" } },
     );
     expect(screen.getByTestId("local-editor-layout-segment")).toHaveAttribute(
       "data-layout-format",
@@ -329,6 +340,12 @@ describe("LocalEditorTab", () => {
     );
 
     const toolbar = screen.getByTestId("local-editor-timeline-actions");
+    expect(toolbar).toHaveClass(
+      "max-w-full",
+      "min-w-0",
+      "overflow-x-auto",
+      "whitespace-nowrap",
+    );
     const layoutTrackLabel = screen.getByTestId(
       "local-editor-layout-track-label",
     );
@@ -354,8 +371,11 @@ describe("LocalEditorTab", () => {
     expect(
       screen.queryByRole("region", { name: "Layout segment settings" }),
     ).not.toBeInTheDocument();
-    fireEvent.click(
-      within(layoutControls).getByRole("button", { name: "Streamer layout" }),
+    fireEvent.change(
+      within(layoutControls).getByRole("combobox", {
+        name: "Video layout",
+      }),
+      { target: { value: "streamer_stack" } },
     );
     fireEvent.click(
       within(transitionControls).getByRole("button", {
@@ -526,14 +546,16 @@ describe("LocalEditorTab", () => {
 
     fireEvent.click(screen.getByTestId("local-editor-layout-segment"));
     expect(
-      screen.getByRole("button", { name: "Face tracking Off" }),
+      screen.getByRole("button", { name: "Follow speaker: Off" }),
     ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Face tracking Off" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Follow speaker: Off" }),
+    );
 
     await waitFor(() => {
       expect(onFaceTracking).toHaveBeenCalledTimes(1);
       expect(
-        screen.getByRole("button", { name: "Face tracking On" }),
+        screen.getByRole("button", { name: "Follow speaker: On" }),
       ).toBeInTheDocument();
       expect(onStateChange.mock.calls.at(-1)?.[0]?.layoutSegments?.[0]).toEqual(
         expect.objectContaining({
