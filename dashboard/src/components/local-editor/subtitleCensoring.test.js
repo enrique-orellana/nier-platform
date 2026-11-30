@@ -99,6 +99,7 @@ describe("subtitle censoring adversarial cases", () => {
       [timedCue],
       [],
       [candidate, candidate],
+      { soundId: "rizz" },
     );
 
     expect(subtitleCues[0].text).toBe("Safe text [censored]");
@@ -107,6 +108,7 @@ describe("subtitle censoring adversarial cases", () => {
     expect(subtitleCensors[0]).toMatchObject({
       startMs: 1440,
       endMs: 1760,
+      soundId: "rizz",
     });
   });
 });

@@ -183,6 +183,7 @@ import {
   applyCensorCandidates,
   buildCensorRequestCues,
   CENSOR_CONFIDENCE_THRESHOLD,
+  CENSOR_SOUND_OPTIONS,
   maskWholeSubtitleCue,
   normalizeCensorDetections,
   normalizeSubtitleCensors,
@@ -538,10 +539,12 @@ export default function LocalEditorTab({
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.Audio !== "function")
       return undefined;
-    const sounds = {
-      bleep: new window.Audio("/sounds/censor-bleep.wav"),
-      boing: new window.Audio("/sounds/censor-boing.wav"),
-    };
+    const sounds = Object.fromEntries(
+      CENSOR_SOUND_OPTIONS.map((sound) => [
+        sound.id,
+        new window.Audio(sound.previewSrc),
+      ]),
+    );
     Object.values(sounds).forEach((sound) => {
       sound.preload = "auto";
     });
@@ -4599,8 +4602,7 @@ export default function LocalEditorTab({
                             : "Generate subtitles"}
                         </Button>
                       </div>
-                      <div className="mt-3 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                        <p>Censor sound catalog</p>
+                      <div className="mt-3">
                         <CensorSoundCatalog
                           value={censorSoundId}
                           onChange={setCensorSoundId}

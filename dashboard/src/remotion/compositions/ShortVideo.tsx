@@ -39,6 +39,7 @@ import {
 } from "../lib/gameplayFraming";
 import { faceTrackingRectangleAt } from "../lib/faceTracking";
 import GameplayCropEditor from "../components/GameplayCropEditor";
+import { CENSOR_SOUND_OPTIONS } from "../../components/local-editor/subtitleCensoring";
 
 export const getMediaTimeMs = (
   mediaCurrentTimeSeconds: number,
@@ -71,9 +72,12 @@ const CensorAudioTracks: React.FC<{
   <>
     {censors.map((censor) => {
       const startFrame = Math.max(0, Math.round((censor.startMs / 1000) * fps));
+      const sound =
+        CENSOR_SOUND_OPTIONS.find((option) => option.id === censor.soundId) ??
+        CENSOR_SOUND_OPTIONS[0];
       const durationInFrames = Math.max(
         1,
-        Math.round((censor.soundId === "boing" ? 0.32 : 0.22) * fps),
+        Math.round(sound.durationSeconds * fps),
       );
       return (
         <Sequence
@@ -82,13 +86,7 @@ const CensorAudioTracks: React.FC<{
           durationInFrames={durationInFrames}
           layout="none"
         >
-          <Audio
-            src={staticFile(
-              censor.soundId === "boing"
-                ? "sounds/censor-boing.wav"
-                : "sounds/censor-bleep.wav",
-            )}
-          />
+          <Audio src={staticFile(`sounds/${sound.assetFile}`)} />
         </Sequence>
       );
     })}

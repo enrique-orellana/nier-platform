@@ -60,7 +60,7 @@ export interface SubtitleCensor {
   endMs: number;
   category: string;
   confidence: number;
-  soundId: "bleep" | "boing";
+  soundId: "bleep" | "boing" | "rizz";
 }
 
 export interface SubtitleConfig {
@@ -263,7 +263,7 @@ export const subtitleCensorSchema = z.object({
   endMs: z.number().positive(),
   category: z.string(),
   confidence: z.number().min(0).max(1),
-  soundId: z.enum(["bleep", "boing"]),
+  soundId: z.enum(["bleep", "boing", "rizz"]),
 });
 
 export const subtitleConfigSchema = z.object({

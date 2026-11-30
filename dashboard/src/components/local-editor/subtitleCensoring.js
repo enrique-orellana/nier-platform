@@ -5,13 +5,25 @@ export const CENSOR_SOUND_OPTIONS = [
     id: "bleep",
     label: "Classic bleep",
     description: "A quick electronic beep.",
+    assetFile: "censor-bleep.wav",
+    durationSeconds: 0.22,
     previewSrc: "/sounds/censor-bleep.wav",
   },
   {
     id: "boing",
     label: "Comic boing",
     description: "A playful springy boing.",
+    assetFile: "censor-boing.wav",
+    durationSeconds: 0.32,
     previewSrc: "/sounds/censor-boing.wav",
+  },
+  {
+    id: "rizz",
+    label: "Rizz sound",
+    description: "A playful viral sound effect.",
+    assetFile: "censor-rizz.wav",
+    durationSeconds: 1.94,
+    previewSrc: "/sounds/censor-rizz.wav",
   },
 ];
 
