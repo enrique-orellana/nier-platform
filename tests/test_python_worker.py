@@ -32,7 +32,7 @@ def test_handle_request_generates_clip_info_with_source_context(monkeypatch, cap
         text_model="text-model",
     )
 
-    monkeypatch.setattr("ai_client.load_ai_config", lambda headers: config)
+    monkeypatch.setattr("openshorts.ai.ai_client.load_ai_config", lambda headers: config)
 
     def fake_chat_json(_config, prompt, **_kwargs):
         seen["prompt"] = prompt
@@ -43,7 +43,7 @@ def test_handle_request_generates_clip_info_with_source_context(monkeypatch, cap
             "viral_hook_text": "ESTO LO CAMBIA TODO",
         }
 
-    monkeypatch.setattr("ai_client.chat_json", fake_chat_json)
+    monkeypatch.setattr("openshorts.ai.ai_client.chat_json", fake_chat_json)
 
     handle_request(
         {
@@ -97,13 +97,13 @@ def test_handle_request_generates_hashtags_with_source_metadata(monkeypatch, cap
         analyze_model="analyze-model",
         text_model="text-model",
     )
-    monkeypatch.setattr("ai_client.load_ai_config", lambda headers: config)
+    monkeypatch.setattr("openshorts.ai.ai_client.load_ai_config", lambda headers: config)
 
     def fake_chat_json(_config, prompt, **_kwargs):
         seen["prompt"] = prompt
         return {"hashtags": ["#Meltopia", "#Rubius"]}
 
-    monkeypatch.setattr("ai_client.chat_json", fake_chat_json)
+    monkeypatch.setattr("openshorts.ai.ai_client.chat_json", fake_chat_json)
     handle_request(
         {
             "id": "hashtags-1",
@@ -148,13 +148,13 @@ def test_handle_request_generates_valid_subtitle_reactions(monkeypatch, capsys):
         analyze_model="analyze-model",
         text_model="text-model",
     )
-    monkeypatch.setattr("ai_client.load_ai_config", lambda headers: config)
+    monkeypatch.setattr("openshorts.ai.ai_client.load_ai_config", lambda headers: config)
 
     def fake_chat_json(_config, prompt, **_kwargs):
         seen["prompt"] = prompt
         return {"reactions": [{"cueIndex": 0, "emojis": ["😱", "💥", "😱"]}]}
 
-    monkeypatch.setattr("ai_client.chat_json", fake_chat_json)
+    monkeypatch.setattr("openshorts.ai.ai_client.chat_json", fake_chat_json)
     handle_request(
         {
             "id": "reactions-1",
@@ -175,7 +175,10 @@ def test_handle_request_generates_valid_subtitle_reactions(monkeypatch, capsys):
 
 
 def test_handle_request_reports_empty_subtitle_reactions(monkeypatch, capsys):
-    monkeypatch.setattr("ai_client.chat_json", lambda *_args, **_kwargs: {"reactions": []})
+    monkeypatch.setattr(
+        "openshorts.ai.ai_client.chat_json",
+        lambda *_args, **_kwargs: {"reactions": []},
+    )
     handle_request(
         {
             "id": "reactions-2",
@@ -190,6 +193,124 @@ def test_handle_request_reports_empty_subtitle_reactions(monkeypatch, capsys):
     event = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
     assert event["type"] == "error"
     assert event["error"] == "AI returned no usable subtitle reactions"
+
+
+def _call_subtitle_censor_worker(monkeypatch, capsys, response):
+    from types import SimpleNamespace
+
+    config = SimpleNamespace(
+        is_gemini=lambda: False,
+        api_key="",
+        analyze_model="analyze-model",
+        text_model="text-model",
+    )
+    monkeypatch.setattr("openshorts.ai.ai_client.load_ai_config", lambda _headers: config)
+    monkeypatch.setattr("openshorts.ai.ai_client.chat_json", lambda *_args, **_kwargs: response)
+    cues = [
+        {
+            "index": cue_index,
+            "text": "safe text 🍆",
+            "startMs": 1000,
+            "endMs": 2000,
+            "words": [
+                {"index": word_index, "text": word}
+                for word_index, word in enumerate(("safe", "text", "🍆"))
+            ],
+        }
+        for cue_index in (0, 1)
+    ]
+
+    handle_request(
+        {
+            "id": "censor-adversarial",
+            "operation": "subtitle_censor_detections",
+            "payload": {"language": "it", "cues": cues},
+            "headers": {"X-AI-Provider": "lmstudio"},
+        }
+    )
+    return json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+
+
+@pytest.mark.parametrize(
+    "detection",
+    [
+        {
+            "cueIndex": 0.5,
+            "wordStartIndex": 0,
+            "wordEndIndex": 0,
+            "category": "sexual_content",
+            "confidence": 0.99,
+        },
+        {
+            "cueIndex": 0,
+            "wordStartIndex": 0.5,
+            "wordEndIndex": 0.5,
+            "category": "sexual_content",
+            "confidence": 0.99,
+        },
+        {
+            "cueIndex": True,
+            "wordStartIndex": 0,
+            "wordEndIndex": 0,
+            "category": "sexual_content",
+            "confidence": 0.99,
+        },
+        {
+            "cueIndex": 0,
+            "wordStartIndex": True,
+            "wordEndIndex": True,
+            "category": "sexual_content",
+            "confidence": 0.99,
+        },
+        {
+            "cueIndex": 0,
+            "wordStartIndex": 2,
+            "wordEndIndex": 2,
+            "category": "sexual_content",
+            "confidence": True,
+        },
+        {
+            "cueIndex": 0,
+            "wordStartIndex": 2,
+            "wordEndIndex": 2,
+            "category": "sexual_content",
+            "confidence": "0.99",
+        },
+    ],
+)
+def test_censor_worker_rejects_coerced_indexes_and_non_numeric_confidence(
+    monkeypatch, capsys, detection
+):
+    event = _call_subtitle_censor_worker(
+        monkeypatch, capsys, {"detections": [detection]}
+    )
+
+    assert event["result"] == {"detections": []}
+
+
+def test_censor_worker_keeps_a_valid_integral_span_once(monkeypatch, capsys):
+    detection = {
+        "cueIndex": 0.0,
+        "wordStartIndex": 1.0,
+        "wordEndIndex": 2.0,
+        "category": "sexual_content",
+        "confidence": 0.99,
+    }
+    event = _call_subtitle_censor_worker(
+        monkeypatch, capsys, {"detections": [detection, detection]}
+    )
+
+    assert event["result"] == {
+        "detections": [
+            {
+                "cueIndex": 0,
+                "wordStartIndex": 1,
+                "wordEndIndex": 2,
+                "category": "sexual_content",
+                "confidence": 0.99,
+            }
+        ]
+    }
 
 
 def test_parse_request_requires_id_and_operation():
@@ -431,7 +552,7 @@ def test_upload_generation_artifacts_publishes_job_output_to_s3(monkeypatch, tmp
         return True
 
     monkeypatch.setenv("AWS_S3_BUCKET", "openshorts-media")
-    monkeypatch.setattr("s3_uploader.upload_job_artifacts", fake_upload)
+    monkeypatch.setattr("openshorts.storage.s3_uploader.upload_job_artifacts", fake_upload)
 
     assert upload_generation_artifacts(str(tmp_path), "job-1") is True
 
@@ -441,7 +562,10 @@ def test_upload_generation_artifacts_publishes_job_output_to_s3(monkeypatch, tmp
 def test_upload_generation_artifacts_is_disabled_without_s3_bucket(monkeypatch, tmp_path):
     uploaded = []
     monkeypatch.delenv("AWS_S3_BUCKET", raising=False)
-    monkeypatch.setattr("s3_uploader.upload_job_artifacts", lambda *_args: uploaded.append(True))
+    monkeypatch.setattr(
+        "openshorts.storage.s3_uploader.upload_job_artifacts",
+        lambda *_args: uploaded.append(True),
+    )
 
     assert upload_generation_artifacts(str(tmp_path), "job-1") is False
 
@@ -571,7 +695,7 @@ def test_upload_generation_artifacts_forwards_exclusions(monkeypatch, tmp_path):
         return True
 
     monkeypatch.setenv("AWS_S3_BUCKET", "openshorts-media")
-    monkeypatch.setattr("s3_uploader.upload_job_artifacts", fake_upload)
+    monkeypatch.setattr("openshorts.storage.s3_uploader.upload_job_artifacts", fake_upload)
 
     assert upload_generation_artifacts(str(tmp_path), "job-1", {"source.mp4"}) is True
     assert calls == [(str(tmp_path), "job-1", {"source.mp4"})]
@@ -585,7 +709,7 @@ def test_upload_generation_artifacts_forwards_clip_scope(monkeypatch, tmp_path):
         return True
 
     monkeypatch.setenv("AWS_S3_BUCKET", "openshorts-media")
-    monkeypatch.setattr("s3_uploader.upload_job_artifacts", fake_upload)
+    monkeypatch.setattr("openshorts.storage.s3_uploader.upload_job_artifacts", fake_upload)
 
     assert upload_generation_artifacts(
         str(tmp_path),
