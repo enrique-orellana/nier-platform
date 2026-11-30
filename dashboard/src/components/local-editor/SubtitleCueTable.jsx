@@ -120,7 +120,7 @@ export default function SubtitleCueTable({
   }, [currentCue, followAudio, scrollToCue]);
 
   const scrollToCurrent = useCallback(
-    () => scrollToCue(currentCue || sortedCues[0], false),
+    () => scrollToCue(currentCue || sortedCues[0], true),
     [currentCue, scrollToCue, sortedCues],
   );
 
