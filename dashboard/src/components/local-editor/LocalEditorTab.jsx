@@ -3939,11 +3939,11 @@ export default function LocalEditorTab({
                       role="group"
                       aria-label="Video layout and speaker framing"
                       data-testid="local-editor-layout-type-controls"
-                      className="flex h-7 shrink-0 items-center gap-1 rounded-md border border-input bg-muted px-1.5 text-[10px] text-muted-foreground"
+                      className="flex h-7 shrink-0 items-center gap-2 px-1 text-[10px] text-muted-foreground"
                     >
                       <label
                         htmlFor="local-editor-layout-format"
-                        className="shrink-0 px-1 font-medium text-foreground"
+                        className="shrink-0 font-medium text-muted-foreground"
                       >
                         Video layout
                       </label>
@@ -3961,7 +3961,7 @@ export default function LocalEditorTab({
                             handleLayoutFormatChange(event.target.value)
                           }
                           disabled={busy}
-                          className="h-6 border-input bg-background/60 py-0 pl-2 pr-7 text-[10px] text-foreground focus-visible:ring-amber-200/40"
+                          className="h-6 rounded-md border-border/70 bg-background px-2 py-0 pr-7 text-[11px] text-foreground focus-visible:ring-1 focus-visible:ring-ring/40"
                         >
                           <option value="standard">Single video</option>
                           <option value="streamer_stack">
@@ -3996,10 +3996,14 @@ export default function LocalEditorTab({
                               true &&
                               faceTrackingReady === false)
                           }
-                          className={`inline-flex h-6 items-center gap-1.5 rounded border border-input px-2 transition-colors hover:bg-accent hover:text-primary-foreground disabled:cursor-not-allowed disabled:opacity-40 ${selectedLayoutSegment.face_tracking_enabled === true ? "text-primary-foreground" : "text-muted-foreground"}`}
+                          className={`inline-flex h-7 items-center gap-2 rounded-md px-2 transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 disabled:cursor-not-allowed disabled:opacity-40 ${selectedLayoutSegment.face_tracking_enabled === true ? "bg-muted/70 text-foreground" : "text-muted-foreground"}`}
                         >
                           <span>Follow speaker</span>
-                          <span className="rounded bg-background/70 px-1 py-0.5 text-[9px] uppercase tracking-wide">
+                          <span
+                            aria-hidden="true"
+                            className={`h-1.5 w-1.5 rounded-full ${selectedLayoutSegment.face_tracking_enabled === true ? "bg-emerald-400" : "bg-muted-foreground/50"}`}
+                          />
+                          <span className="text-[9px] uppercase tracking-wide text-muted-foreground">
                             {faceTrackingIsAnalyzing
                               ? "Analyzing…"
                               : faceTrackingStatusLabel}
