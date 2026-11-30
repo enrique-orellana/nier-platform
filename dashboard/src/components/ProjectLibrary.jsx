@@ -165,6 +165,81 @@ function safeNumber(value, fallback = 0) {
 
 const STATUS_FILTER_STORAGE_PREFIX =
   "openshorts.project-library.status-filters:";
+const PROJECT_STATUS_STORAGE_KEY =
+  "openshorts.project-library.project-statuses";
+const PROJECT_STATUS_FILTERS_STORAGE_KEY =
+  "openshorts.project-library.project-status-filters";
+const VALID_PROJECT_STATUSES = new Set(
+  CLIP_WORKFLOW_STATUSES.map(({ value }) => value),
+);
+
+function projectIdentifier(project) {
+  return project?.job_id || project?.session_id || project?.id || "";
+}
+
+function readPersistedProjectStatuses() {
+  if (typeof window === "undefined") return {};
+
+  try {
+    const stored = window.localStorage.getItem(PROJECT_STATUS_STORAGE_KEY);
+    const parsed = stored ? JSON.parse(stored) : {};
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return {};
+    }
+
+    return Object.fromEntries(
+      Object.entries(parsed).filter(
+        ([, status]) =>
+          typeof status === "string" && VALID_PROJECT_STATUSES.has(status),
+      ),
+    );
+  } catch {
+    return {};
+  }
+}
+
+function persistProjectStatuses(statuses) {
+  if (typeof window === "undefined") return;
+
+  try {
+    window.localStorage.setItem(
+      PROJECT_STATUS_STORAGE_KEY,
+      JSON.stringify(statuses),
+    );
+  } catch {
+    // Keep the current page usable if browser storage is unavailable.
+  }
+}
+
+function readPersistedProjectStatusFilters() {
+  if (typeof window === "undefined") return [];
+
+  try {
+    const stored = window.localStorage.getItem(
+      PROJECT_STATUS_FILTERS_STORAGE_KEY,
+    );
+    const parsed = stored ? JSON.parse(stored) : [];
+    if (!Array.isArray(parsed)) return [];
+    return [
+      ...new Set(parsed.filter((value) => VALID_PROJECT_STATUSES.has(value))),
+    ];
+  } catch {
+    return [];
+  }
+}
+
+function persistProjectStatusFilters(filters) {
+  if (typeof window === "undefined") return;
+
+  try {
+    window.localStorage.setItem(
+      PROJECT_STATUS_FILTERS_STORAGE_KEY,
+      JSON.stringify(filters),
+    );
+  } catch {
+    // Filtering still works in memory if browser storage is unavailable.
+  }
+}
 
 function statusFilterStorageKey(projectId) {
   return `${STATUS_FILTER_STORAGE_PREFIX}${projectId}`;
@@ -314,6 +389,12 @@ export default function ProjectLibrary({
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
+  const [projectStatuses, setProjectStatuses] = useState(
+    readPersistedProjectStatuses,
+  );
+  const [projectStatusFilters, setProjectStatusFilters] = useState(
+    readPersistedProjectStatusFilters,
+  );
   const [selectedProject, setSelectedProject] = useState(null);
   const [projectClips, setProjectClips] = useState([]);
   const [localSourceEditorOpen, setLocalSourceEditorOpen] = useState(false);
@@ -601,6 +682,14 @@ export default function ProjectLibrary({
   useEffect(() => {
     persistStatusFilters(selectedProjectId, statusFilters);
   }, [selectedProjectId, statusFilters]);
+
+  useEffect(() => {
+    persistProjectStatuses(projectStatuses);
+  }, [projectStatuses]);
+
+  useEffect(() => {
+    persistProjectStatusFilters(projectStatusFilters);
+  }, [projectStatusFilters]);
 
   useEffect(() => {
     if (!selectedProject) {
@@ -1429,7 +1518,7 @@ export default function ProjectLibrary({
     return statusFilters.includes(statusForClip(clip, index));
   });
 
-  const filteredProjects = projects.filter((project) => {
+  const searchMatchedProjects = projects.filter((project) => {
     const haystack = [
       project.job_id,
       project.title,
@@ -1441,6 +1530,24 @@ export default function ProjectLibrary({
       .join(" ")
       .toLowerCase();
     return haystack.includes(search.trim().toLowerCase());
+  });
+
+  const projectStatusCounts = Object.fromEntries(
+    CLIP_WORKFLOW_STATUSES.map(({ value }) => [
+      value,
+      searchMatchedProjects.filter(
+        (project) =>
+          (projectStatuses[projectIdentifier(project)] || "not_reviewed") ===
+          value,
+      ).length,
+    ]),
+  );
+
+  const filteredProjects = searchMatchedProjects.filter((project) => {
+    if (projectStatusFilters.length === 0) return true;
+    const status =
+      projectStatuses[projectIdentifier(project)] || "not_reviewed";
+    return projectStatusFilters.includes(status);
   });
 
   const editorClipReady = normalizedProjectClips.some(
@@ -2550,6 +2657,55 @@ export default function ProjectLibrary({
               placeholder="Search projects..."
               className="border-0 bg-transparent shadow-none focus-visible:ring-0"
             />
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="shrink-0"
+                  aria-label="Filter projects by status"
+                >
+                  <Filter className="size-4" />
+                  Project status
+                  {projectStatusFilters.length > 0 && (
+                    <Badge variant="secondary" className="ml-1 px-1.5">
+                      {projectStatusFilters.length}
+                    </Badge>
+                  )}
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuLabel>Filter projects by status</DropdownMenuLabel>
+                <DropdownMenuCheckboxItem
+                  checked={projectStatusFilters.length === 0}
+                  onCheckedChange={() => setProjectStatusFilters([])}
+                >
+                  All statuses
+                  <span className="ml-auto pl-3 text-xs text-muted-foreground">
+                    {searchMatchedProjects.length}
+                  </span>
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuSeparator />
+                {CLIP_WORKFLOW_STATUSES.map(({ value, label }) => (
+                  <DropdownMenuCheckboxItem
+                    key={value}
+                    checked={projectStatusFilters.includes(value)}
+                    onCheckedChange={(checked) =>
+                      setProjectStatusFilters((current) =>
+                        checked
+                          ? [...new Set([...current, value])]
+                          : current.filter((status) => status !== value),
+                      )
+                    }
+                  >
+                    {label}
+                    <span className="ml-auto pl-3 text-xs text-muted-foreground">
+                      {projectStatusCounts[value]}
+                    </span>
+                  </DropdownMenuCheckboxItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
           </CardContent>
         </Card>
 
@@ -2596,6 +2752,12 @@ export default function ProjectLibrary({
             className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
           >
             {filteredProjects.map((project) => {
+              const id = projectIdentifier(project);
+              const projectStatus = projectStatuses[id] || "not_reviewed";
+              const statusDefinition = CLIP_WORKFLOW_STATUSES.find(
+                ({ value }) => value === projectStatus,
+              );
+              const statusSelectId = `project-status-${id}`;
               const previewVideoUrl =
                 project.clips?.[0]?.url ||
                 project.clips?.[0]?.video_url ||
@@ -2632,6 +2794,38 @@ export default function ProjectLibrary({
                       <Badge variant="secondary" className="shrink-0">
                         {project.clip_count || project.clips?.length || 0} clips
                       </Badge>
+                    </div>
+                    <div className="relative z-30 space-y-1.5">
+                      <Label
+                        htmlFor={statusSelectId}
+                        className="text-xs text-muted-foreground"
+                      >
+                        Project status
+                      </Label>
+                      <Select
+                        value={projectStatus}
+                        onValueChange={(status) =>
+                          setProjectStatuses((current) => ({
+                            ...current,
+                            [id]: status,
+                          }))
+                        }
+                      >
+                        <SelectTrigger
+                          id={statusSelectId}
+                          aria-label={`Status for ${project.title || "Untitled Project"}`}
+                          className="h-9 bg-background"
+                        >
+                          <SelectValue>{statusDefinition?.label}</SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                          {CLIP_WORKFLOW_STATUSES.map(({ value, label }) => (
+                            <SelectItem key={value} value={value}>
+                              {label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
                     </div>
                     <code className="block truncate rounded-md bg-muted px-2 py-1 font-mono text-xs text-muted-foreground">
                       {project.job_id}
