@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { formatClock } from "../local-editor/localEditorExport";
 import {
   Button,
   Dialog,
@@ -18,18 +19,31 @@ function numericValue(value, fallback) {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
-function formatTime(value) {
-  const total = Math.max(0, Math.round(Number(value) || 0));
-  const minutes = Math.floor(total / 60);
-  const seconds = total % 60;
-  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+function normalizedFps(value) {
+  return Math.max(1, Number(value) || 30);
 }
 
-function parseTime(value) {
+function formatTime(value, fps) {
+  return formatClock(Math.max(0, Number(value) || 0) * 1000, fps);
+}
+
+function parseTime(value, fps) {
   const text = String(value ?? "").trim();
   if (!text) return null;
   const parts = text.split(":");
-  if (parts.length > 3) return null;
+  if (parts.some((part) => part === "") || parts.length > 4) return null;
+
+  if (parts.length === 4) {
+    if (parts.some((part) => !/^\d+$/.test(part))) return null;
+    const [hours, minutes, seconds, frames] = parts.map(Number);
+    const frameRate = normalizedFps(fps);
+    const nominalFps = Math.max(1, Math.round(frameRate));
+    if (minutes >= 60 || seconds >= 60 || frames >= nominalFps) return null;
+    const totalFrames =
+      ((hours * 60 + minutes) * 60 + seconds) * nominalFps + frames;
+    return totalFrames / frameRate;
+  }
+
   const numbers = parts.map((part) => Number(part));
   if (
     numbers.some((part) => !Number.isFinite(part) || part < 0) ||
@@ -56,6 +70,7 @@ export default function ClipSourceRangeEditor({
     clip?.end,
     initialStart + MINIMUM_RANGE_SECONDS,
   );
+  const fps = normalizedFps(clip?.output_fps || clip?.fps);
   const maximum = Math.max(
     numericValue(masterDuration, 0),
     initialEnd,
@@ -68,8 +83,8 @@ export default function ClipSourceRangeEditor({
       Math.max(initialEnd, initialStart + MINIMUM_RANGE_SECONDS),
     ),
   );
-  const [startInput, setStartInput] = useState(formatTime(initialStart));
-  const [endInput, setEndInput] = useState(formatTime(initialEnd));
+  const [startInput, setStartInput] = useState(formatTime(initialStart, fps));
+  const [endInput, setEndInput] = useState(formatTime(initialEnd, fps));
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -82,17 +97,18 @@ export default function ClipSourceRangeEditor({
         Math.max(initialEnd, initialStart + MINIMUM_RANGE_SECONDS),
       ),
     );
-    setStartInput(formatTime(initialStart));
+    setStartInput(formatTime(initialStart, fps));
     setEndInput(
       formatTime(
         Math.min(
           maximum,
           Math.max(initialEnd, initialStart + MINIMUM_RANGE_SECONDS),
         ),
+        fps,
       ),
     );
     setError("");
-  }, [isOpen, initialStart, initialEnd, maximum]);
+  }, [isOpen, initialStart, initialEnd, maximum, fps]);
 
   const duration = useMemo(
     () => Math.max(MINIMUM_RANGE_SECONDS, end - start),
@@ -102,22 +118,24 @@ export default function ClipSourceRangeEditor({
   if (!isOpen) return null;
 
   const handleStartChange = (value) => {
+    const frameAlignedValue = Math.round(Number(value) * fps) / fps;
     const next = Math.max(
       0,
-      Math.min(Number(value), end - MINIMUM_RANGE_SECONDS),
+      Math.min(frameAlignedValue, end - MINIMUM_RANGE_SECONDS),
     );
     setStart(next);
-    setStartInput(formatTime(next));
+    setStartInput(formatTime(next, fps));
     setError("");
   };
 
   const handleEndChange = (value) => {
+    const frameAlignedValue = Math.round(Number(value) * fps) / fps;
     const next = Math.min(
       maximum,
-      Math.max(Number(value), start + MINIMUM_RANGE_SECONDS),
+      Math.max(frameAlignedValue, start + MINIMUM_RANGE_SECONDS),
     );
     setEnd(next);
-    setEndInput(formatTime(next));
+    setEndInput(formatTime(next, fps));
     setError("");
   };
 
@@ -125,7 +143,7 @@ export default function ClipSourceRangeEditor({
     if (kind === "start") setStartInput(value);
     else setEndInput(value);
 
-    const parsed = parseTime(value);
+    const parsed = parseTime(value, fps);
     if (parsed === null) return;
     if (kind === "start") {
       setStart(Math.max(0, Math.min(parsed, end - MINIMUM_RANGE_SECONDS)));
@@ -139,22 +157,22 @@ export default function ClipSourceRangeEditor({
 
   const handleTimeBlur = (kind) => {
     const input = kind === "start" ? startInput : endInput;
-    const parsed = parseTime(input);
+    const parsed = parseTime(input, fps);
     if (parsed === null) {
-      setError("Enter a valid time as MM:SS.");
+      setError("Use MM:SS, HH:MM:SS, or HH:MM:SS:FF.");
       return;
     }
     if (kind === "start") {
       const next = Math.max(0, Math.min(parsed, end - MINIMUM_RANGE_SECONDS));
       setStart(next);
-      setStartInput(formatTime(next));
+      setStartInput(formatTime(next, fps));
     } else {
       const next = Math.min(
         maximum,
         Math.max(parsed, start + MINIMUM_RANGE_SECONDS),
       );
       setEnd(next);
-      setEndInput(formatTime(next));
+      setEndInput(formatTime(next, fps));
     }
     setError("");
   };
@@ -163,10 +181,10 @@ export default function ClipSourceRangeEditor({
     setIsSaving(true);
     setError("");
     try {
-      const parsedStart = parseTime(startInput);
-      const parsedEnd = parseTime(endInput);
+      const parsedStart = parseTime(startInput, fps);
+      const parsedEnd = parseTime(endInput, fps);
       if (parsedStart === null || parsedEnd === null) {
-        throw new Error("Enter a valid time as MM:SS.");
+        throw new Error("Use MM:SS, HH:MM:SS, or HH:MM:SS:FF.");
       }
       const boundedEnd = Math.min(
         maximum,
@@ -179,8 +197,8 @@ export default function ClipSourceRangeEditor({
       const nextEnd = Math.max(nextStart + MINIMUM_RANGE_SECONDS, boundedEnd);
       setStart(nextStart);
       setEnd(nextEnd);
-      setStartInput(formatTime(nextStart));
-      setEndInput(formatTime(nextEnd));
+      setStartInput(formatTime(nextStart, fps));
+      setEndInput(formatTime(nextEnd, fps));
       const saved = await onSave({ start: nextStart, end: nextEnd });
       if (saved === false) throw new Error("Could not save clip range.");
       onClose();
@@ -203,7 +221,8 @@ export default function ClipSourceRangeEditor({
           <div>
             <DialogTitle className="text-lg">Adjust clip range</DialogTitle>
             <DialogDescription>
-              Extend or compact the clip before rendering.
+              Extend or compact the clip before rendering. Use HH:MM:SS:FF for
+              frame-accurate timecode at {fps} fps, or enter MM:SS.
             </DialogDescription>
           </div>
         </DialogHeader>
@@ -220,16 +239,16 @@ export default function ClipSourceRangeEditor({
                 }
                 onBlur={() => handleTimeBlur("start")}
                 aria-label="Start time"
-                placeholder="MM:SS"
+                placeholder="HH:MM:SS:FF"
                 inputMode="numeric"
-                className="w-24 text-right font-mono"
+                className="w-32 text-right font-mono"
               />
             </span>
             <Input
               type="range"
               min="0"
               max={maximum}
-              step="0.1"
+              step={1 / fps}
               value={start}
               onChange={(event) =>
                 handleStartChange(Number(event.target.value))
@@ -248,16 +267,16 @@ export default function ClipSourceRangeEditor({
                 onChange={(event) => handleTimeInput("end", event.target.value)}
                 onBlur={() => handleTimeBlur("end")}
                 aria-label="End time"
-                placeholder="MM:SS"
+                placeholder="HH:MM:SS:FF"
                 inputMode="numeric"
-                className="w-24 text-right font-mono"
+                className="w-32 text-right font-mono"
               />
             </span>
             <Input
               type="range"
               min="0"
               max={maximum}
-              step="0.1"
+              step={1 / fps}
               value={end}
               onChange={(event) => handleEndChange(Number(event.target.value))}
               data-testid="clip-range-end"
@@ -267,8 +286,8 @@ export default function ClipSourceRangeEditor({
         </div>
 
         <div className="rounded-md border bg-muted/50 px-3 py-2 text-sm font-mono text-muted-foreground">
-          Start {formatTime(start)} · End {formatTime(end)} · Duration{" "}
-          {formatTime(duration)} · Master {formatTime(maximum)}
+          Start {formatTime(start, fps)} · End {formatTime(end, fps)} · Duration{" "}
+          {formatTime(duration, fps)} · Master {formatTime(maximum, fps)}
         </div>
         {error && (
           <p role="alert" className="text-sm text-destructive">
