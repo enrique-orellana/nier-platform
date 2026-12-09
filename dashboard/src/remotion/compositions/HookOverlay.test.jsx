@@ -2,6 +2,8 @@ import React from "react";
 import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+const frameState = vi.hoisted(() => ({ value: 0 }));
+
 vi.mock("remotion", () => ({
   AbsoluteFill: ({ children, ...props }) => (
     <div data-testid="hook-overlay-root" {...props}>
@@ -12,14 +14,64 @@ vi.mock("remotion", () => ({
   interpolate: vi.fn(),
   spring: vi.fn(),
   staticFile: (file) => `/${file}`,
-  useCurrentFrame: () => 0,
+  useCurrentFrame: () => frameState.value,
   useVideoConfig: () => ({ fps: 30, width: 360, height: 100 }),
 }));
 
 import { HookOverlay } from "./HookOverlay";
 
 describe("HookOverlay visual contract", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    frameState.value = 0;
+  });
+
+  it.each([
+    [29, false],
+    [30, true],
+    [89, true],
+    [90, false],
+  ])(
+    "is visible only between its start and end frames (frame %i)",
+    (frame, visible) => {
+      frameState.value = frame;
+      const { queryByText } = render(
+        <HookOverlay
+          config={{
+            text: "Timed hook",
+            position: "top",
+            size: "M",
+            entranceAnimation: "none",
+            displayDurationSec: 2,
+            startMs: 1000,
+            endMs: 3000,
+          }}
+        />,
+      );
+
+      if (visible) expect(screen.getByText("Timed hook")).toBeInTheDocument();
+      else expect(queryByText("Timed hook")).not.toBeInTheDocument();
+    },
+  );
+
+  it("uses the configured duration when the hook has no end time", () => {
+    frameState.value = 90;
+    const { queryByText } = render(
+      <HookOverlay
+        config={{
+          text: "Duration fallback",
+          position: "top",
+          size: "M",
+          entranceAnimation: "none",
+          displayDurationSec: 2,
+          startMs: 1000,
+          endMs: null,
+        }}
+      />,
+    );
+
+    expect(queryByText("Duration fallback")).not.toBeInTheDocument();
+  });
 
   it("keeps the full-screen hook layer from intercepting editor input", () => {
     render(

@@ -25,20 +25,20 @@ interface HookOverlayProps {
 
 export const HookOverlay: React.FC<HookOverlayProps> = ({ config }) => {
   const { fps, width, height } = useVideoConfig();
-  const fromFrames = Math.max(
-    0,
-    Math.round(((config.startMs || 0) / 1000) * fps),
-  );
-  const displayFrames = Math.max(
-    1,
-    Math.round(
-      (((config.endMs ??
-        (config.startMs || 0) + config.displayDurationSec * 1000) -
-        (config.startMs || 0)) /
-        1000) *
-        fps,
-    ),
-  );
+  const frame = useCurrentFrame();
+  const startMs = Math.max(0, Number(config.startMs) || 0);
+  const configuredEndMs =
+    config.endMs === null || config.endMs === undefined
+      ? Number.NaN
+      : Number(config.endMs);
+  const endMs = Number.isFinite(configuredEndMs)
+    ? Math.max(startMs, configuredEndMs)
+    : startMs + Math.max(0, Number(config.displayDurationSec) || 0) * 1000;
+  const fromFrames = Math.round((startMs / 1000) * fps);
+  const endFrame = Math.max(fromFrames + 1, Math.round((endMs / 1000) * fps));
+  const displayFrames = endFrame - fromFrames;
+
+  if (frame < fromFrames || frame >= endFrame) return null;
 
   return (
     <AbsoluteFill style={{ pointerEvents: "none" }}>
