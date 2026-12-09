@@ -62,8 +62,8 @@ describe("LocalEditorSubtitleStyleInspector", () => {
       />,
     );
 
-    const toggle = screen.getByRole("button", { name: "One word at a time" });
-    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    const toggle = screen.getByRole("switch", { name: "One word at a time" });
+    expect(toggle).toHaveAttribute("aria-checked", "false");
 
     fireEvent.click(toggle);
 
@@ -84,8 +84,8 @@ describe("LocalEditorSubtitleStyleInspector", () => {
       />,
     );
 
-    const toggle = screen.getByRole("button", { name: "One word at a time" });
-    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    const toggle = screen.getByRole("switch", { name: "One word at a time" });
+    expect(toggle).toHaveAttribute("aria-checked", "true");
 
     fireEvent.click(toggle);
 
@@ -93,6 +93,26 @@ describe("LocalEditorSubtitleStyleInspector", () => {
       ...DEFAULT_SUBTITLE_STYLE,
       displayMode: "phrase",
     });
+  });
+
+  it("delegates the combined one-word control to track timing conversion", () => {
+    const onChange = vi.fn();
+    const onOneWordAtATimeChange = vi.fn();
+    render(
+      <LocalEditorSubtitleStyleInspector
+        style={DEFAULT_SUBTITLE_STYLE}
+        oneWordAtATimeEnabled={false}
+        onOneWordAtATimeChange={onOneWordAtATimeChange}
+        onChange={onChange}
+        onRemove={vi.fn()}
+        hasCues
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("switch", { name: "One word at a time" }));
+
+    expect(onOneWordAtATimeChange).toHaveBeenCalledWith(true);
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it("shows effective preset coordinates and switches to custom on edit", () => {

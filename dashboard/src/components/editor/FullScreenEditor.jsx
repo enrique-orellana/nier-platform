@@ -470,7 +470,11 @@ export const manifestToLocalEditorState = (
       ? transcriptCuesForEditor(source, { useWordLevelTiming: true })
       : [],
   );
-  const subtitleCues = loadedSubtitleCues;
+  const subtitleCues = useWordLevelSubtitleTiming
+    ? loadedSubtitleCues.map((cue) =>
+        syncSubtitleCue(cue, cue, { useWordLevelTiming: true }),
+      )
+    : loadedSubtitleCues;
   const subtitleReactions = normalizeSubtitleReactions(
     activeTrack?.reactions ||
       ((activeTrack?.id || trackId) === "original"
@@ -494,11 +498,13 @@ export const manifestToLocalEditorState = (
     ...(aspectRatio ? { aspectRatio } : {}),
     subtitleCues,
     useWordLevelSubtitleTiming,
-    subtitleStyle:
-      activeTrack?.style ||
-      source.layers?.subtitles?.style ||
-      editorPreferences?.subtitleStyle ||
-      DEFAULT_SUBTITLE_STYLE,
+    subtitleStyle: {
+      ...(activeTrack?.style ||
+        source.layers?.subtitles?.style ||
+        editorPreferences?.subtitleStyle ||
+        DEFAULT_SUBTITLE_STYLE),
+      displayMode: useWordLevelSubtitleTiming ? "single-word" : "phrase",
+    },
     subtitleLanguage:
       activeTrack?.language ||
       source.layers?.subtitles?.language ||
@@ -714,6 +720,15 @@ export const mergeSavedSubtitleReactionFields = (
     : [];
   const reactionFields = (savedTrack, requestedTrack) => ({
     ...savedTrack,
+    ...(Object.prototype.hasOwnProperty.call(requestedTrack, "cues")
+      ? { cues: requestedTrack.cues }
+      : {}),
+    ...(Object.prototype.hasOwnProperty.call(requestedTrack, "captions")
+      ? { captions: requestedTrack.captions }
+      : {}),
+    ...(Object.prototype.hasOwnProperty.call(requestedTrack, "style")
+      ? { style: requestedTrack.style }
+      : {}),
     ...(Object.prototype.hasOwnProperty.call(requestedTrack, "reactions")
       ? { reactions: requestedTrack.reactions }
       : {}),
@@ -722,6 +737,15 @@ export const mergeSavedSubtitleReactionFields = (
       : {}),
     ...(Object.prototype.hasOwnProperty.call(requestedTrack, "censors")
       ? { censors: requestedTrack.censors }
+      : {}),
+    ...(Object.prototype.hasOwnProperty.call(
+      requestedTrack,
+      "use_word_level_subtitle_timing",
+    )
+      ? {
+          use_word_level_subtitle_timing:
+            requestedTrack.use_word_level_subtitle_timing === true,
+        }
       : {}),
   });
   const subtitleTracks = savedTracks.length
@@ -740,6 +764,15 @@ export const mergeSavedSubtitleReactionFields = (
   const subtitles = requestedSubtitles
     ? {
         ...(savedSubtitles || {}),
+        ...(Object.prototype.hasOwnProperty.call(requestedSubtitles, "cues")
+          ? { cues: requestedSubtitles.cues }
+          : {}),
+        ...(Object.prototype.hasOwnProperty.call(requestedSubtitles, "captions")
+          ? { captions: requestedSubtitles.captions }
+          : {}),
+        ...(Object.prototype.hasOwnProperty.call(requestedSubtitles, "style")
+          ? { style: requestedSubtitles.style }
+          : {}),
         ...(Object.prototype.hasOwnProperty.call(
           requestedSubtitles,
           "reactions",
@@ -1483,34 +1516,29 @@ export default function FullScreenEditor({
   const handleWordLevelSubtitleTimingChange = useCallback((enabled) => {
     const baseManifest = currentManifestRef.current || {};
     const currentDraft = localDraftRef.current || {};
-    const isOriginalTrack = activeTrackIdRef.current === "original";
-    const transcriptCues = isOriginalTrack
-      ? transcriptCuesForEditor(baseManifest, {
-          useWordLevelTiming: true,
-        })
+    const currentCues = Array.isArray(currentDraft.subtitleCues)
+      ? currentDraft.subtitleCues
       : [];
-    const subtitleCues = !isOriginalTrack
-      ? enabled
-        ? (currentDraft.subtitleCues || []).map((cue) =>
-            syncSubtitleCue(cue, cue, { useWordLevelTiming: true }),
-          )
-        : currentDraft.subtitleCues || []
-      : transcriptCues.length
-        ? transcriptCues
-        : enabled
-          ? (currentDraft.subtitleCues || []).map((cue) =>
-              syncSubtitleCue(cue, cue, { useWordLevelTiming: true }),
-            )
-          : currentDraft.subtitleCues || [];
+    const subtitleCues = enabled
+      ? currentCues.map((cue) =>
+          syncSubtitleCue(cue, cue, { useWordLevelTiming: true }),
+        )
+      : currentCues;
     const nextDraft = {
       ...currentDraft,
       useWordLevelSubtitleTiming: enabled,
       subtitleCues,
+      subtitleStyle: {
+        ...(currentDraft.subtitleStyle || DEFAULT_SUBTITLE_STYLE),
+        displayMode: enabled ? "single-word" : "phrase",
+      },
     };
-    const nextManifest = {
-      ...baseManifest,
-      ...(isOriginalTrack ? { use_word_level_subtitle_timing: enabled } : {}),
-    };
+    const activeTrackId = activeTrackIdRef.current;
+    const nextManifest = localEditorStateToManifest(
+      baseManifest,
+      nextDraft,
+      activeTrackId,
+    );
     localDraftRef.current = nextDraft;
     currentManifestRef.current = nextManifest;
     setLocalDraft(nextDraft);

@@ -8,6 +8,7 @@ import {
   renderLocalVideoOnBackend,
   renderLocalVideoOnBrowser,
   resolveProjectExportStartSeconds,
+  subtitleCuesForExport,
   syncSubtitleCue,
 } from "./localEditorRender";
 
@@ -241,6 +242,7 @@ describe("local editor Remotion rendering", () => {
           ],
         },
       ],
+      useWordLevelSubtitleTiming: true,
     });
 
     expect(props.subtitles.captions).toEqual([
@@ -248,6 +250,49 @@ describe("local editor Remotion rendering", () => {
       { text: "I", startMs: 400, endMs: 550 },
     ]);
     expect(props.subtitles.blocks).toBeUndefined();
+  });
+
+  it("renders full cues or one word at a time according to the track setting", () => {
+    const cue = {
+      text: "Do I",
+      startMs: 200,
+      endMs: 550,
+      captions: [
+        { text: "Do", startMs: 200, endMs: 400 },
+        { text: "I", startMs: 400, endMs: 550 },
+      ],
+    };
+    const sharedProps = {
+      durationSeconds: 2,
+      fps: 25,
+      width: 608,
+      height: 1080,
+      subtitleCues: [cue],
+    };
+
+    expect(buildRemotionRenderProps(sharedProps).subtitles.captions).toEqual([
+      { text: "Do I", startMs: 200, endMs: 550 },
+    ]);
+    expect(
+      buildRemotionRenderProps({
+        ...sharedProps,
+        useWordLevelSubtitleTiming: true,
+        subtitleStyle: { displayMode: "phrase" },
+      }).subtitles.captions,
+    ).toEqual(cue.captions);
+    expect(
+      buildRemotionRenderProps({
+        ...sharedProps,
+        useWordLevelSubtitleTiming: true,
+        subtitleStyle: { displayMode: "phrase" },
+      }).subtitles.style.displayMode,
+    ).toBe("single-word");
+    expect(
+      buildRemotionRenderProps({
+        ...sharedProps,
+        subtitleStyle: { displayMode: "single-word" },
+      }).subtitles.style.displayMode,
+    ).toBe("phrase");
   });
 
   it("uses edited cue text instead of stale generated words", () => {
@@ -267,6 +312,7 @@ describe("local editor Remotion rendering", () => {
           ],
         },
       ],
+      useWordLevelSubtitleTiming: true,
     });
 
     expect(props.subtitles.captions).toEqual([
@@ -288,6 +334,149 @@ describe("local editor Remotion rendering", () => {
       { text: "cue", startMs: 367, endMs: 633 },
       { text: "text", startMs: 633, endMs: 900 },
     ]);
+  });
+
+  it("converts a sentence caption into one timing per word", () => {
+    const nextCue = syncSubtitleCue(
+      {
+        text: "One two three",
+        startMs: 100,
+        endMs: 1000,
+        captions: [{ text: "One two three", startMs: 100, endMs: 1000 }],
+      },
+      {
+        text: "One two three",
+        startMs: 100,
+        endMs: 1000,
+        captions: [{ text: "One two three", startMs: 100, endMs: 1000 }],
+      },
+      { useWordLevelTiming: true },
+    );
+
+    expect(nextCue.captions).toEqual([
+      { text: "One", startMs: 100, endMs: 400 },
+      { text: "two", startMs: 400, endMs: 700 },
+      { text: "three", startMs: 700, endMs: 1000 },
+    ]);
+    expect(nextCue.captionTimingSource).toBe("estimated");
+  });
+
+  it("keeps valid word timings supplied with a phrase-wide previous caption", () => {
+    const nextCue = syncSubtitleCue(
+      {
+        text: "One two",
+        startMs: 100,
+        endMs: 1000,
+        captions: [{ text: "One two", startMs: 100, endMs: 1000 }],
+      },
+      {
+        text: "One two",
+        startMs: 100,
+        endMs: 1000,
+        captions: [
+          { text: "One", startMs: 100, endMs: 350 },
+          { text: "two", startMs: 350, endMs: 1000 },
+        ],
+      },
+      { useWordLevelTiming: true },
+    );
+
+    expect(nextCue.captions).toEqual([
+      { text: "One", startMs: 100, endMs: 350 },
+      { text: "two", startMs: 350, endMs: 1000 },
+    ]);
+  });
+
+  it("preserves supplied word timings when the previous cue has none", () => {
+    const nextCue = syncSubtitleCue(
+      { text: "One two", startMs: 100, endMs: 1000 },
+      {
+        text: "One two",
+        startMs: 100,
+        endMs: 1000,
+        captions: [
+          { text: "One", startMs: 100, endMs: 250 },
+          { text: "two", startMs: 250, endMs: 1000 },
+        ],
+      },
+      { useWordLevelTiming: true },
+    );
+
+    expect(nextCue.captions).toEqual([
+      { text: "One", startMs: 100, endMs: 250 },
+      { text: "two", startMs: 250, endMs: 1000 },
+    ]);
+  });
+
+  it("exports per-word subtitle timings when enabled and full cues when disabled", () => {
+    const cue = {
+      text: "One two three",
+      startMs: 100,
+      endMs: 1000,
+      captions: [{ text: "One two three", startMs: 100, endMs: 1000 }],
+    };
+
+    expect(
+      subtitleCuesForExport([cue], {
+        useWordLevelTiming: true,
+        timeOffsetMs: 500,
+      }).map(({ text, startMs, endMs }) => ({ text, startMs, endMs })),
+    ).toEqual([
+      { text: "One", startMs: 600, endMs: 900 },
+      { text: "two", startMs: 900, endMs: 1200 },
+      { text: "three", startMs: 1200, endMs: 1500 },
+    ]);
+    expect(
+      subtitleCuesForExport([cue], {
+        useWordLevelTiming: false,
+        timeOffsetMs: 500,
+      }).map(({ text, startMs, endMs }) => ({ text, startMs, endMs })),
+    ).toEqual([{ text: "One two three", startMs: 600, endMs: 1500 }]);
+  });
+
+  it("omits cues with invalid time ranges from word-level exports", () => {
+    expect(
+      subtitleCuesForExport(
+        [
+          { text: "Bad timing", startMs: 500, endMs: 400 },
+          { text: "Good timing", startMs: 100, endMs: 600 },
+        ],
+        { useWordLevelTiming: true },
+      ).map(({ text, startMs, endMs }) => ({ text, startMs, endMs })),
+    ).toEqual([
+      { text: "Good", startMs: 100, endMs: 350 },
+      { text: "timing", startMs: 350, endMs: 600 },
+    ]);
+  });
+
+  it("rebuilds malformed nested word timings from the cue range", () => {
+    expect(
+      subtitleCuesForExport(
+        [
+          {
+            text: "One two",
+            startMs: 100,
+            endMs: 900,
+            captions: [
+              { text: "One", startMs: 500, endMs: 400 },
+              { text: "two", startMs: 400, endMs: 900 },
+            ],
+          },
+        ],
+        { useWordLevelTiming: true },
+      ).map(({ text, startMs, endMs }) => ({ text, startMs, endMs })),
+    ).toEqual([
+      { text: "One", startMs: 100, endMs: 500 },
+      { text: "two", startMs: 500, endMs: 900 },
+    ]);
+  });
+
+  it("keeps word-level export bounded when a cue is too short to split", () => {
+    expect(
+      subtitleCuesForExport([{ text: "One two three", startMs: 0, endMs: 1 }], {
+        useWordLevelTiming: true,
+      }).map(({ text, startMs, endMs }) => ({ text, startMs, endMs })),
+    ).toEqual([{ text: "One two three", startMs: 0, endMs: 1 }]);
   });
 
   it("moves generated word timings with the cue", () => {
@@ -322,6 +511,28 @@ describe("local editor Remotion rendering", () => {
     ).toEqual([{ text: "Oh,", startMs: 16678, endMs: 17078 }]);
   });
 
+  it("preserves real word intervals that leave silence inside the cue", () => {
+    const cue = {
+      text: "Wait here",
+      startMs: 0,
+      endMs: 1000,
+      captions: [
+        { text: "Wait", startMs: 100, endMs: 300 },
+        { text: "here", startMs: 400, endMs: 800 },
+      ],
+    };
+
+    expect(
+      subtitleCuesForExport([cue], {
+        useWordLevelTiming: true,
+        timeOffsetMs: 500,
+      }).map(({ text, startMs, endMs }) => ({ text, startMs, endMs })),
+    ).toEqual([
+      { text: "Wait", startMs: 600, endMs: 800 },
+      { text: "here", startMs: 900, endMs: 1300 },
+    ]);
+  });
+
   it("keeps manually edited word timings when the cue text matches them", () => {
     const nextCue = syncSubtitleCue(
       {
@@ -333,7 +544,6 @@ describe("local editor Remotion rendering", () => {
           { text: "timing", startMs: 300, endMs: 1000 },
         ],
       },
-      { useWordLevelTiming: true },
       {
         text: "Keep timing",
         startMs: 0,
@@ -343,6 +553,7 @@ describe("local editor Remotion rendering", () => {
           { text: "timing", startMs: 700, endMs: 1000 },
         ],
       },
+      { useWordLevelTiming: true },
     );
 
     expect(nextCue.captions[0].endMs).toBe(700);
@@ -587,6 +798,7 @@ describe("local editor Remotion rendering", () => {
           ],
         },
       ],
+      useWordLevelSubtitleTiming: true,
       pollMs: 0,
       fetchImpl,
     });

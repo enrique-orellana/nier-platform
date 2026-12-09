@@ -12,6 +12,7 @@ import {
   applySourceEditorCues,
   transcriptToSourceEditorState,
 } from "./sourceTranscriptEditorState";
+import { syncSubtitleCue } from "../local-editor/localEditorRender";
 import {
   readActiveSourceSubtitleTrackId,
   saveActiveSourceSubtitleTrackId,
@@ -153,13 +154,13 @@ const upsertSourceTrack = (tracks, nextTrack) => {
   );
 };
 
-const sourceEditorStateForTrack = (track, baseState) => ({
-  ...baseState,
-  subtitleLanguage: String(track?.language || "en").toLowerCase(),
-  subtitleCues: (Array.isArray(track?.cues) ? track.cues : []).map(
+const sourceEditorStateForTrack = (track, baseState) => {
+  const useWordLevelSubtitleTiming =
+    track?.use_word_level_subtitle_timing === true;
+  const subtitleCues = (Array.isArray(track?.cues) ? track.cues : []).map(
     (cue, index) => {
       const text = String(cue?.text || cue?.label || "");
-      return {
+      const editorCue = {
         id: cue?.id || `${track?.id || "subtitle"}-${index}`,
         type: "subtitle",
         ...(cue?.sourceSegmentIndex != null &&
@@ -172,13 +173,24 @@ const sourceEditorStateForTrack = (track, baseState) => ({
         endMs: Number(cue?.endMs || cue?.startMs || 0),
         ...(Array.isArray(cue?.captions) ? { captions: cue.captions } : {}),
       };
+      return useWordLevelSubtitleTiming
+        ? syncSubtitleCue(editorCue, editorCue, { useWordLevelTiming: true })
+        : editorCue;
     },
-  ),
-  subtitleStyle: track?.style || baseState.subtitleStyle,
-  subtitleReactions: track?.reactions || [],
-  subtitleReactionStyle: track?.reactionStyle || null,
-  useWordLevelSubtitleTiming: track?.use_word_level_subtitle_timing === true,
-});
+  );
+  return {
+    ...baseState,
+    subtitleLanguage: String(track?.language || "en").toLowerCase(),
+    subtitleCues,
+    subtitleStyle: {
+      ...(track?.style || baseState.subtitleStyle || DEFAULT_SUBTITLE_STYLE),
+      displayMode: useWordLevelSubtitleTiming ? "single-word" : "phrase",
+    },
+    subtitleReactions: track?.reactions || [],
+    subtitleReactionStyle: track?.reactionStyle || null,
+    useWordLevelSubtitleTiming,
+  };
+};
 
 const restoreTrackWordCaptions = (cues, track, transcript) => {
   const savedCuesBySegment = new Map();
@@ -210,21 +222,39 @@ const restoreTrackWordCaptions = (cues, track, transcript) => {
         ? [{ text, startMs, endMs }]
         : [];
     });
-    const candidates = savedCue?.captions?.length
-      ? savedCue.captions
-      : transcriptCaptions;
-    const candidateText = candidates
-      .map((caption) => caption?.text || caption?.word || "")
-      .join(" ")
-      .replace(/\s+/g, " ")
-      .trim();
-    return candidates.length &&
-      candidateText ===
-        String(cue.text || "")
-          .replace(/\s+/g, " ")
-          .trim()
-      ? { ...cue, captions: candidates }
-      : cue;
+    const wordCount = String(cue.text || "")
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean).length;
+    const hasWordLevelCaptions = (candidates) => {
+      const candidateText = candidates
+        .map((caption) => caption?.text || caption?.word || "")
+        .join(" ")
+        .replace(/\s+/g, " ")
+        .trim();
+      return (
+        candidates.length === wordCount &&
+        candidates.every(
+          (caption) =>
+            String(caption?.text || caption?.word || "")
+              .trim()
+              .split(/\s+/)
+              .filter(Boolean).length === 1,
+        ) &&
+        candidateText ===
+          String(cue.text || "")
+            .replace(/\s+/g, " ")
+            .trim()
+      );
+    };
+    if (hasWordLevelCaptions(savedCue?.captions || []))
+      return { ...cue, captions: savedCue.captions };
+    if (hasWordLevelCaptions(transcriptCaptions))
+      return { ...cue, captions: transcriptCaptions };
+    const convertedCue = syncSubtitleCue(cue, cue, {
+      useWordLevelTiming: true,
+    });
+    return convertedCue;
   });
 };
 
@@ -284,7 +314,10 @@ export default function SourceTranscriptEditor({ projectId, onClose }) {
             payload.transcript,
           );
         nextEditorState.useWordLevelSubtitleTiming = useWordLevelSubtitleTiming;
-        nextEditorState.subtitleStyle = originalTrack.style || subtitleStyle;
+        nextEditorState.subtitleStyle = {
+          ...(originalTrack.style || subtitleStyle),
+          displayMode: useWordLevelSubtitleTiming ? "single-word" : "phrase",
+        };
         nextEditorState.subtitleReactions = originalTrack.reactions || [];
         nextEditorState.subtitleReactionStyle =
           originalTrack.reactionStyle || null;
@@ -449,18 +482,21 @@ export default function SourceTranscriptEditor({ projectId, onClose }) {
     const originalTrack = currentSubtitleTracks.find(
       (track) => track.id === "original",
     );
+    const useWordLevelSubtitleTiming =
+      originalTrack?.use_word_level_subtitle_timing === true;
     const transcriptState = transcriptToSourceEditorState(source?.transcript);
     return {
       ...editorState,
       ...transcriptState,
-      subtitleStyle:
-        originalTrack?.style ||
-        editorState?.subtitleStyle ||
-        DEFAULT_SUBTITLE_STYLE,
+      subtitleStyle: {
+        ...(originalTrack?.style ||
+          editorState?.subtitleStyle ||
+          DEFAULT_SUBTITLE_STYLE),
+        displayMode: useWordLevelSubtitleTiming ? "single-word" : "phrase",
+      },
       subtitleReactions: originalTrack?.reactions || [],
       subtitleReactionStyle: originalTrack?.reactionStyle || null,
-      useWordLevelSubtitleTiming:
-        originalTrack?.use_word_level_subtitle_timing === true,
+      useWordLevelSubtitleTiming,
     };
   };
 

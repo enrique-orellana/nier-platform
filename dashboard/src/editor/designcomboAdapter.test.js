@@ -152,6 +152,80 @@ describe("designcomboAdapter", () => {
     });
   });
 
+  it("exports phrase or per-word captions according to the selected track setting", () => {
+    const source = {
+      timeline: { source_video_url: "/videos/source.mp4" },
+      layers: {},
+      subtitle_tracks: [
+        {
+          id: "en",
+          language: "en",
+          use_word_level_subtitle_timing: true,
+          cues: [
+            {
+              text: "One two three",
+              startMs: 100,
+              endMs: 1000,
+              captions: [{ text: "One two three", startMs: 100, endMs: 1000 }],
+            },
+          ],
+        },
+      ],
+      active_subtitle_track_id: "en",
+    };
+
+    const wordTimedProps = manifestToRenderProps(source);
+    expect(wordTimedProps.subtitles.captions).toEqual([
+      { text: "One", startMs: 100, endMs: 400 },
+      { text: "two", startMs: 400, endMs: 700 },
+      { text: "three", startMs: 700, endMs: 1000 },
+    ]);
+    expect(wordTimedProps.subtitles.style.displayMode).toBe("single-word");
+
+    const disabled = {
+      ...source,
+      subtitle_tracks: source.subtitle_tracks.map((track) => ({
+        ...track,
+        use_word_level_subtitle_timing: false,
+      })),
+    };
+    const phraseProps = manifestToRenderProps(disabled);
+    expect(phraseProps.subtitles.captions).toEqual([
+      { text: "One two three", startMs: 100, endMs: 1000 },
+    ]);
+    expect(phraseProps.subtitles.style.displayMode).toBe("phrase");
+  });
+
+  it("preserves saved word intervals and gaps in version render props", () => {
+    const props = manifestToRenderProps({
+      timeline: { source_video_url: "/videos/source.mp4" },
+      layers: {},
+      subtitle_tracks: [
+        {
+          id: "original",
+          use_word_level_subtitle_timing: true,
+          cues: [
+            {
+              text: "Wait here",
+              startMs: 0,
+              endMs: 1000,
+              captions: [
+                { text: "Wait", startMs: 100, endMs: 300 },
+                { text: "here", startMs: 400, endMs: 800 },
+              ],
+            },
+          ],
+        },
+      ],
+      active_subtitle_track_id: "original",
+    });
+
+    expect(props.subtitles.captions).toEqual([
+      { text: "Wait", startMs: 100, endMs: 300 },
+      { text: "here", startMs: 400, endMs: 800 },
+    ]);
+  });
+
   it("preserves frame-accurate boundaries at the clip fps", () => {
     const state = manifestToEditorState(manifest, { fps: 29.97 });
     expect(state.durationFrames).toBe(Math.round(12.5 * 29.97));
@@ -436,6 +510,7 @@ describe("designcomboAdapter", () => {
       subtitle_tracks: [
         {
           id: "original",
+          use_word_level_subtitle_timing: true,
           cues: [
             {
               text: "Hola mundo",

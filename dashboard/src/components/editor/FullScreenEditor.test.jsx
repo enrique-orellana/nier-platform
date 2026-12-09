@@ -152,6 +152,45 @@ describe("FullScreenEditor", () => {
     expect(state.aspectRatio).toBe("9:16");
   });
 
+  it("converts incomplete saved word timings while loading a track", () => {
+    const state = manifestToLocalEditorState(
+      {
+        timeline: {
+          source_video_url: "/videos/clip.mp4",
+          trim: { start_sec: 0, end_sec: 10 },
+        },
+        layers: {},
+        subtitle_tracks: [
+          {
+            id: "translation-en",
+            language: "en",
+            origin: "translation",
+            use_word_level_subtitle_timing: true,
+            cues: [
+              {
+                text: "One two three",
+                startMs: 100,
+                endMs: 1000,
+                captions: [
+                  { text: "One two three", startMs: 100, endMs: 1000 },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      "translation-en",
+    );
+
+    expect(state.useWordLevelSubtitleTiming).toBe(true);
+    expect(state.subtitleStyle.displayMode).toBe("single-word");
+    expect(state.subtitleCues[0].captions).toEqual([
+      { text: "One", startMs: 100, endMs: 400 },
+      { text: "two", startMs: 400, endMs: 700 },
+      { text: "three", startMs: 700, endMs: 1000 },
+    ]);
+  });
+
   it("round-trips subtitle reactions without mutating the source manifest", () => {
     const source = {
       layers: {
@@ -310,6 +349,69 @@ describe("FullScreenEditor", () => {
     expect(merged.layers.subtitles.reactions).toEqual(
       requested.layers.subtitles.reactions,
     );
+  });
+
+  it("keeps converted word cues and the one-word mode after saving", () => {
+    const requested = {
+      subtitle_tracks: [
+        {
+          id: "translation-en",
+          use_word_level_subtitle_timing: true,
+          style: { displayMode: "single-word" },
+          cues: [
+            {
+              text: "One two",
+              startMs: 0,
+              endMs: 1000,
+              captions: [
+                { text: "One", startMs: 0, endMs: 500 },
+                { text: "two", startMs: 500, endMs: 1000 },
+              ],
+            },
+          ],
+        },
+      ],
+      layers: {
+        subtitles: {
+          cues: [
+            {
+              text: "One two",
+              startMs: 0,
+              endMs: 1000,
+              captions: [
+                { text: "One", startMs: 0, endMs: 500 },
+                { text: "two", startMs: 500, endMs: 1000 },
+              ],
+            },
+          ],
+          captions: [
+            { text: "One", startMs: 0, endMs: 500 },
+            { text: "two", startMs: 500, endMs: 1000 },
+          ],
+          style: { displayMode: "single-word" },
+        },
+      },
+    };
+    const saved = {
+      subtitle_tracks: [
+        {
+          id: "translation-en",
+          use_word_level_subtitle_timing: false,
+          style: { displayMode: "phrase" },
+          cues: [{ text: "One two", startMs: 0, endMs: 1000 }],
+        },
+      ],
+      layers: { subtitles: {} },
+    };
+
+    const merged = mergeSavedSubtitleReactionFields(requested, saved);
+
+    expect(merged.subtitle_tracks[0]).toMatchObject({
+      use_word_level_subtitle_timing: true,
+      style: { displayMode: "single-word" },
+      cues: requested.subtitle_tracks[0].cues,
+    });
+    expect(merged.layers.subtitles).toMatchObject(requested.layers.subtitles);
   });
 
   it("defaults reaction state for manifests without a reaction layer", () => {

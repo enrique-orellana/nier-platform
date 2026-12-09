@@ -1,3 +1,5 @@
+import { cueCaptionsForRender } from "../components/local-editor/localEditorRender";
+
 const clone = (value) => JSON.parse(JSON.stringify(value ?? {}));
 
 const trackItems = (track) => {
@@ -8,21 +10,18 @@ const trackItems = (track) => {
 
 const trackCaptions = (track) =>
   trackItems(track).flatMap((cue) => {
+    const cueText =
+      cue.text ||
+      cue.label ||
+      cue.captions?.map((word) => word.text || word.word || "").join(" ") ||
+      "";
     const wordCaptions =
-      track?.use_word_level_subtitle_timing === true &&
-      Array.isArray(cue?.captions) &&
-      cue.captions.length
-        ? cue.captions
+      track?.use_word_level_subtitle_timing === true
+        ? cueCaptionsForRender({ ...cue, text: cueText })
         : null;
     const captions = wordCaptions || [cue];
     return captions.map((caption) => ({
-      text:
-        caption.text ||
-        caption.word ||
-        cue.text ||
-        cue.label ||
-        cue.captions?.map((word) => word.text || word.word || "").join(" ") ||
-        "",
+      text: caption.text || caption.word || cueText,
       startMs: Number(wordCaptions ? caption.startMs || 0 : cue.startMs || 0),
       endMs: Number(
         wordCaptions
@@ -75,7 +74,13 @@ export function manifestToRenderProps(
       ? {
           ...(clone(manifest.layers?.subtitles) || {}),
           captions: activeCaptions,
-          style: activeTrack.style || manifest.layers?.subtitles?.style,
+          style: {
+            ...(activeTrack.style || manifest.layers?.subtitles?.style || {}),
+            displayMode:
+              activeTrack.use_word_level_subtitle_timing === true
+                ? "single-word"
+                : "phrase",
+          },
           ...reactionFields,
           censors: activeCensors,
         }

@@ -72,6 +72,17 @@ const captionText = (captions) =>
     .filter(Boolean)
     .join(" ")
     .trim();
+const captionsAreWordTimed = (captions, text) =>
+  Array.isArray(captions) &&
+  captions.length === cueWords(text).length &&
+  captions.every(
+    (caption) =>
+      cueWords(caption?.text).length === 1 &&
+      Number.isFinite(Number(caption?.startMs)) &&
+      Number.isFinite(Number(caption?.endMs)) &&
+      Number(caption.endMs) > Number(caption.startMs),
+  ) &&
+  captionText(captions) === cueText({ text });
 
 export const normalizeCueCaptions = (cue) => {
   if (!Array.isArray(cue?.captions) || !cue.captions.length) return cue;
@@ -98,7 +109,10 @@ export const normalizeCueCaptions = (cue) => {
 
   const captionsStart = Math.min(...captions.map((caption) => caption.startMs));
   const captionsEnd = Math.max(...captions.map((caption) => caption.endMs));
-  if (captionsStart === cueStart && captionsEnd === cueEnd) return cue;
+  const captionsStayWithinCue = captions.every(
+    (caption) => caption.startMs >= cueStart && caption.endMs <= cueEnd,
+  );
+  if (captionsStayWithinCue) return cue;
 
   const captionsDuration = Math.max(1, captionsEnd - captionsStart);
   const cueDuration = cueEnd - cueStart;
@@ -137,9 +151,13 @@ const sameCaptions = (left = [], right = []) =>
 const distributeCueWords = (text, startMs, endMs) => {
   const words = cueWords(text);
   if (!words.length) return [];
-  const start = Number(startMs) || 0;
-  const end = Math.max(start + 1, Number(endMs) || start + 1);
+  const start = Number(startMs);
+  const end = Number(endMs);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start)
+    return [];
   const duration = end - start;
+  if (duration < words.length)
+    return [{ text: words.join(" "), startMs: start, endMs: end }];
   return words.map((word, index) => ({
     text: word,
     startMs: Math.round(start + (index * duration) / words.length),
@@ -162,6 +180,7 @@ export const syncSubtitleCue = (
     delete cueWithoutWordTimings.captions;
     return cueWithoutWordTimings;
   }
+  if (captionsAreWordTimed(nextCue.captions, nextText)) return nextCue;
   if (
     !Array.isArray(normalizedPreviousCue?.captions) ||
     !normalizedPreviousCue.captions.length
@@ -184,7 +203,7 @@ export const syncSubtitleCue = (
     nextCue.captions.length &&
     !sameCaptions(normalizedPreviousCue.captions, nextCue.captions)
   ) {
-    return captionText(nextCue.captions) === nextText
+    return captionsAreWordTimed(nextCue.captions, nextText)
       ? nextCue
       : {
           ...nextCue,
@@ -195,6 +214,17 @@ export const syncSubtitleCue = (
           ),
           captionTimingSource: "estimated",
         };
+  }
+  const previousCaptionsAreWordTimed = captionsAreWordTimed(
+    normalizedPreviousCue.captions,
+    nextText,
+  );
+  if (previousText === nextText && !previousCaptionsAreWordTimed) {
+    return {
+      ...nextCue,
+      captions: distributeCueWords(nextText, nextCue.startMs, nextCue.endMs),
+      captionTimingSource: "estimated",
+    };
   }
   if (previousText !== nextText) {
     return {
@@ -249,30 +279,63 @@ export const syncSubtitleCue = (
 
 export const cueCaptionsForRender = (cue) => {
   const normalizedCue = normalizeCueCaptions(cue);
+  const text = cueText(normalizedCue);
+  const captions = normalizedCue?.captions;
+  const cueStart = Number(normalizedCue?.startMs);
+  const cueEnd = Number(normalizedCue?.endMs);
   if (
-    !Array.isArray(normalizedCue?.captions) ||
-    !normalizedCue.captions.length
-  ) {
-    return [
-      {
-        text: cueText(normalizedCue),
-        startMs: Number(normalizedCue?.startMs),
-        endMs: Number(normalizedCue?.endMs),
-      },
-    ];
+    !Number.isFinite(cueStart) ||
+    !Number.isFinite(cueEnd) ||
+    cueEnd <= cueStart
+  )
+    return [];
+  if (!Array.isArray(captions) || !captions.length) {
+    return distributeCueWords(
+      text,
+      normalizedCue?.startMs,
+      normalizedCue?.endMs,
+    );
   }
-  return captionText(normalizedCue.captions) === cueText(normalizedCue)
-    ? normalizedCue.captions.map((caption) => ({
+  return captionsAreWordTimed(captions, text)
+    ? captions.map((caption) => ({
         text: String(caption.text || ""),
         startMs: Number(caption.startMs),
         endMs: Number(caption.endMs),
       }))
-    : distributeCueWords(
-        cueText(normalizedCue),
-        normalizedCue.startMs,
-        normalizedCue.endMs,
-      );
+    : distributeCueWords(text, normalizedCue.startMs, normalizedCue.endMs);
 };
+
+export const subtitleCuesForExport = (
+  cues,
+  { useWordLevelTiming = false, timeOffsetMs = 0 } = {},
+) =>
+  (Array.isArray(cues) ? cues : []).flatMap((cue) => {
+    const expandedCues = useWordLevelTiming
+      ? cueCaptionsForRender(cue).map((caption) => ({
+          ...cue,
+          text: caption.text,
+          startMs: caption.startMs,
+          endMs: caption.endMs,
+        }))
+      : [cue];
+    return expandedCues.flatMap((item) => {
+      const startMs = Number(item?.startMs);
+      const endMs = Number(item?.endMs);
+      if (
+        !Number.isFinite(startMs) ||
+        !Number.isFinite(endMs) ||
+        endMs <= startMs
+      )
+        return [];
+      return [
+        {
+          ...item,
+          startMs: startMs + Number(timeOffsetMs || 0),
+          endMs: endMs + Number(timeOffsetMs || 0),
+        },
+      ];
+    });
+  });
 
 export const buildRemotionRenderProps = ({
   durationSeconds,
@@ -359,7 +422,12 @@ export const buildRemotionRenderProps = ({
                 : [];
             }),
             position: subtitleStyle?.position || "bottom",
-            style: normalizeSubtitleStyle(subtitleStyle || undefined),
+            style: normalizeSubtitleStyle({
+              ...(subtitleStyle || {}),
+              displayMode: useWordLevelSubtitleTiming
+                ? "single-word"
+                : "phrase",
+            }),
             reactions: normalizeSubtitleReactions(
               subtitleReactions,
               subtitleCues,

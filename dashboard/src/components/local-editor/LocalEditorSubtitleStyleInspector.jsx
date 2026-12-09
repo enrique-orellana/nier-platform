@@ -18,6 +18,8 @@ export default function LocalEditorSubtitleStyleInspector({
   onChange,
   onRemove,
   hasCues,
+  oneWordAtATimeEnabled,
+  onOneWordAtATimeChange,
 }) {
   const current = normalizeSubtitleStyle(style);
   const coordinates = getSubtitlePositionCoordinates(
@@ -195,15 +197,23 @@ export default function LocalEditorSubtitleStyleInspector({
             One word at a time
           </span>
           <span className="block text-xs text-muted-foreground">
-            Show only the active timed word in the preview and export
+            Creates missing word timings within each cue. On shows only the
+            active word; off restores the full cue and retains timings. Saved
+            per track.
           </span>
         </div>
         <Switch
           aria-label="One word at a time"
-          checked={current.displayMode === "single-word"}
-          onCheckedChange={(checked) =>
-            update("displayMode", checked ? "single-word" : "phrase")
+          checked={
+            oneWordAtATimeEnabled ?? current.displayMode === "single-word"
           }
+          onCheckedChange={(checked) => {
+            if (onOneWordAtATimeChange) {
+              onOneWordAtATimeChange(checked);
+              return;
+            }
+            update("displayMode", checked ? "single-word" : "phrase");
+          }}
         />
       </div>
       <div>

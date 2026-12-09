@@ -70,6 +70,7 @@ import {
   cleanSubtitleCue,
   renderLocalVideoOnBackend,
   resolveProjectExportStartSeconds,
+  subtitleCuesForExport,
   syncSubtitleCue,
 } from "./localEditorRender";
 import { detectEmbeddedSideBars } from "./localEditorVideo";
@@ -1292,6 +1293,25 @@ export default function LocalEditorTab({
       subtitleStyle: nextStyle,
     });
     commitEdit((current) => ({ ...current, subtitleStyle: nextStyle }));
+  };
+  const handleOneWordAtATimeChange = (enabled) => {
+    if (onWordLevelSubtitleTimingChange) {
+      onWordLevelSubtitleTimingChange(enabled);
+      return;
+    }
+    commitEdit((current) => ({
+      ...current,
+      useWordLevelSubtitleTiming: enabled,
+      subtitleStyle: {
+        ...(current.subtitleStyle || DEFAULT_SUBTITLE_STYLE),
+        displayMode: enabled ? "single-word" : "phrase",
+      },
+      subtitleCues: enabled
+        ? current.subtitleCues.map((cue) =>
+            syncSubtitleCue(cue, cue, { useWordLevelTiming: true }),
+          )
+        : current.subtitleCues,
+    }));
   };
   const updateSubtitleLanguage = (nextLanguage) => {
     rememberEditorSettings({
@@ -2672,23 +2692,19 @@ export default function LocalEditorTab({
     return () => onEditorControlsReady(null);
   }, [onEditorControlsReady]);
 
-  const exportSubtitles = () =>
+  const exportSubtitles = () => {
+    const exportCues = subtitleCuesForExport(subtitleCues, {
+      useWordLevelTiming:
+        editHistory.present.useWordLevelSubtitleTiming === true,
+      timeOffsetMs: playbackStartMs,
+    });
     downloadBlob(
-      new Blob(
-        [
-          serializeSrt(
-            subtitleCues.map((cue) => ({
-              ...cue,
-              startMs: Number(cue.startMs) + playbackStartMs,
-              endMs: Number(cue.endMs) + playbackStartMs,
-            })),
-            { includeTimelineAnchor: true },
-          ),
-        ],
-        { type: "application/x-subrip" },
-      ),
+      new Blob([serializeSrt(exportCues, { includeTimelineAnchor: true })], {
+        type: "application/x-subrip",
+      }),
       "openshorts-subtitles.srt",
     );
+  };
 
   const exportVideo = async () => {
     setBusy(true);
@@ -4546,52 +4562,6 @@ export default function LocalEditorTab({
                           </NativeSelect>
                         </div>
                       </label>
-                      {(hasProjectClipSource ||
-                        subtitleTracks?.some(
-                          (track) => track?.id === activeSubtitleTrackId,
-                        )) && (
-                        <div className="mb-3 flex items-center justify-between gap-3 rounded-md border border-border px-3 py-2.5">
-                          <div className="min-w-0">
-                            <label
-                              htmlFor={`track-word-timing-${activeSubtitleTrackId || "active"}`}
-                              className="block text-xs font-medium text-foreground"
-                            >
-                              Use word-level timings for this track
-                            </label>
-                            <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-                              Off uses the full cue duration. On shows each word
-                              using its own timing. This setting is saved with
-                              the selected language track.
-                            </p>
-                          </div>
-                          <Switch
-                            id={`track-word-timing-${activeSubtitleTrackId || "active"}`}
-                            checked={
-                              editHistory.present.useWordLevelSubtitleTiming ===
-                              true
-                            }
-                            onCheckedChange={(enabled) => {
-                              if (onWordLevelSubtitleTimingChange) {
-                                onWordLevelSubtitleTimingChange(enabled);
-                              } else {
-                                commitEdit((current) => ({
-                                  ...current,
-                                  useWordLevelSubtitleTiming: enabled,
-                                  subtitleCues: current.subtitleCues.map(
-                                    (cue) =>
-                                      enabled
-                                        ? syncSubtitleCue(cue, cue, {
-                                            useWordLevelTiming: true,
-                                          })
-                                        : cue,
-                                  ),
-                                }));
-                              }
-                            }}
-                            aria-label="Use word-level timings for this track"
-                          />
-                        </div>
-                      )}
                       <div className="grid grid-cols-2 gap-2">
                         <Button
                           variant="ghost"
@@ -4926,6 +4896,11 @@ export default function LocalEditorTab({
                         onChange={updateSubtitleStyle}
                         onRemove={removeSubtitles}
                         hasCues={subtitleCues.length > 0}
+                        oneWordAtATimeEnabled={
+                          editHistory.present.useWordLevelSubtitleTiming ===
+                          true
+                        }
+                        onOneWordAtATimeChange={handleOneWordAtATimeChange}
                       />
                     </div>
                   )}
