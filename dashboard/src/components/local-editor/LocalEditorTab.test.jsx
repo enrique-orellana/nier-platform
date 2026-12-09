@@ -2374,6 +2374,14 @@ describe("LocalEditorTab", () => {
     expect(
       aspectRatio.querySelector('option[value="original"]'),
     ).toBeInTheDocument();
+    expect(
+      aspectRatio.querySelector('option[value="original"]'),
+    ).toHaveTextContent("Original");
+    expect(aspectRatio.parentElement.parentElement).toHaveClass(
+      "w-[128px]",
+      "min-w-[128px]",
+      "shrink-0",
+    );
     expect(screen.getByTestId("local-editor-remotion-preview")).toHaveAttribute(
       "data-width",
       "1080",

@@ -661,7 +661,6 @@ export default function LocalEditorTab({
     "9:16";
   const hookRenderWidth = outputDimensions.width;
   const hookRenderHeight = outputDimensions.height;
-  const sourceAspectRatio = formatAspectRatio(sourceWidth, sourceHeight);
   const effectiveLayoutSegments = useMemo(
     () =>
       normalizeLayoutSegments(
@@ -3732,22 +3731,23 @@ export default function LocalEditorTab({
                       Grid
                     </Button>
                   )}
-                  <NativeSelect
-                    aria-label="Export aspect ratio"
-                    title={`Output ratio ${formatAspectRatio(outputDimensions.width, outputDimensions.height)}`}
-                    value={aspectRatio}
-                    onChange={(event) => changeAspectRatio(event.target.value)}
-                    className="h-8 max-w-[132px] text-xs"
-                  >
-                    {LOCAL_EDITOR_ASPECT_RATIOS.map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.value === "original" &&
-                        sourceAspectRatio !== "—"
-                          ? `Original (${sourceAspectRatio})`
-                          : option.label}
-                      </option>
-                    ))}
-                  </NativeSelect>
+                  <div className="w-[128px] min-w-[128px] shrink-0">
+                    <NativeSelect
+                      aria-label="Export aspect ratio"
+                      title={`Output ratio ${formatAspectRatio(outputDimensions.width, outputDimensions.height)}`}
+                      value={aspectRatio}
+                      onChange={(event) =>
+                        changeAspectRatio(event.target.value)
+                      }
+                      className="h-8 w-full text-xs"
+                    >
+                      {LOCAL_EDITOR_ASPECT_RATIOS.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </NativeSelect>
+                  </div>
                   <Button
                     variant="ghost"
                     type="button"
