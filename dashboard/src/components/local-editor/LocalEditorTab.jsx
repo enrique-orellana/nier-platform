@@ -252,6 +252,7 @@ export default function LocalEditorTab({
   onHashtagsChange = null,
   onClipInfoChange = null,
   onExport = null,
+  onEditorControlsReady = null,
   onFaceTracking = null,
   faceTrackingReady = true,
   editorTitle = "Local Editor",
@@ -339,6 +340,7 @@ export default function LocalEditorTab({
     return () => observer.disconnect();
   }, [scaleSubtitlePreviewToOutput, videoUrl]);
   const editorPreferencesRef = useRef(readEditorPreferences());
+  const aspectRatioControlRef = useRef(null);
   const [editHistory, setEditHistory] = useState(() => {
     const history = createEmptyEditorHistory(editorPreferencesRef.current);
     if (initialEditorState) {
@@ -2649,6 +2651,15 @@ export default function LocalEditorTab({
       };
     });
   };
+  aspectRatioControlRef.current = changeAspectRatio;
+
+  useEffect(() => {
+    if (!onEditorControlsReady) return undefined;
+    onEditorControlsReady({
+      setAspectRatio: (value) => aspectRatioControlRef.current?.(value),
+    });
+    return () => onEditorControlsReady(null);
+  }, [onEditorControlsReady]);
 
   const exportSubtitles = () =>
     downloadBlob(

@@ -127,6 +127,7 @@ export default function ResultCard({
   const [showHookModal, setShowHookModal] = useState(false);
   const [showTranslateModal, setShowTranslateModal] = useState(false);
   const [showClipEditor, setShowClipEditor] = useState(false);
+  const pendingNativeShortConversionRef = React.useRef(false);
   const [showWebcamRegionSelector, setShowWebcamRegionSelector] =
     useState(false);
   const [showGameplayRegionSelector, setShowGameplayRegionSelector] =
@@ -140,6 +141,7 @@ export default function ResultCard({
   const editorSessionRef = React.useRef(null);
 
   const handleEditorClose = () => {
+    pendingNativeShortConversionRef.current = false;
     setShowClipEditor(false);
     onEditorClose?.();
   };
@@ -481,14 +483,17 @@ export default function ResultCard({
 
     try {
       if (editorSessionRef.current) {
-        if (editorSessionRef.current.export)
-          await editorSessionRef.current.export();
-        else await editorSessionRef.current.save();
+        if (!editorSessionRef.current.convertToNativeShort)
+          throw new Error(
+            "Native-short conversion is unavailable in this editor session.",
+          );
+        await editorSessionRef.current.convertToNativeShort();
         return;
       }
-      const renderLayers = activeLayers;
-      const nextUrl = await renderNativeShortAndPersist(renderLayers);
-      applyRenderedVideoUrl(nextUrl, { persist: true });
+      pendingNativeShortConversionRef.current = true;
+      setShowControlsModal(false);
+      setShowClipEditor(true);
+      return;
     } catch (e) {
       setEditError(e.message);
       setTimeout(() => setEditError(null), 5000);
@@ -988,6 +993,10 @@ export default function ResultCard({
         onRendered={(url) => applyRenderedVideoUrl(url, { persist: true })}
         onSessionReady={(session) => {
           editorSessionRef.current = session;
+          if (session && pendingNativeShortConversionRef.current) {
+            pendingNativeShortConversionRef.current = false;
+            void handleConvertNativeShort();
+          }
         }}
         onClipInfoChange={setClipInfoOverrides}
         editorActions={{

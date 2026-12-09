@@ -1,5 +1,11 @@
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import ResultCard from "./ResultCard";
 
@@ -7,6 +13,7 @@ const testDoubles = vi.hoisted(() => ({
   webcamSelectorProps: vi.fn(),
   gameplaySelectorProps: vi.fn(),
   fullScreenEditorProps: vi.fn(),
+  editorSession: null,
 }));
 
 vi.mock("./ResultCard/CardActions", () => ({
@@ -17,18 +24,23 @@ vi.mock("./ResultCard/CardActions", () => ({
   ),
 }));
 
-vi.mock("./editor/FullScreenEditor", () => ({
-  default: (props) => {
+vi.mock("./editor/FullScreenEditor", () => {
+  function MockFullScreenEditor(props) {
     testDoubles.fullScreenEditorProps(props);
-    return props.isOpen ? (
+    const { isOpen, onSessionReady, onClose, onClipInfoChange } = props;
+    React.useEffect(() => {
+      if (isOpen && testDoubles.editorSession)
+        onSessionReady?.(testDoubles.editorSession);
+    }, [isOpen, onSessionReady]);
+    return isOpen ? (
       <div data-testid="full-screen-editor" data-local-editor="true">
-        <button type="button" onClick={props.onClose}>
+        <button type="button" onClick={onClose}>
           Close editor
         </button>
         <button
           type="button"
           onClick={() =>
-            props.onClipInfoChange?.({
+            onClipInfoChange?.({
               video_title_for_youtube_short: "Regenerated title",
               video_description_for_tiktok: "Regenerated TikTok caption",
               video_description_for_instagram: "Regenerated Instagram caption",
@@ -40,8 +52,10 @@ vi.mock("./editor/FullScreenEditor", () => ({
         </button>
       </div>
     ) : null;
-  },
-}));
+  }
+
+  return { default: MockFullScreenEditor };
+});
 
 vi.mock("./ResultCard/VideoPreview", () => ({ default: () => null }));
 vi.mock("./ResultCard/WebcamRegionSelector", () => ({
@@ -81,6 +95,46 @@ vi.mock("./ClipRenderControls", () => ({
 describe("ResultCard editor lifecycle", () => {
   afterEach(() => {
     vi.clearAllMocks();
+    testDoubles.editorSession = null;
+  });
+
+  it("opens the editor and uses its versioned native-short conversion", async () => {
+    const convertToNativeShort = vi.fn().mockResolvedValue("/videos/short.mp4");
+    const exportVersion = vi.fn();
+    testDoubles.editorSession = { convertToNativeShort, export: exportVersion };
+
+    render(
+      <ResultCard
+        clip={{ video_url: "/videos/clip.mp4", title: "Clip" }}
+        index={0}
+        jobId="job-1"
+      />,
+    );
+
+    const editorProps = testDoubles.fullScreenEditorProps.mock.lastCall[0];
+    await act(async () => editorProps.editorActions.onConvertNativeShort());
+
+    await waitFor(() => expect(convertToNativeShort).toHaveBeenCalledTimes(1));
+    expect(exportVersion).not.toHaveBeenCalled();
+  });
+
+  it("does not fall back to an unversioned export when conversion is unavailable", async () => {
+    const exportVersion = vi.fn();
+    testDoubles.editorSession = { export: exportVersion };
+
+    render(
+      <ResultCard
+        clip={{ video_url: "/videos/clip.mp4", title: "Clip" }}
+        index={0}
+        jobId="job-1"
+        editorOpen
+      />,
+    );
+
+    const editorProps = testDoubles.fullScreenEditorProps.mock.lastCall[0];
+    await act(async () => editorProps.editorActions.onConvertNativeShort());
+
+    expect(exportVersion).not.toHaveBeenCalled();
   });
 
   it("clears card-local editor state before invoking the external close callback", () => {

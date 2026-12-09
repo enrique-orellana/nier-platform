@@ -20,6 +20,7 @@ import {
 import EditorActionToolbar from "./EditorActionToolbar";
 import LocalEditorTab from "../local-editor/LocalEditorTab";
 import { DEFAULT_SUBTITLE_STYLE } from "../local-editor/localEditorStyles";
+import { resolveAspectRatioDimensions } from "../local-editor/localEditorAspectRatio";
 import {
   normalizeSubtitleReactionStyle,
   normalizeSubtitleReactions,
@@ -838,6 +839,7 @@ export default function FullScreenEditor({
     };
   }, [clipIndex, isOpen, jobId]);
   const localDraftRef = useRef(localDraft);
+  const localEditorControlsRef = useRef(null);
   const versionRef = useRef(version);
   const activeTrackIdRef = useRef(activeTrackId);
   const versionManifestRef = useRef(null);
@@ -846,6 +848,9 @@ export default function FullScreenEditor({
     localDraftRef.current = nextDraft;
     setLocalDraft(nextDraft);
     setRenderSpecDirty(true);
+  }, []);
+  const handleLocalEditorControlsReady = useCallback((controls) => {
+    localEditorControlsRef.current = controls;
   }, []);
   const applyGeneratedClipInfoToDraft = useCallback((clipInfo) => {
     const hookText = String(clipInfo?.viral_hook_text || "").trim();
@@ -1272,81 +1277,97 @@ export default function FullScreenEditor({
     projectManifest.timeline?.trim?.start_sec,
     requestProjectFaceTracking,
   ]);
-  const getLatestVersionPayload = useCallback(() => {
-    const trackId = activeTrackIdRef.current || activeTrackId;
-    const baseManifest = versionManifestRef.current || versionManifest;
-    const layout =
-      baseManifest.layers?.layout ||
-      (baseManifest.export_policy?.layout_format
-        ? {
-            format: baseManifest.export_policy.layout_format,
-            facecam_size: baseManifest.export_policy.facecam_size,
-          }
-        : {
-            format: clip.layout_format || "standard",
-            facecam_size: clip.facecam_size || "medium",
-          });
-    const latestManifest = {
-      ...localEditorStateToManifest(
-        {
-          ...baseManifest,
-          layers: { ...(baseManifest.layers || {}), layout },
+  const getLatestVersionPayload = useCallback(
+    ({ aspectRatio } = {}) => {
+      const trackId = activeTrackIdRef.current || activeTrackId;
+      const baseManifest = versionManifestRef.current || versionManifest;
+      const layout =
+        baseManifest.layers?.layout ||
+        (baseManifest.export_policy?.layout_format
+          ? {
+              format: baseManifest.export_policy.layout_format,
+              facecam_size: baseManifest.export_policy.facecam_size,
+            }
+          : {
+              format: clip.layout_format || "standard",
+              facecam_size: clip.facecam_size || "medium",
+            });
+      const latestManifest = {
+        ...localEditorStateToManifest(
+          {
+            ...baseManifest,
+            layers: { ...(baseManifest.layers || {}), layout },
+          },
+          localDraftRef.current,
+          trackId,
+        ),
+        timeline: {
+          ...(baseManifest.timeline || {}),
+          source_video_url: projectVideoUrl,
         },
-        localDraftRef.current,
-        trackId,
-      ),
-      timeline: {
-        ...(baseManifest.timeline || {}),
-        source_video_url: projectVideoUrl,
-      },
-      active_subtitle_track_id: trackId,
-    };
-    const renderProps = manifestToRenderProps(latestManifest, {
-      activeSubtitleTrackId: trackId,
-    });
-    const latestRenderSpec =
-      !renderSpecDirty && normalizeRenderSpec(baseManifest.render_spec)
+        active_subtitle_track_id: trackId,
+      };
+      const renderProps = manifestToRenderProps(latestManifest, {
+        activeSubtitleTrackId: trackId,
+      });
+      const baseRenderSpec =
+        !renderSpecDirty && normalizeRenderSpec(baseManifest.render_spec)
+          ? {
+              ...normalizeRenderSpec(baseManifest.render_spec),
+              video_start_seconds: renderProps.videoStartSeconds,
+            }
+          : {
+              video_start_seconds: Math.max(
+                0,
+                Number(renderProps.videoStartSeconds) || 0,
+              ),
+              duration_in_frames: Math.max(
+                1,
+                Math.round(fallbackDurationSeconds * fallbackFps),
+              ),
+              fps: fallbackFps,
+              width: Math.round(Number(clip.output_width) || 1080),
+              height: Math.round(Number(clip.output_height) || 1920),
+              video_fit:
+                normalizeRenderSpec(baseManifest.render_spec)?.video_fit ||
+                "cover",
+            };
+      const latestRenderSpec = aspectRatio
         ? {
-            ...normalizeRenderSpec(baseManifest.render_spec),
-            video_start_seconds: renderProps.videoStartSeconds,
+            ...baseRenderSpec,
+            ...resolveAspectRatioDimensions(
+              aspectRatio,
+              projectSourceDimensions?.width || clip.source_width,
+              projectSourceDimensions?.height || clip.source_height,
+            ),
           }
-        : {
-            video_start_seconds: Math.max(
-              0,
-              Number(renderProps.videoStartSeconds) || 0,
-            ),
-            duration_in_frames: Math.max(
-              1,
-              Math.round(fallbackDurationSeconds * fallbackFps),
-            ),
-            fps: fallbackFps,
-            width: Math.round(Number(clip.output_width) || 1080),
-            height: Math.round(Number(clip.output_height) || 1920),
-            video_fit:
-              normalizeRenderSpec(baseManifest.render_spec)?.video_fit ||
-              "cover",
-          };
-    latestManifest.render_spec = latestRenderSpec;
-    return {
-      manifest: latestManifest,
-      props: {
-        ...renderProps,
-        videoUrl: projectVideoUrl,
-        ...renderSpecToProps(latestRenderSpec),
-      },
-    };
-  }, [
-    activeTrackId,
-    clip.facecam_size,
-    clip.layout_format,
-    clip.output_height,
-    clip.output_width,
-    fallbackDurationSeconds,
-    fallbackFps,
-    projectVideoUrl,
-    renderSpecDirty,
-    versionManifest,
-  ]);
+        : baseRenderSpec;
+      latestManifest.render_spec = latestRenderSpec;
+      return {
+        manifest: latestManifest,
+        props: {
+          ...renderProps,
+          videoUrl: projectVideoUrl,
+          ...renderSpecToProps(latestRenderSpec),
+        },
+      };
+    },
+    [
+      activeTrackId,
+      clip.facecam_size,
+      clip.layout_format,
+      clip.output_height,
+      clip.output_width,
+      clip.source_height,
+      clip.source_width,
+      fallbackDurationSeconds,
+      fallbackFps,
+      projectVideoUrl,
+      projectSourceDimensions,
+      renderSpecDirty,
+      versionManifest,
+    ],
+  );
   const previewVideoUrl = projectVideoUrl;
   const previewVideoStartSeconds = selectedRenderProps.videoStartSeconds;
   const localEditorPreviewUrl = useMemo(() => {
@@ -1753,19 +1774,28 @@ export default function FullScreenEditor({
   );
 
   const exportVersion = useCallback(
-    async ({ onProgress = () => {} } = {}) => {
+    async ({
+      onProgress = () => {},
+      aspectRatio,
+      createNewVersion = false,
+    } = {}) => {
       if (busy) return null;
       setBusy(true);
       setError(null);
       try {
         await ensureFaceTrackingCaches();
         const { manifest: manifestToRender, props: renderProps } =
-          getLatestVersionPayload();
+          getLatestVersionPayload({ aspectRatio });
         const result = await saveAndRenderVersion({
           jobId,
           clipIndex,
           manifest: manifestToRender,
-          versionId: versionRef.current?.version_id,
+          versionId: createNewVersion
+            ? undefined
+            : versionRef.current?.version_id,
+          parentVersionId: createNewVersion
+            ? versionRef.current?.version_id
+            : undefined,
           props: renderProps,
           onProgress,
         });
@@ -1812,13 +1842,31 @@ export default function FullScreenEditor({
       onVersionChange,
     ],
   );
+  const convertToNativeShort = useCallback(
+    async ({ onProgress } = {}) => {
+      localEditorControlsRef.current?.setAspectRatio?.("9:16");
+      return exportVersion({
+        onProgress,
+        aspectRatio: "9:16",
+        createNewVersion: true,
+      });
+    },
+    [exportVersion],
+  );
 
   useEffect(() => {
-    if (!isOpen || !onSessionReady) return undefined;
+    if (
+      !isOpen ||
+      isLoading ||
+      (!initialManifest && !manifest) ||
+      !onSessionReady
+    )
+      return undefined;
     onSessionReady({
       applyLayer,
       setSourceVideo,
       export: exportVersion,
+      convertToNativeShort,
       save: saveVersion,
       getManifest: () => currentManifestRef.current,
     });
@@ -1826,8 +1874,12 @@ export default function FullScreenEditor({
   }, [
     applyLayer,
     currentManifest,
+    convertToNativeShort,
     exportVersion,
+    initialManifest,
     isOpen,
+    isLoading,
+    manifest,
     onSessionReady,
     saveVersion,
     setSourceVideo,
@@ -1867,6 +1919,7 @@ export default function FullScreenEditor({
         initialClipIndex={clipIndex}
         initialSoundEvents={soundEvents}
         onExport={exportVersion}
+        onEditorControlsReady={handleLocalEditorControlsReady}
         initialPlaybackStartMs={Math.max(
           0,
           selectedRenderSpec.video_start_seconds * 1000,

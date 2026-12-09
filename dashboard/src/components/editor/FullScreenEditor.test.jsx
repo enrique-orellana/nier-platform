@@ -534,6 +534,65 @@ describe("FullScreenEditor", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("waits for the saved clip version before exposing its editor session", async () => {
+    let resolveVersion;
+    const versionResponse = new Promise((resolve) => {
+      resolveVersion = resolve;
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url) => {
+        if (String(url).endsWith("/versions"))
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({
+              current_version_id: "v1",
+              versions: [{ version_id: "v1", status: "done" }],
+            }),
+          });
+        if (String(url).endsWith("/manifest"))
+          return Promise.resolve({ ok: false, status: 404 });
+        if (String(url).endsWith("/versions/v1")) return versionResponse;
+        return Promise.resolve({ ok: false, status: 404 });
+      }),
+    );
+    const onSessionReady = vi.fn();
+
+    render(
+      <FullScreenEditor
+        isOpen
+        jobId="job"
+        clipIndex={0}
+        clip={{ output_fps: 30, video_url: manifest.timeline.source_video_url }}
+        onSessionReady={onSessionReady}
+        onClose={vi.fn()}
+      />,
+    );
+
+    await waitFor(() =>
+      expect(fetch).toHaveBeenCalledWith(
+        expect.stringContaining("/versions/v1"),
+      ),
+    );
+    expect(onSessionReady).not.toHaveBeenCalled();
+
+    resolveVersion({
+      ok: true,
+      json: async () => ({
+        version: { version_id: "v1", status: "done" },
+        manifest,
+      }),
+    });
+
+    await waitFor(() =>
+      expect(onSessionReady).toHaveBeenCalledWith(
+        expect.objectContaining({
+          convertToNativeShort: expect.any(Function),
+        }),
+      ),
+    );
+  });
+
   it("uses the renewed master URL for local editor media", () => {
     expect(
       resolveLocalEditorSourceUrl({
@@ -681,7 +740,7 @@ describe("FullScreenEditor", () => {
     );
   });
 
-  it("exports mixed layouts from the master source", async () => {
+  it("creates a portrait child version without changing the master source or current version", async () => {
     const generatedClipUrl =
       "https://minio.example/openshorts-media/job/clips/clip-1/source_clip_14.mp4";
     const masterUrl =
@@ -699,6 +758,8 @@ describe("FullScreenEditor", () => {
         clipIndex={0}
         clip={{
           output_fps: 30,
+          output_width: 1920,
+          output_height: 1080,
           start: 490.78,
           end: 549.34,
           video_url: generatedClipUrl,
@@ -710,6 +771,14 @@ describe("FullScreenEditor", () => {
             ...manifest.timeline,
             source_video_url: generatedClipUrl,
             trim: { start_sec: 490.78, end_sec: 549.34 },
+          },
+          render_spec: {
+            video_start_seconds: 490.78,
+            duration_in_frames: 1757,
+            fps: 30,
+            width: 1920,
+            height: 1080,
+            video_fit: "cover",
           },
           layers: {
             ...manifest.layers,
@@ -743,23 +812,106 @@ describe("FullScreenEditor", () => {
     );
 
     await waitFor(() => expect(session).toBeTruthy());
-    await session.export();
+    await session.convertToNativeShort();
+    expect(screen.getByText("9:16")).toBeInTheDocument();
+    expect(
+      JSON.parse(localStorage.getItem(EDITOR_PREFERENCES_STORAGE_KEY)),
+    ).toMatchObject({ aspectRatio: "9:16" });
 
     await waitFor(() =>
       expect(renderVersionMocks.saveAndRenderVersion).toHaveBeenCalledWith(
         expect.objectContaining({
+          versionId: undefined,
+          parentVersionId: "v1",
           manifest: expect.objectContaining({
             timeline: expect.objectContaining({
               source_video_url: masterUrl,
+              trim: { start_sec: 490.78, end_sec: 549.34 },
+            }),
+            render_spec: expect.objectContaining({ width: 1080, height: 1920 }),
+            layers: expect.objectContaining({
+              layout: expect.objectContaining({
+                segments: expect.arrayContaining([
+                  expect.objectContaining({ format: "standard" }),
+                  expect.objectContaining({ format: "streamer_stack" }),
+                ]),
+              }),
             }),
           }),
           props: expect.objectContaining({
             videoUrl: masterUrl,
             videoStartSeconds: 490.78,
+            width: 1080,
+            height: 1920,
+            layout: expect.objectContaining({
+              segments: expect.arrayContaining([
+                expect.objectContaining({ format: "standard" }),
+                expect.objectContaining({ format: "streamer_stack" }),
+              ]),
+            }),
           }),
         }),
       ),
     );
+  });
+
+  it("keeps the current clip version selected when the portrait render fails", async () => {
+    const masterUrl =
+      "https://minio.example/openshorts-media/job/master/source.mp4";
+    const onVersionChange = vi.fn();
+    let session = null;
+    renderVersionMocks.saveAndRenderVersion.mockResolvedValue({
+      status: "failed",
+      versionId: "v2",
+      error: "Render failed.",
+    });
+
+    render(
+      <FullScreenEditor
+        jobId="job"
+        clipIndex={0}
+        clip={{
+          output_fps: 30,
+          start: 12,
+          end: 18,
+          video_url: "/videos/job/clips/clip-1.mp4",
+          source_video_url: masterUrl,
+        }}
+        initialManifest={{
+          ...manifest,
+          timeline: {
+            ...manifest.timeline,
+            source_video_url: "/videos/job/clips/clip-1.mp4",
+            trim: { start_sec: 12, end_sec: 18 },
+          },
+        }}
+        initialVersion={{ version_id: "v1", status: "done" }}
+        onSessionReady={(nextSession) => {
+          if (nextSession) session = nextSession;
+        }}
+        onVersionChange={onVersionChange}
+        onClose={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => expect(session).toBeTruthy());
+    await expect(session.convertToNativeShort()).rejects.toThrow(
+      "Render failed.",
+    );
+
+    expect(renderVersionMocks.saveAndRenderVersion).toHaveBeenCalledWith(
+      expect.objectContaining({
+        versionId: undefined,
+        parentVersionId: "v1",
+        manifest: expect.objectContaining({
+          timeline: expect.objectContaining({
+            source_video_url: masterUrl,
+            trim: { start_sec: 12, end_sec: 18 },
+          }),
+        }),
+      }),
+    );
+    expect(onVersionChange).not.toHaveBeenCalled();
   });
 
   it("fills a missing Standard face tracking cache before export", async () => {
