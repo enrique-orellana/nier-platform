@@ -460,8 +460,8 @@ export default function SourceTranscriptEditor({ projectId, onClose }) {
       setBaselineSubtitleTracks(nextTracks);
       setNotice(
         savedTranscript
-          ? "Original transcript saved. Original subtitles on existing clips were updated; translated master tracks stay separate."
-          : "Subtitle track saved for the master video. Clip subtitles stay unchanged.",
+          ? "Original transcript saved. Existing clip originals were updated; translated tracks seed missing clip tracks when opened."
+          : "Master subtitle track saved. Translated tracks seed missing clip tracks when opened.",
       );
     } catch (saveError) {
       setError(saveError.message || "Could not save the transcript.");
@@ -557,7 +557,7 @@ export default function SourceTranscriptEditor({ projectId, onClose }) {
           </p>
           <p className="text-[10px] text-zinc-500">
             Original transcript edits update original subtitles on existing
-            clips; translated master tracks stay separate.
+            clips; master translations seed missing clip tracks when opened.
           </p>
         </div>
         <Button

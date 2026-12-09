@@ -662,6 +662,20 @@ describe("ShortVideo media source", () => {
     });
   });
 
+  it("applies the selected fit mode to the standard preview foreground", () => {
+    render(
+      <ShortVideo
+        videoUrl="/videos/master.mp4"
+        videoFit="cover"
+        layout={{ format: "standard" }}
+      />,
+    );
+
+    expect(screen.getByTestId("native-browser-video")).toHaveStyle({
+      objectFit: "cover",
+    });
+  });
+
   it("renders the selected webcam and gameplay regions in a streamer stack", () => {
     remotionEnvironmentMock.isRendering = true;
     remotionVideoPropsMock.mockClear();

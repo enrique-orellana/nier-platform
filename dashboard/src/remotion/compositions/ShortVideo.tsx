@@ -306,6 +306,7 @@ const StreamerPanel: React.FC<{
   zoom?: number;
   focus?: { x: number; y: number };
   gameplayCropEditing?: boolean;
+  videoFit?: "cover" | "contain";
   onGameplayCropChange?: (next: { focus: SourcePoint; zoom: number }) => void;
   onGameplayCropReset?: () => void;
   onGameplayCropDone?: () => void;
@@ -333,6 +334,7 @@ const StreamerPanel: React.FC<{
   zoom = 1,
   focus,
   gameplayCropEditing = false,
+  videoFit = "contain",
   onGameplayCropChange,
   onGameplayCropReset,
   onGameplayCropDone,
@@ -374,7 +376,7 @@ const StreamerPanel: React.FC<{
           inset: 0,
           width: "100%",
           height: "100%",
-          objectFit: "contain",
+          objectFit: videoFit,
         }
       : cropVideoStyle(gameplayCropEditing ? gameplayRegion : gameplayCrop);
   const contentStyle: React.CSSProperties =
@@ -420,7 +422,7 @@ const StreamerPanel: React.FC<{
             key="main-video"
             src={videoUrl}
             trimBefore={videoStartFrame}
-            objectFit={standardLayout && !cropOverride ? "contain" : undefined}
+            objectFit={standardLayout && !cropOverride ? videoFit : undefined}
             muted={muted}
             style={style}
           />
@@ -433,7 +435,7 @@ const StreamerPanel: React.FC<{
             onAutoPlayError={onAutoPlayError}
             onMediaTimeChange={reportMediaTime ? onMediaTimeChange : undefined}
             fps={fps}
-            objectFit={standardLayout && !cropOverride ? "contain" : "fill"}
+            objectFit={standardLayout && !cropOverride ? videoFit : "fill"}
             style={style}
             muted={muted}
             syncTimeMs={masterMediaTimeMs}
@@ -485,6 +487,7 @@ const LayoutVideoLayer: React.FC<{
   outputWidth: number;
   outputHeight: number;
   gameplayCropEditing?: boolean;
+  videoFit?: "cover" | "contain";
   onGameplayCropChange?: (next: { focus: SourcePoint; zoom: number }) => void;
   onGameplayCropReset?: () => void;
   onGameplayCropDone?: () => void;
@@ -508,6 +511,7 @@ const LayoutVideoLayer: React.FC<{
   outputWidth,
   outputHeight,
   gameplayCropEditing = false,
+  videoFit = "contain",
   onGameplayCropChange,
   onGameplayCropReset,
   onGameplayCropDone,
@@ -570,6 +574,7 @@ const LayoutVideoLayer: React.FC<{
         zoom={usesStandardLayout ? 1 : gameplayZoom}
         focus={usesStandardLayout ? undefined : gameplayFocus}
         gameplayCropEditing={usesStandardLayout ? false : gameplayCropEditing}
+        videoFit={videoFit}
         onGameplayCropChange={
           usesStandardLayout ? undefined : onGameplayCropChange
         }
@@ -634,6 +639,7 @@ export const ShortVideo: React.FC<Record<string, unknown>> = (rawProps) => {
     layout,
     hook,
     effects,
+    videoFit = "contain",
     gameplayCropEditing,
     onGameplayCropChange,
     onGameplayCropReset,
@@ -811,6 +817,7 @@ export const ShortVideo: React.FC<Record<string, unknown>> = (rawProps) => {
             outputWidth={Number(videoConfig.width || 1080)}
             outputHeight={Number(videoConfig.height || 1920)}
             gameplayCropEditing={Boolean(gameplayCropEditing)}
+            videoFit={videoFit}
             onGameplayCropChange={onGameplayCropChange}
             onGameplayCropReset={onGameplayCropReset}
             onGameplayCropDone={onGameplayCropDone}

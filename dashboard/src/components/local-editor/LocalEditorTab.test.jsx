@@ -48,6 +48,7 @@ vi.mock("../RemotionPreview", () => ({
     videoUrl,
     width,
     height,
+    videoFit,
     currentFrame,
     controls = true,
     hook = null,
@@ -73,6 +74,7 @@ vi.mock("../RemotionPreview", () => ({
         data-video-url={videoUrl}
         data-width={width}
         data-height={height}
+        data-video-fit={videoFit}
         data-current-frame={effectiveCurrentFrame ?? "uncontrolled"}
         data-controls={String(controls)}
         data-hook-text={hook?.text || ""}
@@ -2401,6 +2403,39 @@ describe("LocalEditorTab", () => {
     expect(screen.getByTestId("local-editor-remotion-preview")).toHaveAttribute(
       "data-height",
       "1080",
+    );
+  });
+
+  it("updates Remotion preview framing when the fit control is clicked", async () => {
+    localStorage.setItem(
+      EDITOR_PREFERENCES_STORAGE_KEY,
+      JSON.stringify({ version: 1, videoViewMode: "auto" }),
+    );
+
+    render(
+      <LocalEditorTab
+        initialVideoUrl="/videos/project.mp4"
+        initialPlaybackDurationMs={10000}
+        remotionPreviewProps={{
+          videoUrl: "/videos/project.mp4",
+          width: 1080,
+          height: 1920,
+          layout: { format: "standard" },
+        }}
+      />,
+    );
+
+    const preview = screen.getByTestId("local-editor-remotion-preview");
+    expect(preview).toHaveAttribute("data-video-fit", "contain");
+
+    fireEvent.click(screen.getByRole("button", { name: "Fill video" }));
+    await waitFor(() =>
+      expect(preview).toHaveAttribute("data-video-fit", "cover"),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Fit video" }));
+    await waitFor(() =>
+      expect(preview).toHaveAttribute("data-video-fit", "contain"),
     );
   });
 

@@ -125,6 +125,17 @@ describe("RemotionPreview", () => {
     );
   });
 
+  it("passes the selected video fit into the Remotion composition", () => {
+    playerPropsMock.mockClear();
+    render(<RemotionPreview videoUrl="/video.mp4" videoFit="cover" />);
+
+    expect(playerPropsMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        inputProps: expect.objectContaining({ videoFit: "cover" }),
+      }),
+    );
+  });
+
   it("forwards the controlled playback rate to Remotion Player", () => {
     playerPropsMock.mockClear();
     const { rerender } = render(

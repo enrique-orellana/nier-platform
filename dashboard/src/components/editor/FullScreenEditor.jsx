@@ -37,6 +37,7 @@ import {
   useRenewableMediaUrl,
 } from "../../lib/videoUrls";
 import { resolveLocalEditorSourceUrl } from "./fullScreenEditorSource";
+import { manifestWithInheritedTranslationTracks } from "./subtitleTrackInheritance";
 import {
   normalizeCueCaptions,
   syncSubtitleCue,
@@ -937,21 +938,39 @@ export default function FullScreenEditor({
               transcript,
             )
           : manifestWithTranscriptCaptions(baseManifest, transcript);
-      if (
-        !rangeChanged &&
-        (baseManifest?.subtitle_tracks_disabled === true ||
-          hasSubtitleTrackContent(baseManifest))
-      )
-        return baseManifest;
+      let hydratedManifest = baseManifest;
+      const needsTranscript =
+        rangeChanged ||
+        (baseManifest?.subtitle_tracks_disabled !== true &&
+          !hasSubtitleTrackContent(baseManifest));
+      if (needsTranscript) {
+        try {
+          const response = await fetch(
+            getApiUrl(`/api/clip/${jobId}/${clipIndex}/transcript`),
+          );
+          hydratedManifest = applyTranscript(
+            response.ok ? await response.json() : null,
+          );
+        } catch {
+          hydratedManifest = applyTranscript(null);
+        }
+      }
+
       try {
-        const response = await fetch(
-          getApiUrl(`/api/clip/${jobId}/${clipIndex}/transcript`),
+        const sourceResponse = await fetch(
+          getApiUrl(
+            `/api/projects/${encodeURIComponent(jobId)}/source-transcript`,
+          ),
         );
-        if (!response.ok) return applyTranscript(null);
-        const transcript = await response.json();
-        return applyTranscript(transcript);
+        if (!sourceResponse.ok) return hydratedManifest;
+        const sourcePayload = await sourceResponse.json();
+        return manifestWithInheritedTranslationTracks(
+          hydratedManifest,
+          sourcePayload?.subtitle_tracks,
+          { start: clipStart, end: clipEnd },
+        );
       } catch {
-        return applyTranscript(null);
+        return hydratedManifest;
       }
     },
     [clip?.end, clip?.start, clipIndex, jobId],
@@ -1335,7 +1354,7 @@ export default function FullScreenEditor({
     requestProjectFaceTracking,
   ]);
   const getLatestVersionPayload = useCallback(
-    ({ aspectRatio } = {}) => {
+    ({ aspectRatio, videoFit } = {}) => {
       const trackId = activeTrackIdRef.current || activeTrackId;
       const baseManifest = versionManifestRef.current || versionManifest;
       const layout =
@@ -1391,7 +1410,7 @@ export default function FullScreenEditor({
             };
       const selectedAspectRatio =
         aspectRatio || localDraftRef.current?.aspectRatio;
-      const latestRenderSpec = selectedAspectRatio
+      const aspectAdjustedRenderSpec = selectedAspectRatio
         ? {
             ...baseRenderSpec,
             ...resolveAspectRatioDimensions(
@@ -1401,6 +1420,10 @@ export default function FullScreenEditor({
             ),
           }
         : baseRenderSpec;
+      const latestRenderSpec =
+        videoFit === "cover" || videoFit === "contain"
+          ? { ...aspectAdjustedRenderSpec, video_fit: videoFit }
+          : aspectAdjustedRenderSpec;
       latestManifest.render_spec = latestRenderSpec;
       return {
         manifest: latestManifest,
@@ -1831,6 +1854,7 @@ export default function FullScreenEditor({
     async ({
       onProgress = () => {},
       aspectRatio,
+      videoFit,
       createNewVersion = false,
     } = {}) => {
       if (busy) return null;
@@ -1839,7 +1863,7 @@ export default function FullScreenEditor({
       try {
         await ensureFaceTrackingCaches();
         const { manifest: manifestToRender, props: renderProps } =
-          getLatestVersionPayload({ aspectRatio });
+          getLatestVersionPayload({ aspectRatio, videoFit });
         const result = await saveAndRenderVersion({
           jobId,
           clipIndex,

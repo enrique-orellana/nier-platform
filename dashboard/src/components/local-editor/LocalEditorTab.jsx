@@ -1237,10 +1237,11 @@ export default function LocalEditorTab({
     else window.setTimeout(detect, 0);
   };
 
-  const cycleVideoViewMode = () =>
+  const toggleVideoViewMode = () =>
     setVideoViewMode((current) => {
-      const next =
-        current === "auto" ? "fill" : current === "fill" ? "fit" : "auto";
+      const isCurrentlyFilling =
+        current === "fill" || (current === "auto" && autoCrop);
+      const next = isCurrentlyFilling ? "fit" : "fill";
       rememberToolbarPreference("videoViewMode", next);
       return next;
     });
@@ -2770,7 +2771,10 @@ export default function LocalEditorTab({
         : {};
       let outputUrl;
       if (onExport) {
-        outputUrl = await onExport({ onProgress: setProgress });
+        outputUrl = await onExport({
+          onProgress: setProgress,
+          videoFit: renderParams.videoFit,
+        });
         if (!outputUrl) throw new Error("Export did not return a video URL.");
       } else if (subtitleCues.length) {
         outputUrl = await burnLocalEditorSubtitles({
@@ -3130,14 +3134,7 @@ export default function LocalEditorTab({
     : {};
   const shouldCropVideo =
     videoViewMode === "fill" || (videoViewMode === "auto" && autoCrop);
-  const videoViewLabel =
-    videoViewMode === "auto"
-      ? autoCrop
-        ? "Auto crop"
-        : "Auto fit"
-      : videoViewMode === "fill"
-        ? "Fill"
-        : "Fit";
+  const videoViewActionLabel = shouldCropVideo ? "Fit video" : "Fill video";
   const activeFeatureLabel =
     LOCAL_EDITOR_FEATURES.find(({ id }) => id === activeFeature)?.label ||
     "Details";
@@ -3363,6 +3360,7 @@ export default function LocalEditorTab({
                         {...remotionPreviewProps}
                         width={outputDimensions.width}
                         height={outputDimensions.height}
+                        videoFit={shouldCropVideo ? "cover" : "contain"}
                         layout={previewLayout}
                         subtitles={previewSubtitles}
                         subtitleTracks={[]}
@@ -3706,20 +3704,12 @@ export default function LocalEditorTab({
                   <Button
                     variant="ghost"
                     type="button"
-                    aria-label={
-                      videoViewMode === "auto"
-                        ? autoCrop
-                          ? "Fit video"
-                          : "Fill video"
-                        : videoViewMode === "fill"
-                          ? "Fit video"
-                          : "Auto fit video"
-                    }
-                    title={"Change preview fit (" + videoViewLabel + ")"}
-                    onClick={cycleVideoViewMode}
+                    aria-label={videoViewActionLabel}
+                    title={videoViewActionLabel}
+                    onClick={toggleVideoViewMode}
                     className="h-8 px-2 text-xs"
                   >
-                    Full
+                    {shouldCropVideo ? "Fit" : "Fill"}
                   </Button>
                   {isReelsAspectRatio && (
                     <Button

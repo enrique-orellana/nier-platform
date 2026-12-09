@@ -13,6 +13,7 @@ import FullScreenEditor, {
   manifestToLocalEditorState,
   manifestWithClipLayout,
 } from "./FullScreenEditor";
+import { manifestWithInheritedTranslationTracks } from "./subtitleTrackInheritance";
 import { resolveLocalEditorSourceUrl } from "./fullScreenEditorSource";
 import { SUBTITLE_STYLE_TEMPLATES } from "../local-editor/localEditorStyles";
 import { EDITOR_PREFERENCES_STORAGE_KEY } from "../local-editor/localEditorPreferences";
@@ -73,6 +74,116 @@ const manifest = {
 };
 
 describe("FullScreenEditor", () => {
+  it("inherits missing master translation tracks clipped to the clip range", () => {
+    const clipManifest = {
+      timeline: { trim: { start_sec: 5, end_sec: 8 } },
+      subtitle_tracks: [
+        { id: "original", language: "it", origin: "original", cues: [] },
+      ],
+    };
+    const sourceTracks = [
+      {
+        id: "original-source",
+        language: "it",
+        origin: "original",
+        cues: [{ text: "Original", startMs: 5000, endMs: 6000 }],
+      },
+      {
+        id: "translation-en",
+        language: "en",
+        origin: "translation",
+        cues: [
+          { text: "Before", startMs: 3000, endMs: 4500 },
+          {
+            text: "Inside",
+            startMs: 4500,
+            endMs: 6000,
+            captions: [{ text: "Inside", startMs: 5200, endMs: 5400 }],
+          },
+          {
+            text: "At the end",
+            startMs: 7500,
+            endMs: 8500,
+            captions: [{ text: "end", startMs: 7800, endMs: 8200 }],
+          },
+        ],
+      },
+    ];
+
+    const nextManifest = manifestWithInheritedTranslationTracks(
+      clipManifest,
+      sourceTracks,
+    );
+
+    expect(nextManifest.subtitle_tracks).toHaveLength(2);
+    expect(nextManifest.subtitle_tracks[1]).toMatchObject({
+      id: "translation-en",
+      language: "en",
+      cues: [
+        {
+          text: "Inside",
+          startMs: 0,
+          endMs: 1000,
+          captions: [{ text: "Inside", startMs: 200, endMs: 400 }],
+        },
+        {
+          text: "At the end",
+          startMs: 2500,
+          endMs: 3000,
+          captions: [{ text: "end", startMs: 2800, endMs: 3000 }],
+        },
+      ],
+    });
+  });
+
+  it("does not duplicate an existing translated language or inherit originals", () => {
+    const clipManifest = {
+      timeline: { trim: { start_sec: 5, end_sec: 8 } },
+      subtitle_tracks: [
+        { id: "original", language: "it", origin: "original", cues: [] },
+        { id: "existing-en", language: "en", origin: "translation", cues: [] },
+      ],
+    };
+    const sourceTracks = [
+      {
+        id: "master-en",
+        language: "en-US",
+        origin: "translation",
+        cues: [{ text: "Existing", startMs: 5000, endMs: 6000 }],
+      },
+      {
+        id: "master-original",
+        language: "it",
+        origin: "original",
+        cues: [{ text: "Source", startMs: 5000, endMs: 6000 }],
+      },
+    ];
+
+    expect(
+      manifestWithInheritedTranslationTracks(clipManifest, sourceTracks),
+    ).toBe(clipManifest);
+  });
+
+  it("does not inherit master translations when clip subtitles are disabled", () => {
+    const clipManifest = {
+      timeline: { trim: { start_sec: 5, end_sec: 8 } },
+      subtitle_tracks_disabled: true,
+      subtitle_tracks: [],
+    };
+    const sourceTracks = [
+      {
+        id: "translation-en",
+        language: "en",
+        origin: "translation",
+        cues: [{ text: "Inherited", startMs: 5000, endMs: 6000 }],
+      },
+    ];
+
+    expect(
+      manifestWithInheritedTranslationTracks(clipManifest, sourceTracks),
+    ).toBe(clipManifest);
+  });
+
   beforeEach(() => {
     localStorage.clear();
     vi.stubGlobal(
@@ -850,6 +961,44 @@ describe("FullScreenEditor", () => {
             }),
           }),
           props: expect.objectContaining({ videoUrl: masterUrl }),
+        }),
+      ),
+    );
+  });
+
+  it("uses the selected preview fit when exporting a saved clip version", async () => {
+    localStorage.setItem(
+      EDITOR_PREFERENCES_STORAGE_KEY,
+      JSON.stringify({ version: 1, videoViewMode: "fill" }),
+    );
+    renderVersionMocks.saveAndRenderVersion.mockResolvedValue({
+      status: "done",
+      outputUrl: "/videos/job/v2.mp4",
+      version: { version_id: "v2", status: "done" },
+    });
+
+    render(
+      <FullScreenEditor
+        useLocalEditor
+        jobId="job"
+        clipIndex={0}
+        clip={{ output_fps: 30, video_url: manifest.timeline.source_video_url }}
+        initialManifest={manifest}
+        initialVersion={{ version_id: "v1", status: "done" }}
+        onClose={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Fit video" }));
+    fireEvent.click(screen.getByRole("button", { name: "Export Video" }));
+
+    await waitFor(() =>
+      expect(renderVersionMocks.saveAndRenderVersion).toHaveBeenCalledWith(
+        expect.objectContaining({
+          manifest: expect.objectContaining({
+            render_spec: expect.objectContaining({ video_fit: "contain" }),
+          }),
+          props: expect.objectContaining({ videoFit: "contain" }),
         }),
       ),
     );
