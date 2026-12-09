@@ -20,7 +20,11 @@ import {
 import EditorActionToolbar from "./EditorActionToolbar";
 import LocalEditorTab from "../local-editor/LocalEditorTab";
 import { DEFAULT_SUBTITLE_STYLE } from "../local-editor/localEditorStyles";
-import { resolveAspectRatioDimensions } from "../local-editor/localEditorAspectRatio";
+import {
+  formatAspectRatio,
+  LOCAL_EDITOR_ASPECT_RATIOS,
+  resolveAspectRatioDimensions,
+} from "../local-editor/localEditorAspectRatio";
 import {
   normalizeSubtitleReactionStyle,
   normalizeSubtitleReactions,
@@ -446,6 +450,15 @@ export const manifestToLocalEditorState = (
   const useWordLevelSubtitleTiming =
     activeTrack?.use_word_level_subtitle_timing ??
     (isOriginalTrack && source.use_word_level_subtitle_timing === true);
+  const renderedAspectRatio = formatAspectRatio(
+    source.render_spec?.width,
+    source.render_spec?.height,
+  );
+  const aspectRatio = LOCAL_EDITOR_ASPECT_RATIOS.some(
+    (option) => option.value === renderedAspectRatio,
+  )
+    ? renderedAspectRatio
+    : null;
   const loadedSubtitleCues = localCuesFromTrack(
     !useWordLevelSubtitleTiming &&
       isWordSplitGeneratedTrack(activeTrack, source)
@@ -478,6 +491,7 @@ export const manifestToLocalEditorState = (
         : []),
   );
   return {
+    ...(aspectRatio ? { aspectRatio } : {}),
     subtitleCues,
     useWordLevelSubtitleTiming,
     subtitleStyle:
@@ -1179,15 +1193,25 @@ export default function FullScreenEditor({
       projectManifest.render_spec?.video_fit,
     ],
   );
-  const selectedRenderSpec =
-    !renderSpecDirty && normalizeRenderSpec(projectManifest.render_spec)
-      ? {
-          ...normalizeRenderSpec(projectManifest.render_spec),
-          // Older versions may have stored 0 here because they rendered a
-          // generated clip. The master source must use the clip's trim start.
-          video_start_seconds: projectInputProps.videoStartSeconds,
-        }
-      : fallbackRenderSpec;
+  const storedRenderSpec = normalizeRenderSpec(projectManifest.render_spec);
+  const baseSelectedRenderSpec = storedRenderSpec
+    ? {
+        ...storedRenderSpec,
+        // Older versions may have stored 0 here because they rendered a
+        // generated clip. The master source must use the clip's trim start.
+        video_start_seconds: projectInputProps.videoStartSeconds,
+      }
+    : fallbackRenderSpec;
+  const selectedRenderSpec = localDraft.aspectRatio
+    ? {
+        ...baseSelectedRenderSpec,
+        ...resolveAspectRatioDimensions(
+          localDraft.aspectRatio,
+          projectSourceDimensions?.width || clip.source_width,
+          projectSourceDimensions?.height || clip.source_height,
+        ),
+      }
+    : baseSelectedRenderSpec;
   const selectedRenderProps = renderSpecToProps(selectedRenderSpec);
   const durationSeconds =
     selectedRenderSpec.duration_in_frames / selectedRenderSpec.fps;
@@ -1332,11 +1356,13 @@ export default function FullScreenEditor({
                 normalizeRenderSpec(baseManifest.render_spec)?.video_fit ||
                 "cover",
             };
-      const latestRenderSpec = aspectRatio
+      const selectedAspectRatio =
+        aspectRatio || localDraftRef.current?.aspectRatio;
+      const latestRenderSpec = selectedAspectRatio
         ? {
             ...baseRenderSpec,
             ...resolveAspectRatioDimensions(
-              aspectRatio,
+              selectedAspectRatio,
               projectSourceDimensions?.width || clip.source_width,
               projectSourceDimensions?.height || clip.source_height,
             ),
@@ -1951,7 +1977,13 @@ export default function FullScreenEditor({
         onSubtitleTrackChange={handleSubtitleTrackChange}
         onSubtitleTrackCreate={handleSubtitleTrackCreate}
         masterDuration={masterDuration}
-        clipMetadata={{ ...clip, hashtags: publishingMetadata.hashtags }}
+        clipMetadata={{
+          ...clip,
+          output_width: selectedRenderSpec.width,
+          output_height: selectedRenderSpec.height,
+          output_fps: selectedRenderSpec.fps,
+          hashtags: publishingMetadata.hashtags,
+        }}
         onHashtagsChange={saveGeneratedHashtags}
         onClipInfoChange={saveGeneratedClipInfo}
         onStateChange={handleLocalDraftChange}

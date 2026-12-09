@@ -139,6 +139,19 @@ describe("FullScreenEditor", () => {
     });
   });
 
+  it("uses the selected version render ratio as the local editor ratio", () => {
+    const state = manifestToLocalEditorState(
+      {
+        render_spec: { width: 1080, height: 1920 },
+        timeline: { source_video_url: "/videos/master.mp4" },
+        layers: {},
+      },
+      "original",
+    );
+
+    expect(state.aspectRatio).toBe("9:16");
+  });
+
   it("round-trips subtitle reactions without mutating the source manifest", () => {
     const source = {
       layers: {
@@ -3155,6 +3168,64 @@ describe("FullScreenEditor", () => {
     expect(
       screen.getByRole("button", { name: "Save as new version" }),
     ).toBeInTheDocument();
+  });
+
+  it("keeps the selected version ratio when saving a draft version", async () => {
+    localStorage.setItem(
+      EDITOR_PREFERENCES_STORAGE_KEY,
+      JSON.stringify({ version: 1, aspectRatio: "16:9" }),
+    );
+    renderVersionMocks.saveDraftVersion.mockResolvedValue({
+      status: "saved",
+      versionId: "v2",
+      version: { version_id: "v2", status: "pending" },
+      manifest: {},
+    });
+    render(
+      <FullScreenEditor
+        useLocalEditor
+        jobId="job"
+        clipIndex={0}
+        clip={{
+          output_width: 1920,
+          output_height: 1080,
+          output_fps: 30,
+          video_url: manifest.timeline.source_video_url,
+        }}
+        initialManifest={{
+          timeline: {
+            source_video_url: manifest.timeline.source_video_url,
+            trim: { start_sec: 0, end_sec: 10 },
+          },
+          render_spec: {
+            duration_in_frames: 300,
+            fps: 30,
+            height: 1920,
+            video_fit: "cover",
+            video_start_seconds: 0,
+            width: 1080,
+          },
+          layers: {},
+          subtitle_tracks: [],
+        }}
+        initialVersion={{ version_id: "v1", status: "done" }}
+        onClose={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Save as new version" }),
+    );
+
+    await waitFor(() =>
+      expect(renderVersionMocks.saveDraftVersion).toHaveBeenCalledWith(
+        expect.objectContaining({
+          manifest: expect.objectContaining({
+            render_spec: expect.objectContaining({ width: 1080, height: 1920 }),
+          }),
+        }),
+      ),
+    );
   });
 
   it("uses the clip viral hook text when the manifest has no saved hook", async () => {

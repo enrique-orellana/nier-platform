@@ -46,6 +46,8 @@ const remotionPreviewLayoutMock = vi.hoisted(() => vi.fn());
 vi.mock("../RemotionPreview", () => ({
   default: function MockRemotionPreview({
     videoUrl,
+    width,
+    height,
     currentFrame,
     controls = true,
     hook = null,
@@ -69,6 +71,8 @@ vi.mock("../RemotionPreview", () => ({
       <div
         data-testid="local-editor-remotion-preview"
         data-video-url={videoUrl}
+        data-width={width}
+        data-height={height}
         data-current-frame={effectiveCurrentFrame ?? "uncontrolled"}
         data-controls={String(controls)}
         data-hook-text={hook?.text || ""}
@@ -2341,6 +2345,55 @@ describe("LocalEditorTab", () => {
     expect(
       screen.getByRole("button", { name: "Enter fullscreen" }),
     ).toBeInTheDocument();
+  });
+
+  it("keeps the selected version ratio over the remembered editor ratio", async () => {
+    localStorage.setItem(
+      EDITOR_PREFERENCES_STORAGE_KEY,
+      JSON.stringify({ version: 1, aspectRatio: "16:9" }),
+    );
+
+    render(
+      <LocalEditorTab
+        initialVideoUrl="/videos/master.mp4"
+        initialStateKey="portrait-version"
+        initialEditorState={{ aspectRatio: "9:16" }}
+        onExport={vi.fn()}
+        remotionPreviewProps={{
+          videoUrl: "/videos/master.mp4",
+          width: 1080,
+          height: 1920,
+        }}
+      />,
+    );
+
+    const aspectRatio = screen.getByRole("combobox", {
+      name: "Export aspect ratio",
+    });
+    await waitFor(() => expect(aspectRatio).toHaveValue("9:16"));
+    expect(
+      aspectRatio.querySelector('option[value="original"]'),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("local-editor-remotion-preview")).toHaveAttribute(
+      "data-width",
+      "1080",
+    );
+    expect(screen.getByTestId("local-editor-remotion-preview")).toHaveAttribute(
+      "data-height",
+      "1920",
+    );
+
+    fireEvent.change(aspectRatio, { target: { value: "16:9" } });
+
+    await waitFor(() => expect(aspectRatio).toHaveValue("16:9"));
+    expect(screen.getByTestId("local-editor-remotion-preview")).toHaveAttribute(
+      "data-width",
+      "1920",
+    );
+    expect(screen.getByTestId("local-editor-remotion-preview")).toHaveAttribute(
+      "data-height",
+      "1080",
+    );
   });
 
   it("toggles the Reels safety grid as a preview-only overlay", () => {

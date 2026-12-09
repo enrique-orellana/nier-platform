@@ -345,7 +345,13 @@ export default function LocalEditorTab({
     const history = createEmptyEditorHistory(editorPreferencesRef.current);
     if (initialEditorState) {
       const initialPresent = { ...history.present, ...initialEditorState };
-      if (editorPreferencesRef.current.aspectRatio)
+      if (
+        !Object.prototype.hasOwnProperty.call(
+          initialEditorState,
+          "aspectRatio",
+        ) &&
+        editorPreferencesRef.current.aspectRatio
+      )
         initialPresent.aspectRatio = editorPreferencesRef.current.aspectRatio;
       return {
         ...history,
@@ -776,7 +782,13 @@ export default function LocalEditorTab({
     appliedInitialStateKeyRef.current = initialStateKey;
     setEditHistory((current) => {
       const initialPresent = { ...current.present, ...initialEditorState };
-      if (editorPreferencesRef.current.aspectRatio)
+      if (
+        !Object.prototype.hasOwnProperty.call(
+          initialEditorState,
+          "aspectRatio",
+        ) &&
+        editorPreferencesRef.current.aspectRatio
+      )
         initialPresent.aspectRatio = editorPreferencesRef.current.aspectRatio;
       return {
         ...createEmptyEditorHistory(editorPreferencesRef.current),
@@ -3720,26 +3732,22 @@ export default function LocalEditorTab({
                       Grid
                     </Button>
                   )}
-                  {!onExport && (
-                    <NativeSelect
-                      aria-label="Export aspect ratio"
-                      title={`Output ratio ${formatAspectRatio(outputDimensions.width, outputDimensions.height)}`}
-                      value={aspectRatio}
-                      onChange={(event) =>
-                        changeAspectRatio(event.target.value)
-                      }
-                      className="h-8 max-w-[132px] text-xs"
-                    >
-                      {LOCAL_EDITOR_ASPECT_RATIOS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.value === "original" &&
-                          sourceAspectRatio !== "—"
-                            ? `Original (${sourceAspectRatio})`
-                            : option.label}
-                        </option>
-                      ))}
-                    </NativeSelect>
-                  )}
+                  <NativeSelect
+                    aria-label="Export aspect ratio"
+                    title={`Output ratio ${formatAspectRatio(outputDimensions.width, outputDimensions.height)}`}
+                    value={aspectRatio}
+                    onChange={(event) => changeAspectRatio(event.target.value)}
+                    className="h-8 max-w-[132px] text-xs"
+                  >
+                    {LOCAL_EDITOR_ASPECT_RATIOS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.value === "original" &&
+                        sourceAspectRatio !== "—"
+                          ? `Original (${sourceAspectRatio})`
+                          : option.label}
+                      </option>
+                    ))}
+                  </NativeSelect>
                   <Button
                     variant="ghost"
                     type="button"
