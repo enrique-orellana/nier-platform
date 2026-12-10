@@ -21,9 +21,13 @@ import {
 
 interface HookOverlayProps {
   config: HookConfig;
+  previewTimeMs?: number | null;
 }
 
-export const HookOverlay: React.FC<HookOverlayProps> = ({ config }) => {
+export const HookOverlay: React.FC<HookOverlayProps> = ({
+  config,
+  previewTimeMs = null,
+}) => {
   const { fps, width, height } = useVideoConfig();
   const frame = useCurrentFrame();
   const startMs = Math.max(0, Number(config.startMs) || 0);
@@ -37,44 +41,68 @@ export const HookOverlay: React.FC<HookOverlayProps> = ({ config }) => {
   const fromFrames = Math.round((startMs / 1000) * fps);
   const endFrame = Math.max(fromFrames + 1, Math.round((endMs / 1000) * fps));
   const displayFrames = endFrame - fromFrames;
+  const hasPreviewClock =
+    previewTimeMs !== null &&
+    previewTimeMs !== undefined &&
+    Number.isFinite(Number(previewTimeMs));
+  const resolvedPreviewTimeMs = hasPreviewClock
+    ? Math.max(0, Number(previewTimeMs))
+    : null;
 
-  if (frame < fromFrames || frame >= endFrame) return null;
+  if (
+    resolvedPreviewTimeMs !== null
+      ? resolvedPreviewTimeMs < startMs || resolvedPreviewTimeMs >= endMs
+      : frame < fromFrames || frame >= endFrame
+  )
+    return null;
+
+  const content = (
+    <HookBox
+      config={config}
+      width={width}
+      height={height}
+      elapsedMsOverride={
+        resolvedPreviewTimeMs === null
+          ? null
+          : Math.max(0, resolvedPreviewTimeMs - startMs)
+      }
+    />
+  );
 
   return (
     <AbsoluteFill style={{ pointerEvents: "none" }}>
       <style>{notoSerifFontFace}</style>
-      <Sequence
-        from={fromFrames}
-        durationInFrames={displayFrames}
-        layout="none"
-      >
-        <HookBox
-          config={config}
-          displayFrames={displayFrames}
-          width={width}
-          height={height}
-        />
-      </Sequence>
+      {resolvedPreviewTimeMs === null ? (
+        <Sequence
+          from={fromFrames}
+          durationInFrames={displayFrames}
+          layout="none"
+        >
+          {content}
+        </Sequence>
+      ) : (
+        content
+      )}
     </AbsoluteFill>
   );
 };
 
 interface HookBoxProps {
   config: HookConfig;
-  displayFrames: number;
   width: number;
   height: number;
+  elapsedMsOverride?: number | null;
 }
 
 const HookBox: React.FC<HookBoxProps> = ({
   config,
-  displayFrames,
   width,
   height,
+  elapsedMsOverride = null,
 }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
-  const elapsedMs = (frame / fps) * 1000;
+  const elapsedMs = elapsedMsOverride ?? (frame / fps) * 1000;
   const positionStyle = getHookPositionStyle(
     config,
     config.layoutFormat,

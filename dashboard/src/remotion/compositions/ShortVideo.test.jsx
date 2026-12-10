@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const remotionVideoPropsMock = vi.hoisted(() => vi.fn());
 const subtitlesPropsMock = vi.hoisted(() => vi.fn());
+const hookOverlayPropsMock = vi.hoisted(() => vi.fn());
 const remotionEnvironmentMock = vi.hoisted(() => ({ isRendering: false }));
 const currentFrameMock = vi.hoisted(() => ({ value: 0 }));
 const playerMutedMock = vi.hoisted(() => ({ value: false }));
@@ -42,7 +43,12 @@ vi.mock("./Subtitles", () => ({
     return null;
   },
 }));
-vi.mock("./HookOverlay", () => ({ HookOverlay: () => null }));
+vi.mock("./HookOverlay", () => ({
+  HookOverlay: (props) => {
+    hookOverlayPropsMock(props);
+    return null;
+  },
+}));
 
 import { ShortVideo } from "./ShortVideo";
 import { getMediaTimeMs } from "./ShortVideo";
@@ -50,6 +56,7 @@ import { getMediaTimeMs } from "./ShortVideo";
 describe("ShortVideo media source", () => {
   beforeEach(() => {
     subtitlesPropsMock.mockClear();
+    hookOverlayPropsMock.mockClear();
     vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
     vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
   });
@@ -68,6 +75,57 @@ describe("ShortVideo media source", () => {
 
   it("converts the playing media clock to composition time", () => {
     expect(getMediaTimeMs(1043.25, 1042.5)).toBe(750);
+  });
+
+  it("passes the shared editor clock to the preview hook", () => {
+    const hook = {
+      text: "Timed hook",
+      position: "top",
+      size: "M",
+      entranceAnimation: "none",
+      displayDurationSec: 3,
+      startMs: 0,
+      endMs: 3000,
+    };
+
+    render(
+      <ShortVideo
+        videoUrl="/videos/master.mp4"
+        playbackTimeMs={3500}
+        hook={hook}
+      />,
+    );
+
+    expect(hookOverlayPropsMock).toHaveBeenLastCalledWith({
+      config: hook,
+      previewTimeMs: 3500,
+    });
+  });
+
+  it("leaves export hook timing on Remotion's render frame", () => {
+    remotionEnvironmentMock.isRendering = true;
+    const hook = {
+      text: "Timed hook",
+      position: "top",
+      size: "M",
+      entranceAnimation: "none",
+      displayDurationSec: 3,
+      startMs: 0,
+      endMs: 3000,
+    };
+
+    render(
+      <ShortVideo
+        videoUrl="/videos/master.mp4"
+        playbackTimeMs={3500}
+        hook={hook}
+      />,
+    );
+
+    expect(hookOverlayPropsMock).toHaveBeenLastCalledWith({
+      config: hook,
+      previewTimeMs: null,
+    });
   });
 
   it("passes the native media clock to live subtitles", () => {

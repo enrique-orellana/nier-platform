@@ -73,6 +73,46 @@ describe("HookOverlay visual contract", () => {
     expect(queryByText("Duration fallback")).not.toBeInTheDocument();
   });
 
+  it("uses the preview timeline clock when Remotion's frame is behind", () => {
+    frameState.value = 0;
+    const { queryByText } = render(
+      <HookOverlay
+        config={{
+          text: "Clocked hook",
+          position: "top",
+          size: "M",
+          entranceAnimation: "none",
+          displayDurationSec: 3,
+          startMs: 0,
+          endMs: 3000,
+        }}
+        previewTimeMs={3500}
+      />,
+    );
+
+    expect(queryByText("Clocked hook")).not.toBeInTheDocument();
+  });
+
+  it("keeps the preview hook visible when its shared clock is in range", () => {
+    frameState.value = 120;
+    render(
+      <HookOverlay
+        config={{
+          text: "Clocked hook",
+          position: "top",
+          size: "M",
+          entranceAnimation: "none",
+          displayDurationSec: 3,
+          startMs: 0,
+          endMs: 3000,
+        }}
+        previewTimeMs={2500}
+      />,
+    );
+
+    expect(screen.getByText("Clocked hook")).toBeInTheDocument();
+  });
+
   it("keeps the full-screen hook layer from intercepting editor input", () => {
     render(
       <HookOverlay

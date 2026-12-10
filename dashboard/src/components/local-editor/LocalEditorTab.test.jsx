@@ -959,7 +959,12 @@ describe("LocalEditorTab", () => {
     );
 
     const timeline = screen.getByTestId("local-editor-subtitle-workspace");
-    fireEvent.click(screen.getByRole("button", { name: "Add marker (M)" }));
+    const addMarkerButton = screen.getByRole("button", {
+      name: "Add marker (M)",
+    });
+    expect(addMarkerButton).toHaveTextContent("M");
+    expect(addMarkerButton.querySelector("svg")).not.toBeNull();
+    fireEvent.click(addMarkerButton);
     expect(screen.getAllByTestId("local-editor-marker")).toHaveLength(1);
 
     fireEvent.click(screen.getByRole("button", { name: "Remove marker (M)" }));

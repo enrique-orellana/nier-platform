@@ -834,7 +834,14 @@ export const ShortVideo: React.FC<Record<string, unknown>> = (rawProps) => {
       )}
 
       {/* Layer 3: Hook text overlay */}
-      {hook && <HookOverlay config={hook} />}
+      {hook && (
+        <HookOverlay
+          config={hook}
+          previewTimeMs={
+            environment.isRendering ? null : controlledPlaybackTimeMs
+          }
+        />
+      )}
     </AbsoluteFill>
   );
 };

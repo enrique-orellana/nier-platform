@@ -3827,12 +3827,14 @@ export default function LocalEditorTab({
                     }
                     aria-pressed={Boolean(activeMarker)}
                     onClick={toggleMarker}
-                    className={`flex h-7 w-7 items-center justify-center rounded hover:bg-accent hover:text-accent-foreground ${activeMarker ? "bg-secondary text-primary" : ""}`}
+                    className={`flex h-7 min-w-7 items-center justify-center gap-1 rounded px-2 text-[10px] font-semibold hover:bg-accent hover:text-accent-foreground ${activeMarker ? "bg-secondary text-primary" : ""}`}
                   >
                     <Bookmark
                       size={14}
                       fill={activeMarker ? "currentColor" : "none"}
+                      aria-hidden="true"
                     />
+                    <span aria-hidden="true">M</span>
                   </Button>
                   <Button
                     variant="ghost"
