@@ -962,8 +962,8 @@ describe("LocalEditorTab", () => {
     const addMarkerButton = screen.getByRole("button", {
       name: "Add marker (M)",
     });
-    expect(addMarkerButton).toHaveTextContent("M");
-    expect(addMarkerButton.querySelector("svg")).not.toBeNull();
+    expect(addMarkerButton).not.toHaveTextContent("M");
+    expect(addMarkerButton.querySelector("svg")).toHaveClass("lucide-map-pin");
     fireEvent.click(addMarkerButton);
     expect(screen.getAllByTestId("local-editor-marker")).toHaveLength(1);
 
