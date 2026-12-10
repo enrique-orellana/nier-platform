@@ -6,7 +6,6 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { MapPin } from "lucide-react";
 import { moveCue, resizeCue } from "../../editor/timelineModel";
 import AudioWaveform from "./AudioWaveform";
 import SoundEventTrack from "./SoundEventTrack";
@@ -869,11 +868,13 @@ const LocalEditorTimeline = forwardRef(function LocalEditorTimeline(
                     }}
                     className={`pointer-events-auto absolute -left-2 top-0 flex h-4 w-4 items-center justify-center rounded-full bg-transparent p-0 text-amber-300 ${selectedMarkerId === markerId ? "drop-shadow-[0_0_3px_rgba(255,255,255,0.9)]" : ""} ${draggedMarker?.id === markerId ? "cursor-grabbing" : "cursor-grab"}`}
                   >
-                    <MapPin
+                    <span
                       aria-hidden="true"
-                      data-testid="local-editor-marker-pin"
-                      className="h-4 w-4 fill-amber-300 text-amber-900"
-                      strokeWidth={2.25}
+                      data-testid="local-editor-marker-pointer"
+                      className="h-2 w-3 bg-amber-300 drop-shadow-[0_1px_1px_rgba(0,0,0,0.8)]"
+                      style={{
+                        clipPath: "polygon(0 0, 100% 0, 50% 100%)",
+                      }}
                     />
                   </Button>
                 </div>
