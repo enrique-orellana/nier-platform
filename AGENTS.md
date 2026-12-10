@@ -49,6 +49,17 @@ running app. Do not claim that the live app was updated until `Restart` (or an
 equivalent targeted restart) completes successfully. If the user explicitly
 requests no commit, keep the change inline and still use `Restart` to apply it.
 
+## Docker Compose working directory
+
+- This repository's Compose `.env` is at the repository root. Run Compose commands from that root, or provide an explicit project directory and absolute env-file path.
+- Before a Compose command with `--env-file .env`, confirm `Get-Location` is the repository root and `Test-Path .env` is true. A nested working directory changes where that relative env-file path is resolved.
+- If Compose reports that `.env` is missing, check and correct the working directory or path before retrying; do not repeat the same command unchanged.
+
+## Learn from mistakes and feedback
+
+- Treat any mistake, user correction, failed result, or unexpected behavior as evidence that an assumption or approach may be wrong—not only command failures. Identify what went wrong and why, then change the approach rather than repeating it.
+- Verify the correction against the user's actual goal. When the lesson is reusable, update these instructions so the same mistake is less likely next time.
+
 ## graphify
 
 This project has a local AST code graph at graphify-out/graph.json. It is built without an API call or hosted upload.
