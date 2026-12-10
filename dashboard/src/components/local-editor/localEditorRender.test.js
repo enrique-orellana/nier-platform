@@ -7,6 +7,7 @@ import {
   cueCaptionsForRender,
   renderLocalVideoOnBackend,
   renderLocalVideoOnBrowser,
+  regenerateWordTimedCues,
   resolveProjectExportStartSeconds,
   subtitleCuesForExport,
   syncSubtitleCue,
@@ -359,6 +360,30 @@ describe("local editor Remotion rendering", () => {
       { text: "three", startMs: 700, endMs: 1000 },
     ]);
     expect(nextCue.captionTimingSource).toBe("estimated");
+  });
+
+  it("rebuilds existing word timings evenly whenever the mode is enabled", () => {
+    const cue = {
+      id: "cue-1",
+      text: "One two",
+      startMs: 100,
+      endMs: 1000,
+      captions: [
+        { text: "One", startMs: 100, endMs: 850 },
+        { text: "two", startMs: 850, endMs: 1000 },
+      ],
+      captionTimingSource: "estimated",
+    };
+
+    const firstEnable = regenerateWordTimedCues([cue]);
+    const nextEnable = regenerateWordTimedCues(firstEnable);
+
+    expect(firstEnable[0].captions).toEqual([
+      { text: "One", startMs: 100, endMs: 550 },
+      { text: "two", startMs: 550, endMs: 1000 },
+    ]);
+    expect(nextEnable[0].captions).toEqual(firstEnable[0].captions);
+    expect(nextEnable[0].captionTimingSource).toBe("estimated");
   });
 
   it("keeps valid word timings supplied with a phrase-wide previous caption", () => {

@@ -69,6 +69,7 @@ import {
   cueCaptionsForRender,
   cleanSubtitleCue,
   renderLocalVideoOnBackend,
+  regenerateWordTimedCues,
   resolveProjectExportStartSeconds,
   subtitleCuesForExport,
   syncSubtitleCue,
@@ -1295,7 +1296,7 @@ export default function LocalEditorTab({
     });
     commitEdit((current) => ({ ...current, subtitleStyle: nextStyle }));
   };
-  const handleOneWordAtATimeChange = (enabled) => {
+  const applyWordTimingMode = (enabled) => {
     if (onWordLevelSubtitleTimingChange) {
       onWordLevelSubtitleTimingChange(enabled);
       return;
@@ -1308,12 +1309,13 @@ export default function LocalEditorTab({
         displayMode: enabled ? "single-word" : "phrase",
       },
       subtitleCues: enabled
-        ? current.subtitleCues.map((cue) =>
-            syncSubtitleCue(cue, cue, { useWordLevelTiming: true }),
-          )
+        ? regenerateWordTimedCues(current.subtitleCues || [])
         : current.subtitleCues,
     }));
   };
+
+  const handleOneWordAtATimeChange = applyWordTimingMode;
+
   const updateSubtitleLanguage = (nextLanguage) => {
     rememberEditorSettings({
       ...editHistoryRef.current.present,

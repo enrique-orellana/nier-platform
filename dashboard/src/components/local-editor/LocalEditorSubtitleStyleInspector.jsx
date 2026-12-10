@@ -22,6 +22,8 @@ export default function LocalEditorSubtitleStyleInspector({
   onOneWordAtATimeChange,
 }) {
   const current = normalizeSubtitleStyle(style);
+  const wordTimingEnabled =
+    oneWordAtATimeEnabled ?? current.displayMode === "single-word";
   const coordinates = getSubtitlePositionCoordinates(
     current,
     renderWidth,
@@ -191,8 +193,8 @@ export default function LocalEditorSubtitleStyleInspector({
           ))}
         </div>
       </div>
-      <div className="flex items-center justify-between gap-3 rounded-md border border-border bg-muted px-3 py-3">
-        <div>
+      <div className="flex items-center justify-between gap-4 border-t border-border pt-3">
+        <div className="min-w-0 space-y-1">
           <span className="block text-sm font-medium text-foreground">
             One word at a time
           </span>
@@ -204,9 +206,7 @@ export default function LocalEditorSubtitleStyleInspector({
         </div>
         <Switch
           aria-label="One word at a time"
-          checked={
-            oneWordAtATimeEnabled ?? current.displayMode === "single-word"
-          }
+          checked={wordTimingEnabled}
           onCheckedChange={(checked) => {
             if (onOneWordAtATimeChange) {
               onOneWordAtATimeChange(checked);

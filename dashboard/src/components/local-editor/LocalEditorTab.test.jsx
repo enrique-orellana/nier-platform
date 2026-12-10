@@ -3226,6 +3226,80 @@ describe("LocalEditorTab", () => {
     );
   });
 
+  it("rebuilds cue word timings each time the switch is turned back on", async () => {
+    const onStateChange = vi.fn();
+    render(
+      <LocalEditorTab
+        initialVideoUrl="/videos/job-1/source.mp4"
+        initialPlaybackDurationMs={2000}
+        initialEditorState={{
+          subtitleCues: [
+            {
+              id: "cue-1",
+              text: "One two",
+              startMs: 100,
+              endMs: 1000,
+              captions: [
+                { text: "One", startMs: 100, endMs: 850 },
+                { text: "two", startMs: 850, endMs: 1000 },
+              ],
+              captionTimingSource: "estimated",
+            },
+          ],
+          subtitleStyle: DEFAULT_SUBTITLE_STYLE,
+          subtitleLanguage: "en",
+          useWordLevelSubtitleTiming: false,
+          hook: null,
+        }}
+        initialStateKey="word-timing-toggle-test"
+        initialFeature="subtitles"
+        onStateChange={onStateChange}
+        allowLocalUpload={false}
+      />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /toggle subtitles settings/i }),
+    );
+    const wordTimingSwitch = screen.getByRole("switch", {
+      name: "One word at a time",
+    });
+
+    const evenlyTimedCaptions = [
+      { text: "One", startMs: 100, endMs: 550 },
+      { text: "two", startMs: 550, endMs: 1000 },
+    ];
+    fireEvent.click(wordTimingSwitch);
+    await waitFor(() => {
+      expect(onStateChange.mock.calls.at(-1)?.[0]).toMatchObject({
+        useWordLevelSubtitleTiming: true,
+        subtitleCues: [
+          expect.objectContaining({ captions: evenlyTimedCaptions }),
+        ],
+      });
+    });
+
+    fireEvent.click(wordTimingSwitch);
+    await waitFor(() => {
+      expect(onStateChange.mock.calls.at(-1)?.[0]).toMatchObject({
+        useWordLevelSubtitleTiming: false,
+        subtitleCues: [
+          expect.objectContaining({ captions: evenlyTimedCaptions }),
+        ],
+      });
+    });
+
+    fireEvent.click(wordTimingSwitch);
+    await waitFor(() => {
+      expect(onStateChange.mock.calls.at(-1)?.[0]).toMatchObject({
+        useWordLevelSubtitleTiming: true,
+        subtitleCues: [
+          expect.objectContaining({ captions: evenlyTimedCaptions }),
+        ],
+      });
+    });
+  });
+
   it("does not expose master subtitle persistence controls", async () => {
     render(
       <LocalEditorTab

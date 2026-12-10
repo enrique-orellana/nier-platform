@@ -277,6 +277,16 @@ export const syncSubtitleCue = (
   };
 };
 
+export const regenerateWordTimedCues = (cues) =>
+  (Array.isArray(cues) ? cues : []).map((cue) => {
+    const phraseCue = { ...cue };
+    delete phraseCue.captions;
+    delete phraseCue.captionTimingSource;
+    return syncSubtitleCue(phraseCue, phraseCue, {
+      useWordLevelTiming: true,
+    });
+  });
+
 export const cueCaptionsForRender = (cue) => {
   const normalizedCue = normalizeCueCaptions(cue);
   const text = cueText(normalizedCue);

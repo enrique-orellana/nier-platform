@@ -40,6 +40,7 @@ import { resolveLocalEditorSourceUrl } from "./fullScreenEditorSource";
 import { manifestWithInheritedTranslationTracks } from "./subtitleTrackInheritance";
 import {
   normalizeCueCaptions,
+  regenerateWordTimedCues,
   syncSubtitleCue,
 } from "../local-editor/localEditorRender";
 import {
@@ -1543,9 +1544,7 @@ export default function FullScreenEditor({
       ? currentDraft.subtitleCues
       : [];
     const subtitleCues = enabled
-      ? currentCues.map((cue) =>
-          syncSubtitleCue(cue, cue, { useWordLevelTiming: true }),
-        )
+      ? regenerateWordTimedCues(currentCues)
       : currentCues;
     const nextDraft = {
       ...currentDraft,
