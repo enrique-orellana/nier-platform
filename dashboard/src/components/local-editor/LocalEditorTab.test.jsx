@@ -965,7 +965,7 @@ describe("LocalEditorTab", () => {
     expect(addMarkerButton).not.toHaveTextContent("M");
     expect(addMarkerButton).toHaveClass("p-0");
     expect(addMarkerButton).toHaveClass("text-foreground");
-    expect(addMarkerButton.querySelector("svg")).toHaveClass("lucide-bookmark");
+    expect(addMarkerButton.querySelector("svg")).toHaveClass("lucide-map-pin");
     fireEvent.click(addMarkerButton);
     expect(screen.getAllByTestId("local-editor-marker")).toHaveLength(1);
 

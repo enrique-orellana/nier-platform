@@ -7,7 +7,7 @@ import React, {
 } from "react";
 import {
   ChevronDown,
-  Bookmark,
+  MapPin,
   Blend,
   Crop,
   Download,
@@ -3830,7 +3830,7 @@ export default function LocalEditorTab({
                     size="icon"
                     className={`flex h-7 w-7 items-center justify-center rounded p-0 text-foreground hover:bg-accent hover:text-accent-foreground ${activeMarker ? "bg-secondary text-primary" : ""}`}
                   >
-                    <Bookmark
+                    <MapPin
                       size={16}
                       fill={activeMarker ? "currentColor" : "none"}
                       aria-hidden="true"
