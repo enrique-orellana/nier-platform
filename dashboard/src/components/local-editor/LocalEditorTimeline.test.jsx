@@ -263,11 +263,12 @@ describe("LocalEditorTimeline", () => {
     );
   });
 
-  it("aligns the solid bookmark marker with the ruler top", () => {
+  it("matches the playhead cap size without bookmark fill or glow", () => {
     render(
       <LocalEditorTimeline
         durationMs={10000}
         markers={[{ id: "marker-1", timeMs: 2500 }]}
+        selectedMarkerId="marker-1"
       />,
     );
 
@@ -278,12 +279,15 @@ describe("LocalEditorTimeline", () => {
     expect(bookmark).toBeInTheDocument();
     expect(bookmark).toHaveClass(
       "lucide-bookmark",
-      "fill-amber-300",
+      "size-3",
+      "-translate-y-px",
       "text-amber-300",
-      "-translate-y-[3px]",
     );
-    expect(bookmark).toHaveAttribute("stroke", "none");
-    expect(marker).toHaveClass("top-0", "h-4", "w-4");
+    expect(bookmark).toHaveStyle({ width: "12px", height: "10px" });
+    expect(bookmark).toHaveAttribute("fill", "none");
+    expect(marker).toHaveClass("top-0", "h-4", "w-4", "items-start");
+    expect(marker).toHaveClass("bg-transparent", "hover:bg-transparent");
+    expect(marker.className).not.toContain("drop-shadow");
     expect(screen.getByText("00:00:00:00")).toHaveClass("top-5");
   });
 

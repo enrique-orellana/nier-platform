@@ -867,13 +867,14 @@ const LocalEditorTimeline = forwardRef(function LocalEditorTimeline(
                       }
                       onMarkerSelect?.(markerId, markerTimeMs);
                     }}
-                    className={`pointer-events-auto absolute -left-2 top-0 flex h-4 w-4 items-center justify-center rounded-full bg-transparent p-0 text-amber-300 ${selectedMarkerId === markerId ? "drop-shadow-[0_0_3px_rgba(255,255,255,0.9)]" : ""} ${draggedMarker?.id === markerId ? "cursor-grabbing" : "cursor-grab"}`}
+                    className={`pointer-events-auto absolute -left-2 top-0 flex h-4 w-4 items-start justify-center rounded-full bg-transparent p-0 text-amber-300 hover:bg-transparent hover:text-amber-300 ${draggedMarker?.id === markerId ? "cursor-grabbing" : "cursor-grab"}`}
                   >
                     <Bookmark
                       aria-hidden="true"
                       data-testid="local-editor-marker-bookmark"
-                      className="h-4 w-4 -translate-y-[3px] fill-amber-300 text-amber-300"
-                      stroke="none"
+                      className="size-3 -translate-y-px text-amber-300"
+                      fill="none"
+                      style={{ width: 12, height: 10 }}
                     />
                   </Button>
                 </div>
