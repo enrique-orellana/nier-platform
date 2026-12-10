@@ -263,7 +263,7 @@ describe("LocalEditorTimeline", () => {
     );
   });
 
-  it("renders timeline markers as pointer pins instead of rotated squares", () => {
+  it("renders timeline markers as simple downward pointers", () => {
     render(
       <LocalEditorTimeline
         durationMs={10000}
@@ -272,9 +272,13 @@ describe("LocalEditorTimeline", () => {
     );
 
     const marker = screen.getByTestId("local-editor-marker");
-    expect(
-      marker.querySelector('[data-testid="local-editor-marker-pin"]'),
-    ).toBeInTheDocument();
+    const pointer = marker.querySelector(
+      '[data-testid="local-editor-marker-pointer"]',
+    );
+    expect(pointer).toBeInTheDocument();
+    expect(pointer).toHaveStyle({
+      clipPath: "polygon(0 0, 100% 0, 50% 100%)",
+    });
     expect(marker).not.toHaveClass("rotate-45");
     expect(marker).toHaveClass("top-0", "h-4", "w-4");
     expect(screen.getByText("00:00:00:00")).toHaveClass("top-5");
