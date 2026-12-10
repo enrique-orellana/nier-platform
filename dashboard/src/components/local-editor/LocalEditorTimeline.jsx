@@ -872,8 +872,8 @@ const LocalEditorTimeline = forwardRef(function LocalEditorTimeline(
                     <Bookmark
                       aria-hidden="true"
                       data-testid="local-editor-marker-bookmark"
-                      className="h-4 w-4 fill-amber-300 text-amber-900"
-                      strokeWidth={2.25}
+                      className="h-4 w-4 -translate-y-[3px] fill-amber-300 text-amber-300"
+                      stroke="none"
                     />
                   </Button>
                 </div>

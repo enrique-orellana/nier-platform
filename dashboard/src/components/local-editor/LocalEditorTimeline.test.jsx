@@ -263,7 +263,7 @@ describe("LocalEditorTimeline", () => {
     );
   });
 
-  it("uses the toolbar bookmark icon for timeline markers", () => {
+  it("aligns the solid bookmark marker with the ruler top", () => {
     render(
       <LocalEditorTimeline
         durationMs={10000}
@@ -276,7 +276,13 @@ describe("LocalEditorTimeline", () => {
       '[data-testid="local-editor-marker-bookmark"]',
     );
     expect(bookmark).toBeInTheDocument();
-    expect(bookmark).toHaveClass("lucide-bookmark");
+    expect(bookmark).toHaveClass(
+      "lucide-bookmark",
+      "fill-amber-300",
+      "text-amber-300",
+      "-translate-y-[3px]",
+    );
+    expect(bookmark).toHaveAttribute("stroke", "none");
     expect(marker).toHaveClass("top-0", "h-4", "w-4");
     expect(screen.getByText("00:00:00:00")).toHaveClass("top-5");
   });
