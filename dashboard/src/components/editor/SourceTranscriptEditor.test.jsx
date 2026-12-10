@@ -1,18 +1,57 @@
 import React from "react";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SourceTranscriptEditor from "./SourceTranscriptEditor";
 
 vi.mock("../local-editor/LocalEditorTab", () => ({
-  default: ({ activeSubtitleTrackId, onSubtitleTrackChange }) => (
+  default: ({
+    activeSubtitleTrackId,
+    initialEditorState,
+    onStateChange,
+    onSubtitleTrackChange,
+    headerActions,
+  }) => (
     <div>
       <output data-testid="active-track">{activeSubtitleTrackId}</output>
+      <output data-testid="timing-source">
+        {initialEditorState?.subtitleCues?.[0]?.captionTimingSource || "none"}
+      </output>
       <button
         type="button"
         onClick={() => onSubtitleTrackChange("translation-it")}
       >
         Select Italian translation
       </button>
+      <button
+        type="button"
+        onClick={() =>
+          onStateChange({
+            subtitleLanguage: "it",
+            subtitleCues: [
+              {
+                id: "cue-1",
+                text: "Ciao",
+                startMs: 0,
+                endMs: 1000,
+                captions: [{ text: "Ciao", startMs: 0, endMs: 250 }],
+                captionTimingSource: "manual",
+              },
+            ],
+            subtitleStyle: {},
+            subtitleReactions: [],
+            useWordLevelSubtitleTiming: true,
+          })
+        }
+      >
+        Change source cue timing
+      </button>
+      {headerActions}
     </div>
   ),
 }));
@@ -39,7 +78,15 @@ const sourcePayload = {
       language: "en",
       origin: "translation",
       label: "English translation",
-      cues: [{ text: "Hello", startMs: 0, endMs: 1000 }],
+      cues: [
+        {
+          text: "Hello",
+          startMs: 0,
+          endMs: 1000,
+          captions: [{ text: "Hello", startMs: 0, endMs: 250 }],
+          captionTimingSource: "manual",
+        },
+      ],
     },
   ],
 };
@@ -86,5 +133,41 @@ describe("SourceTranscriptEditor active subtitle track", () => {
     expect(await screen.findByTestId("active-track")).toHaveTextContent(
       "translation-it",
     );
+  });
+
+  it("preserves word timing source metadata when switching subtitle tracks", async () => {
+    render(<SourceTranscriptEditor projectId="project-1" onClose={vi.fn()} />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Select Italian translation" }),
+    );
+
+    expect(screen.getByTestId("timing-source")).toHaveTextContent("manual");
+  });
+
+  it("saves cue timing source metadata with source subtitle tracks", async () => {
+    render(<SourceTranscriptEditor projectId="project-1" onClose={vi.fn()} />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Change source cue timing" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Save subtitle tracks" }),
+    );
+
+    await waitFor(() =>
+      expect(globalThis.fetch).toHaveBeenCalledWith(
+        expect.stringContaining("/api/projects/project-1/source-transcript"),
+        expect.objectContaining({ method: "PATCH" }),
+      ),
+    );
+    const [, request] = globalThis.fetch.mock.calls.find(
+      ([, options]) => options?.method === "PATCH",
+    );
+    const originalTrack = JSON.parse(request.body).subtitle_tracks.find(
+      (track) => track.id === "original",
+    );
+    expect(originalTrack.cues[0]).toMatchObject({
+      captions: [{ text: "Ciao", startMs: 0, endMs: 250 }],
+      captionTimingSource: "manual",
+    });
   });
 });

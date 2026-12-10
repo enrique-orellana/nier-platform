@@ -59,7 +59,7 @@ describe("LocalEditorTimeline", () => {
     });
   });
 
-  it("distinguishes the current cue from the selected cue and exposes full text", () => {
+  it("distinguishes the current cue from the selected cue and exposes full text accessibly", () => {
     render(
       <LocalEditorTimeline
         durationMs={10000}
@@ -84,7 +84,7 @@ describe("LocalEditorTimeline", () => {
 
     expect(currentCue).toHaveAttribute("data-current-cue", "true");
     expect(currentCue).toHaveAttribute(
-      "title",
+      "aria-label",
       "A long caption that needs a useful hover label",
     );
     expect(selectedCue).toHaveAttribute("aria-pressed", "true");
@@ -203,6 +203,136 @@ describe("LocalEditorTimeline", () => {
 
     window.dispatchEvent(
       new MouseEvent("pointerup", { bubbles: true, clientX: 100 }),
+    );
+  });
+
+  it("shows individual word cues inside their parent range and preserves pauses", () => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      width: 1200,
+      height: 100,
+      top: 0,
+      left: 0,
+      right: 1200,
+      bottom: 100,
+    });
+    const onChange = vi.fn();
+    render(
+      <LocalEditorTimeline
+        durationMs={6000}
+        wordLevelTiming
+        snapCues={false}
+        subtitleCues={[
+          {
+            id: "phrase-1",
+            text: "Hi. Do",
+            startMs: 100,
+            endMs: 4000,
+            captions: [
+              { text: "Hi.", startMs: 100, endMs: 400 },
+              { text: "Do", startMs: 2300, endMs: 2700 },
+            ],
+          },
+        ]}
+        onChange={onChange}
+      />,
+    );
+
+    expect(screen.getByTestId("local-editor-parent-cue-range")).toHaveClass(
+      "border-dashed",
+    );
+    const firstWord = screen.getByRole("button", { name: "Hi." });
+    expect(screen.getByRole("button", { name: "Do" })).toBeInTheDocument();
+
+    firstWord
+      .querySelector('[aria-label="Resize cue end"]')
+      .dispatchEvent(
+        new MouseEvent("pointerdown", { bubbles: true, clientX: 100 }),
+      );
+    window.dispatchEvent(
+      new MouseEvent("pointermove", { bubbles: true, clientX: 80 }),
+    );
+    window.dispatchEvent(
+      new MouseEvent("pointerup", { bubbles: true, clientX: 80 }),
+    );
+
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        id: "phrase-1",
+        captions: [
+          { text: "Hi.", startMs: 100, endMs: 300 },
+          { text: "Do", startMs: 2300, endMs: 2700 },
+        ],
+      }),
+      "subtitle",
+    );
+  });
+
+  it("moves a Shift-selected word range together without changing internal timing", () => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      width: 1200,
+      height: 100,
+      top: 0,
+      left: 0,
+      right: 1200,
+      bottom: 100,
+    });
+    const onGroupChange = vi.fn();
+    render(
+      <LocalEditorTimeline
+        durationMs={6000}
+        wordLevelTiming
+        snapCues={false}
+        subtitleCues={[
+          {
+            id: "phrase-1",
+            text: "Hi. Do you need anything?",
+            startMs: 100,
+            endMs: 4000,
+            captions: [
+              { text: "Hi.", startMs: 100, endMs: 300 },
+              { text: "Do", startMs: 2300, endMs: 2500 },
+              { text: "you", startMs: 2500, endMs: 2700 },
+              { text: "need", startMs: 2700, endMs: 3000 },
+              { text: "anything?", startMs: 3000, endMs: 3600 },
+            ],
+          },
+        ]}
+        onGroupChange={onGroupChange}
+      />,
+    );
+
+    const firstSelectedWord = screen.getByRole("button", { name: "Do" });
+    const lastSelectedWord = screen.getByRole("button", {
+      name: "anything?",
+    });
+    fireEvent.click(firstSelectedWord);
+    fireEvent.click(lastSelectedWord, { shiftKey: true });
+    firstSelectedWord.dispatchEvent(
+      new MouseEvent("pointerdown", { bubbles: true, clientX: 100 }),
+    );
+    window.dispatchEvent(
+      new MouseEvent("pointermove", { bubbles: true, clientX: 500 }),
+    );
+    window.dispatchEvent(
+      new MouseEvent("pointerup", { bubbles: true, clientX: 500 }),
+    );
+
+    expect(onGroupChange).toHaveBeenLastCalledWith(
+      [
+        expect.objectContaining({
+          id: "phrase-1",
+          startMs: 100,
+          endMs: 5600,
+          captions: [
+            { text: "Hi.", startMs: 100, endMs: 300 },
+            { text: "Do", startMs: 4300, endMs: 4500 },
+            { text: "you", startMs: 4500, endMs: 4700 },
+            { text: "need", startMs: 4700, endMs: 5000 },
+            { text: "anything?", startMs: 5000, endMs: 5600 },
+          ],
+        }),
+      ],
+      "subtitle",
     );
   });
 
@@ -354,6 +484,7 @@ describe("LocalEditorTimeline", () => {
     expect(lanes.map((lane) => lane.dataset.testid)).toEqual([
       "local-editor-hook-track",
       "local-editor-subtitles-track",
+      "local-editor-sound-events-track",
       "local-editor-audio-track",
       "local-editor-layout-track",
     ]);

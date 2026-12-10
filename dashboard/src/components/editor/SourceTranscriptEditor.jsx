@@ -124,6 +124,9 @@ const sourceTrackFromEditorState = (trackId, state, existingTrack = {}) => {
     ...(Array.isArray(cue?.captions) && cue.captions.length
       ? { captions: cue.captions }
       : {}),
+    ...(cue?.captionTimingSource
+      ? { captionTimingSource: cue.captionTimingSource }
+      : {}),
   }));
   return {
     ...existingTrack,
@@ -172,6 +175,9 @@ const sourceEditorStateForTrack = (track, baseState) => {
         startMs: Number(cue?.startMs || 0),
         endMs: Number(cue?.endMs || cue?.startMs || 0),
         ...(Array.isArray(cue?.captions) ? { captions: cue.captions } : {}),
+        ...(cue?.captionTimingSource
+          ? { captionTimingSource: cue.captionTimingSource }
+          : {}),
       };
       return useWordLevelSubtitleTiming
         ? syncSubtitleCue(editorCue, editorCue, { useWordLevelTiming: true })

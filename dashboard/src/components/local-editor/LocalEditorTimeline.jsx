@@ -11,6 +11,7 @@ import { moveCue, resizeCue } from "../../editor/timelineModel";
 import AudioWaveform from "./AudioWaveform";
 import SoundEventTrack from "./SoundEventTrack";
 import { formatClock } from "./localEditorExport";
+import { cueCaptionsForRender } from "./localEditorRender";
 import { Button } from "../ui";
 
 const TRACK_LABEL_WIDTH = 144;
@@ -80,7 +81,7 @@ const findNearestCueEdge = (
   let nearestDistance = thresholdMs + 1;
 
   for (const item of cues) {
-    if (excludedCueIds.has(item.id)) continue;
+    if (excludedCueIds.has(item.parentCueId || item.id)) continue;
     const edge = item[targetEdgeKey];
     const distance = Math.abs(edge - timeMs);
     if (distance <= thresholdMs && distance < nearestDistance) {
@@ -104,7 +105,7 @@ const snapCueRangeDelta = (
   let snappedDelta = deltaMs;
   let nearestDistance = thresholdMs + 1;
   for (const item of cues) {
-    if (excludedCueIds.has(item.id)) continue;
+    if (excludedCueIds.has(item.parentCueId || item.id)) continue;
     for (const [movingEdge, targetEdge] of [
       [startMs, item.endMs],
       [endMs, item.startMs],
@@ -158,7 +159,9 @@ function CueBlock({
     const preserveSelectionOnDrag = selected && selectedCueGroup.length > 1;
     const groupStart = Math.min(...group.map((item) => item.startMs));
     const groupEnd = Math.max(...group.map((item) => item.endMs));
-    const groupIds = new Set(group.map((item) => item.id));
+    const groupIds = new Set(
+      group.flatMap((item) => [item.id, item.parentCueId].filter(Boolean)),
+    );
     const width =
       blockRef.current?.parentElement?.getBoundingClientRect().width || 1;
     const snapThresholdMs = (CUE_SNAP_THRESHOLD_PX / width) * durationMs;
@@ -360,6 +363,9 @@ function LayoutSegmentBlock({
 function Track({
   label,
   cues,
+  sourceCues = cues,
+  wordLevelTiming = false,
+  selectedWordCueIds = [],
   durationMs,
   timelineWidth,
   gridStyle,
@@ -368,6 +374,7 @@ function Track({
   selectedId,
   selectedCueIds = [],
   onSelect,
+  onWordCueSelect,
   onDoubleClick,
   onChange,
   onGroupChange,
@@ -376,7 +383,198 @@ function Track({
   snapEnabled,
   testId,
 }) {
-  const { laneByCueId, laneCount } = getCueLaneLayout(cues);
+  const layoutCues = wordLevelTiming ? sourceCues : cues;
+  const { laneByCueId, laneCount } = getCueLaneLayout(layoutCues);
+  const sourceCueById = new Map(sourceCues.map((cue) => [cue.id, cue]));
+  const sourceCueForDisplay = (cue) =>
+    cue.parentCueId ? sourceCueById.get(cue.parentCueId) || cue : cue;
+  const updateDisplayCue = (cue) => {
+    if (!cue.parentCueId) {
+      onChange?.(cue);
+      return;
+    }
+    const parentCue = sourceCueById.get(cue.parentCueId);
+    const wordIndex = Number(cue.wordCaptionIndex);
+    if (!parentCue || !Number.isInteger(wordIndex)) return;
+
+    const captions = cueCaptionsForRender(parentCue);
+    const previous = captions[wordIndex];
+    if (!previous) return;
+    const lowerBound =
+      wordIndex > 0 ? Number(captions[wordIndex - 1].endMs) : 0;
+    const upperBound =
+      wordIndex + 1 < captions.length
+        ? Number(captions[wordIndex + 1].startMs)
+        : durationMs;
+    const requestedStart = Number(cue.startMs);
+    const requestedEnd = Number(cue.endMs);
+    let startMs = Number(previous.startMs);
+    let endMs = Number(previous.endMs);
+    const isMove = requestedStart !== startMs && requestedEnd !== endMs;
+    if (isMove && captions.length === 1) {
+      const delta = Math.max(
+        -Number(parentCue.startMs),
+        Math.min(
+          durationMs - Number(parentCue.endMs),
+          requestedStart - startMs,
+        ),
+      );
+      onChange?.({
+        ...parentCue,
+        startMs: Number(parentCue.startMs) + delta,
+        endMs: Number(parentCue.endMs) + delta,
+        captions: [
+          { ...previous, startMs: startMs + delta, endMs: endMs + delta },
+        ],
+      });
+      return;
+    }
+    if (
+      !Number.isFinite(lowerBound) ||
+      !Number.isFinite(upperBound) ||
+      upperBound <= lowerBound ||
+      lowerBound >= endMs ||
+      upperBound <= startMs
+    )
+      return;
+
+    if (requestedStart !== startMs && requestedEnd === endMs) {
+      startMs = Math.max(lowerBound, Math.min(endMs - 1, requestedStart));
+    } else if (requestedStart === startMs && requestedEnd !== endMs) {
+      endMs = Math.min(upperBound, Math.max(startMs + 1, requestedEnd));
+    } else {
+      const wordDuration = Math.min(
+        Math.max(1, endMs - startMs),
+        upperBound - lowerBound,
+      );
+      const maxStart = upperBound - wordDuration;
+      startMs = Math.max(lowerBound, Math.min(maxStart, requestedStart));
+      endMs = startMs + wordDuration;
+    }
+
+    const nextCaptions = captions.map((caption, index) =>
+      index === wordIndex
+        ? { ...caption, text: cue.text, startMs, endMs }
+        : caption,
+    );
+    onChange?.({
+      ...parentCue,
+      startMs: Math.min(
+        Number(parentCue.startMs),
+        ...nextCaptions.map((caption) => Number(caption.startMs)),
+      ),
+      endMs: Math.max(
+        Number(parentCue.endMs),
+        ...nextCaptions.map((caption) => Number(caption.endMs)),
+      ),
+      captions: nextCaptions,
+      captionTimingSource: parentCue.captionTimingSource || "estimated",
+    });
+  };
+  const updateDisplayCueGroup = (updatedCues) => {
+    if (!wordLevelTiming) {
+      onGroupChange?.(updatedCues);
+      return;
+    }
+
+    const updatesByParent = new Map();
+    for (const cue of updatedCues) {
+      const parentCue = sourceCueById.get(cue.parentCueId);
+      const wordIndex = Number(cue.wordCaptionIndex);
+      if (!parentCue || !Number.isInteger(wordIndex)) continue;
+      const captions = cueCaptionsForRender(parentCue);
+      const previous = captions[wordIndex];
+      if (!previous) continue;
+      if (!updatesByParent.has(parentCue.id)) {
+        updatesByParent.set(parentCue.id, {
+          parentCue,
+          captions,
+          selectedIndices: new Set(),
+        });
+      }
+      updatesByParent.get(parentCue.id).selectedIndices.add(wordIndex);
+    }
+    if (!updatesByParent.size) return;
+
+    const firstUpdate = updatedCues[0];
+    const firstParent = sourceCueById.get(firstUpdate?.parentCueId);
+    const firstCaption = firstParent
+      ? cueCaptionsForRender(firstParent)[Number(firstUpdate.wordCaptionIndex)]
+      : null;
+    if (!firstCaption) return;
+    const requestedDelta =
+      Number(firstUpdate.startMs) - Number(firstCaption.startMs);
+    let minDelta = -Infinity;
+    let maxDelta = Infinity;
+
+    for (const {
+      parentCue,
+      captions,
+      selectedIndices,
+    } of updatesByParent.values()) {
+      const allIndicesSelected = selectedIndices.size === captions.length;
+      if (allIndicesSelected) {
+        minDelta = Math.max(minDelta, -Number(parentCue.startMs));
+        maxDelta = Math.min(maxDelta, durationMs - Number(parentCue.endMs));
+        continue;
+      }
+      for (const index of selectedIndices) {
+        const caption = captions[index];
+        const previousSelected = selectedIndices.has(index - 1);
+        const nextSelected = selectedIndices.has(index + 1);
+        const lowerBound =
+          index > 0 && !previousSelected
+            ? Number(captions[index - 1].endMs)
+            : 0;
+        const upperBound =
+          index + 1 < captions.length && !nextSelected
+            ? Number(captions[index + 1].startMs)
+            : durationMs;
+        minDelta = Math.max(minDelta, lowerBound - Number(caption.startMs));
+        maxDelta = Math.min(maxDelta, upperBound - Number(caption.endMs));
+      }
+    }
+    if (minDelta > maxDelta) return;
+    const delta = Math.max(minDelta, Math.min(maxDelta, requestedDelta));
+    const parentUpdates = [];
+
+    for (const {
+      parentCue,
+      captions,
+      selectedIndices,
+    } of updatesByParent.values()) {
+      const nextCaptions = captions.map((caption, index) =>
+        selectedIndices.has(index)
+          ? {
+              ...caption,
+              startMs: Number(caption.startMs) + delta,
+              endMs: Number(caption.endMs) + delta,
+            }
+          : caption,
+      );
+      const allIndicesSelected = selectedIndices.size === captions.length;
+      const startMs = allIndicesSelected
+        ? Number(parentCue.startMs) + delta
+        : Math.min(
+            Number(parentCue.startMs),
+            ...nextCaptions.map((caption) => Number(caption.startMs)),
+          );
+      const endMs = allIndicesSelected
+        ? Number(parentCue.endMs) + delta
+        : Math.max(
+            Number(parentCue.endMs),
+            ...nextCaptions.map((caption) => Number(caption.endMs)),
+          );
+      parentUpdates.push({
+        ...parentCue,
+        startMs,
+        endMs,
+        captions: nextCaptions,
+        captionTimingSource: parentCue.captionTimingSource || "estimated",
+      });
+    }
+    onGroupChange?.(parentUpdates);
+  };
   const trackHeight = Math.max(
     CUE_TRACK_MIN_HEIGHT,
     CUE_TRACK_INSET * 2 +
@@ -401,9 +599,14 @@ function Track({
         {testId === "local-editor-subtitles-track" ? (
           <div className="min-w-0">
             <div>{label}</div>
-            {selectedCueIds.length > 1 && (
+            {(wordLevelTiming
+              ? selectedWordCueIds.length
+              : selectedCueIds.length) > 1 && (
               <div className="mt-0.5 text-[9px] leading-tight text-muted-foreground">
-                {selectedCueIds.length} selected · drag to move
+                {wordLevelTiming
+                  ? selectedWordCueIds.length
+                  : selectedCueIds.length}{" "}
+                selected · drag to move
               </div>
             )}
           </div>
@@ -415,30 +618,74 @@ function Track({
         className="relative shrink-0 bg-background/60"
         style={{ width: `${timelineWidth}px`, ...gridStyle }}
       >
-        {cues.map((cue) => (
-          <CueBlock
-            key={cue.id}
-            cue={cue}
-            laneIndex={laneByCueId.get(cue.id) || 0}
-            allCues={cues}
-            snapEnabled={snapEnabled}
-            durationMs={durationMs}
-            playheadMs={playheadMs}
-            color={color}
-            current={playheadMs >= cue.startMs && playheadMs < cue.endMs}
-            selected={selectedId === cue.id || selectedCueIds.includes(cue.id)}
-            selectedCueIds={selectedCueIds}
-            selectedCueGroup={cues.filter((item) =>
-              selectedCueIds.includes(item.id),
-            )}
-            onSelect={onSelect}
-            onDoubleClick={onDoubleClick}
-            onChange={onChange}
-            onGroupChange={onGroupChange}
-            onChangeStart={onChangeStart}
-            onChangeEnd={onChangeEnd}
-          />
-        ))}
+        {wordLevelTiming &&
+          sourceCues.map((cue) => {
+            const left = clampPercent((cue.startMs / durationMs) * 100);
+            const width = Math.max(
+              0,
+              Math.min(
+                100 - left,
+                ((cue.endMs - cue.startMs) / durationMs) * 100,
+              ),
+            );
+            const laneIndex = laneByCueId.get(cue.id) || 0;
+            return (
+              <div
+                key={`range-${cue.id}`}
+                aria-hidden="true"
+                data-testid="local-editor-parent-cue-range"
+                data-parent-cue-id={cue.id}
+                className="pointer-events-none absolute rounded-md border border-dashed border-violet-300/70"
+                style={{
+                  left: `${left}%`,
+                  width: `${width}%`,
+                  top: `${CUE_TRACK_INSET + laneIndex * CUE_LANE_PITCH - 3}px`,
+                  height: `${CUE_BLOCK_HEIGHT + 6}px`,
+                  zIndex: 0,
+                }}
+              />
+            );
+          })}
+        {cues.map((cue) => {
+          const sourceCueId = cue.parentCueId || cue.id;
+          return (
+            <CueBlock
+              key={cue.id}
+              cue={cue}
+              laneIndex={laneByCueId.get(sourceCueId) || 0}
+              allCues={cues}
+              snapEnabled={snapEnabled}
+              durationMs={durationMs}
+              playheadMs={playheadMs}
+              color={color}
+              current={playheadMs >= cue.startMs && playheadMs < cue.endMs}
+              selected={
+                wordLevelTiming
+                  ? selectedWordCueIds.includes(cue.id)
+                  : selectedId === cue.id || selectedCueIds.includes(cue.id)
+              }
+              selectedCueIds={selectedCueIds}
+              selectedCueGroup={
+                wordLevelTiming
+                  ? cues.filter((item) => selectedWordCueIds.includes(item.id))
+                  : sourceCues.filter((item) =>
+                      selectedCueIds.includes(item.id),
+                    )
+              }
+              onSelect={(item, event) => {
+                if (item.parentCueId) onWordCueSelect?.(item, event);
+                onSelect?.(sourceCueForDisplay(item), event);
+              }}
+              onDoubleClick={(item) =>
+                onDoubleClick?.(sourceCueForDisplay(item))
+              }
+              onChange={updateDisplayCue}
+              onGroupChange={updateDisplayCueGroup}
+              onChangeStart={onChangeStart}
+              onChangeEnd={onChangeEnd}
+            />
+          );
+        })}
       </div>
     </div>
   );
@@ -450,6 +697,8 @@ const LocalEditorTimeline = forwardRef(function LocalEditorTimeline(
     durationMs = 1,
     fps = 30,
     subtitleCues = [],
+    wordLevelTiming = false,
+    waveformStartMs = 0,
     soundEvents = [],
     selectedSoundEventId = null,
     showSoundEventsInPreview = true,
@@ -487,6 +736,8 @@ const LocalEditorTimeline = forwardRef(function LocalEditorTimeline(
   const markerDragRef = useRef(null);
   const suppressMarkerClickRef = useRef(null);
   const [draggedMarker, setDraggedMarker] = useState(null);
+  const [selectedWordCueIds, setSelectedWordCueIds] = useState([]);
+  const wordSelectionAnchorRef = useRef(null);
   const safeDuration = Math.max(1, durationMs);
   const timelineWidth = Math.max(
     MIN_LANE_WIDTH,
@@ -499,6 +750,51 @@ const LocalEditorTimeline = forwardRef(function LocalEditorTimeline(
     Math.max(2, Math.ceil(durationSeconds / 5) + 1),
   );
   const hookCues = hook ? [hook] : [];
+  const timelineSubtitleCues = wordLevelTiming
+    ? subtitleCues.flatMap((cue) =>
+        cueCaptionsForRender(cue).map((caption, wordCaptionIndex) => ({
+          ...cue,
+          id: `${cue.id}-word-${wordCaptionIndex}`,
+          parentCueId: cue.id,
+          wordCaptionIndex,
+          text: caption.text,
+          startMs: caption.startMs,
+          endMs: caption.endMs,
+        })),
+      )
+    : subtitleCues;
+  useEffect(() => {
+    if (!wordLevelTiming) {
+      setSelectedWordCueIds([]);
+      wordSelectionAnchorRef.current = null;
+    }
+  }, [wordLevelTiming]);
+  const handleWordCueSelect = (cue, event) => {
+    if (!wordLevelTiming || !cue.parentCueId) return;
+    const orderedCues = [...timelineSubtitleCues].sort(
+      (left, right) => left.startMs - right.startMs || left.endMs - right.endMs,
+    );
+    const anchorIndex = orderedCues.findIndex(
+      (item) => item.id === wordSelectionAnchorRef.current,
+    );
+    const cueIndex = orderedCues.findIndex((item) => item.id === cue.id);
+    if (event?.shiftKey && anchorIndex >= 0 && cueIndex >= 0) {
+      const first = Math.min(anchorIndex, cueIndex);
+      const last = Math.max(anchorIndex, cueIndex);
+      setSelectedWordCueIds(
+        orderedCues.slice(first, last + 1).map((item) => item.id),
+      );
+    } else if (event?.ctrlKey || event?.metaKey) {
+      setSelectedWordCueIds((current) =>
+        current.includes(cue.id)
+          ? current.filter((id) => id !== cue.id)
+          : [...current, cue.id],
+      );
+    } else {
+      setSelectedWordCueIds([cue.id]);
+    }
+    wordSelectionAnchorRef.current = cue.id;
+  };
   const rulerMarks = Array.from(
     { length: tickCount },
     (_, index) => (index / (tickCount - 1)) * 100,
@@ -745,7 +1041,11 @@ const LocalEditorTimeline = forwardRef(function LocalEditorTimeline(
           <Track
             testId="local-editor-subtitles-track"
             label="Subtitles"
-            cues={subtitleCues}
+            cues={timelineSubtitleCues}
+            sourceCues={subtitleCues}
+            wordLevelTiming={wordLevelTiming}
+            selectedWordCueIds={selectedWordCueIds}
+            onWordCueSelect={handleWordCueSelect}
             durationMs={safeDuration}
             timelineWidth={timelineWidth}
             gridStyle={gridStyle}
@@ -784,6 +1084,7 @@ const LocalEditorTimeline = forwardRef(function LocalEditorTimeline(
               <AudioWaveform
                 videoUrl={videoUrl}
                 durationMs={safeDuration}
+                startTimeMs={waveformStartMs}
                 sampleCount={Math.max(
                   512,
                   Math.min(4_096, Math.ceil((safeDuration / 1000) * 12)),

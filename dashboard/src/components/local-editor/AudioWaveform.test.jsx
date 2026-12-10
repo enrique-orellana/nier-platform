@@ -47,6 +47,44 @@ describe("AudioWaveform", () => {
     );
   });
 
+  it("samples at the clip source offset and clamps offsets before the source", async () => {
+    getAudioData.mockResolvedValue({
+      durationInSeconds: 60,
+      channelWaveforms: [new Float32Array([0, 0.5, 1, 0.25])],
+    });
+    getWaveformPortion.mockReturnValue([
+      { index: 0, amplitude: 0.25 },
+      { index: 1, amplitude: 0.8 },
+    ]);
+
+    const { rerender } = render(
+      <AudioWaveform
+        videoUrl="blob:master"
+        durationMs={4000}
+        startTimeMs={4500}
+        sampleCount={2}
+      />,
+    );
+    await waitFor(() => expect(getWaveformPortion).toHaveBeenCalledTimes(1));
+    expect(getWaveformPortion).toHaveBeenLastCalledWith(
+      expect.objectContaining({ startTimeInSeconds: 4.5 }),
+    );
+
+    rerender(
+      <AudioWaveform
+        videoUrl="blob:master"
+        durationMs={4000}
+        startTimeMs={-1000}
+        sampleCount={2}
+      />,
+    );
+    await waitFor(() => expect(getWaveformPortion).toHaveBeenCalledTimes(2));
+    expect(getWaveformPortion).toHaveBeenLastCalledWith(
+      expect.objectContaining({ startTimeInSeconds: 0 }),
+    );
+    expect(getAudioData).toHaveBeenCalledTimes(1);
+  });
+
   it("distributes waveform bars across the full lane width", async () => {
     getAudioData.mockResolvedValue({
       durationInSeconds: 4,

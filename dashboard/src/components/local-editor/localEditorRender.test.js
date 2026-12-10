@@ -362,15 +362,18 @@ describe("local editor Remotion rendering", () => {
     expect(nextCue.captionTimingSource).toBe("estimated");
   });
 
-  it("rebuilds existing word timings evenly whenever the mode is enabled", () => {
+  it("preserves existing word gaps whenever the mode is enabled", () => {
     const cue = {
       id: "cue-1",
-      text: "One two",
+      text: "Hi. Do you need anything?",
       startMs: 100,
-      endMs: 1000,
+      endMs: 4000,
       captions: [
-        { text: "One", startMs: 100, endMs: 850 },
-        { text: "two", startMs: 850, endMs: 1000 },
+        { text: "Hi.", startMs: 100, endMs: 300 },
+        { text: "Do", startMs: 2300, endMs: 2500 },
+        { text: "you", startMs: 2500, endMs: 2700 },
+        { text: "need", startMs: 2700, endMs: 3000 },
+        { text: "anything?", startMs: 3000, endMs: 3600 },
       ],
       captionTimingSource: "estimated",
     };
@@ -378,11 +381,8 @@ describe("local editor Remotion rendering", () => {
     const firstEnable = regenerateWordTimedCues([cue]);
     const nextEnable = regenerateWordTimedCues(firstEnable);
 
-    expect(firstEnable[0].captions).toEqual([
-      { text: "One", startMs: 100, endMs: 550 },
-      { text: "two", startMs: 550, endMs: 1000 },
-    ]);
-    expect(nextEnable[0].captions).toEqual(firstEnable[0].captions);
+    expect(firstEnable[0].captions).toEqual(cue.captions);
+    expect(nextEnable[0].captions).toEqual(cue.captions);
     expect(nextEnable[0].captionTimingSource).toBe("estimated");
   });
 

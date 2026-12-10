@@ -3226,7 +3226,7 @@ describe("LocalEditorTab", () => {
     );
   });
 
-  it("rebuilds cue word timings each time the switch is turned back on", async () => {
+  it("preserves saved word pauses when the switch is toggled off and on", async () => {
     const onStateChange = vi.fn();
     render(
       <LocalEditorTab
@@ -3236,12 +3236,15 @@ describe("LocalEditorTab", () => {
           subtitleCues: [
             {
               id: "cue-1",
-              text: "One two",
+              text: "Hi. Do you need anything?",
               startMs: 100,
-              endMs: 1000,
+              endMs: 4000,
               captions: [
-                { text: "One", startMs: 100, endMs: 850 },
-                { text: "two", startMs: 850, endMs: 1000 },
+                { text: "Hi.", startMs: 100, endMs: 300 },
+                { text: "Do", startMs: 2300, endMs: 2500 },
+                { text: "you", startMs: 2500, endMs: 2700 },
+                { text: "need", startMs: 2700, endMs: 3000 },
+                { text: "anything?", startMs: 3000, endMs: 3600 },
               ],
               captionTimingSource: "estimated",
             },
@@ -3265,17 +3268,18 @@ describe("LocalEditorTab", () => {
       name: "One word at a time",
     });
 
-    const evenlyTimedCaptions = [
-      { text: "One", startMs: 100, endMs: 550 },
-      { text: "two", startMs: 550, endMs: 1000 },
+    const savedCaptions = [
+      { text: "Hi.", startMs: 100, endMs: 300 },
+      { text: "Do", startMs: 2300, endMs: 2500 },
+      { text: "you", startMs: 2500, endMs: 2700 },
+      { text: "need", startMs: 2700, endMs: 3000 },
+      { text: "anything?", startMs: 3000, endMs: 3600 },
     ];
     fireEvent.click(wordTimingSwitch);
     await waitFor(() => {
       expect(onStateChange.mock.calls.at(-1)?.[0]).toMatchObject({
         useWordLevelSubtitleTiming: true,
-        subtitleCues: [
-          expect.objectContaining({ captions: evenlyTimedCaptions }),
-        ],
+        subtitleCues: [expect.objectContaining({ captions: savedCaptions })],
       });
     });
 
@@ -3283,9 +3287,7 @@ describe("LocalEditorTab", () => {
     await waitFor(() => {
       expect(onStateChange.mock.calls.at(-1)?.[0]).toMatchObject({
         useWordLevelSubtitleTiming: false,
-        subtitleCues: [
-          expect.objectContaining({ captions: evenlyTimedCaptions }),
-        ],
+        subtitleCues: [expect.objectContaining({ captions: savedCaptions })],
       });
     });
 
@@ -3293,9 +3295,7 @@ describe("LocalEditorTab", () => {
     await waitFor(() => {
       expect(onStateChange.mock.calls.at(-1)?.[0]).toMatchObject({
         useWordLevelSubtitleTiming: true,
-        subtitleCues: [
-          expect.objectContaining({ captions: evenlyTimedCaptions }),
-        ],
+        subtitleCues: [expect.objectContaining({ captions: savedCaptions })],
       });
     });
   });
@@ -3508,6 +3508,7 @@ describe("LocalEditorTab", () => {
           ],
           subtitleStyle: DEFAULT_SUBTITLE_STYLE,
           subtitleLanguage: "it",
+          useWordLevelSubtitleTiming: true,
           hook: null,
         }}
         initialStateKey="stale-preview-captions"

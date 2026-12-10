@@ -7,6 +7,7 @@ const DEFAULT_SAMPLE_COUNT = 512;
 export default function AudioWaveform({
   videoUrl = "",
   durationMs = 1,
+  startTimeMs = 0,
   sampleCount = DEFAULT_SAMPLE_COUNT,
 }) {
   const [state, setState] = useState({
@@ -38,7 +39,7 @@ export default function AudioWaveform({
       .then((audioData) =>
         getWaveformPortion({
           audioData,
-          startTimeInSeconds: 0,
+          startTimeInSeconds: Math.max(0, Number(startTimeMs) || 0) / 1000,
           durationInSeconds: durationSeconds,
           numberOfSamples: Math.max(1, sampleCount),
           normalize: true,
@@ -55,7 +56,7 @@ export default function AudioWaveform({
     return () => {
       active = false;
     };
-  }, [durationMs, sampleCount, videoUrl]);
+  }, [durationMs, sampleCount, startTimeMs, videoUrl]);
 
   return (
     <div

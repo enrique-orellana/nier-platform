@@ -4320,6 +4320,16 @@ export default function LocalEditorTab({
                     durationMs={durationMs}
                     fps={remotionFps}
                     subtitleCues={subtitleCues}
+                    wordLevelTiming={
+                      editHistory.present.useWordLevelSubtitleTiming === true
+                    }
+                    waveformStartMs={
+                      resolveProjectExportStartSeconds(
+                        videoUrl,
+                        playbackStartMs / 1000,
+                        playbackStartMs / 1000,
+                      ) * 1000
+                    }
                     soundEvents={soundEvents}
                     selectedSoundEventId={selectedSoundEventId}
                     showSoundEventsInPreview={showSoundEventsInPreview}

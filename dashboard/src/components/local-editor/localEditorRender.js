@@ -279,10 +279,7 @@ export const syncSubtitleCue = (
 
 export const regenerateWordTimedCues = (cues) =>
   (Array.isArray(cues) ? cues : []).map((cue) => {
-    const phraseCue = { ...cue };
-    delete phraseCue.captions;
-    delete phraseCue.captionTimingSource;
-    return syncSubtitleCue(phraseCue, phraseCue, {
+    return syncSubtitleCue(cue, cue, {
       useWordLevelTiming: true,
     });
   });
