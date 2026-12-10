@@ -263,6 +263,23 @@ describe("LocalEditorTimeline", () => {
     );
   });
 
+  it("renders timeline markers as pointer pins instead of rotated squares", () => {
+    render(
+      <LocalEditorTimeline
+        durationMs={10000}
+        markers={[{ id: "marker-1", timeMs: 2500 }]}
+      />,
+    );
+
+    const marker = screen.getByTestId("local-editor-marker");
+    expect(
+      marker.querySelector('[data-testid="local-editor-marker-pin"]'),
+    ).toBeInTheDocument();
+    expect(marker).not.toHaveClass("rotate-45");
+    expect(marker).toHaveClass("top-0", "h-4", "w-4");
+    expect(screen.getByText("00:00:00:00")).toHaveClass("top-5");
+  });
+
   it("selects a marker when its pin is clicked", () => {
     const onMarkerSelect = vi.fn();
     render(

@@ -6,6 +6,7 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { MapPin } from "lucide-react";
 import { moveCue, resizeCue } from "../../editor/timelineModel";
 import AudioWaveform from "./AudioWaveform";
 import SoundEventTrack from "./SoundEventTrack";
@@ -707,7 +708,7 @@ const LocalEditorTimeline = forwardRef(function LocalEditorTimeline(
               {rulerMarks.map((mark) => (
                 <span
                   key={mark}
-                  className="absolute top-2 -translate-x-1/2 text-[10px] tabular-nums text-muted-foreground"
+                  className="absolute top-5 -translate-x-1/2 text-[10px] tabular-nums text-muted-foreground"
                   style={{ left: `${mark}%` }}
                 >
                   {formatClock((safeDuration * mark) / 100, fps)}
@@ -866,8 +867,15 @@ const LocalEditorTimeline = forwardRef(function LocalEditorTimeline(
                       }
                       onMarkerSelect?.(markerId, markerTimeMs);
                     }}
-                    className={`pointer-events-auto absolute -left-1.5 -top-0.5 h-3 w-3 rotate-45 cursor-grab bg-amber-300 ${selectedMarkerId === markerId ? "ring-2 ring-white" : ""} ${draggedMarker?.id === markerId ? "cursor-grabbing" : ""}`}
-                  />
+                    className={`pointer-events-auto absolute -left-2 top-0 flex h-4 w-4 items-center justify-center rounded-full bg-transparent p-0 text-amber-300 ${selectedMarkerId === markerId ? "drop-shadow-[0_0_3px_rgba(255,255,255,0.9)]" : ""} ${draggedMarker?.id === markerId ? "cursor-grabbing" : "cursor-grab"}`}
+                  >
+                    <MapPin
+                      aria-hidden="true"
+                      data-testid="local-editor-marker-pin"
+                      className="h-4 w-4 fill-amber-300 text-amber-900"
+                      strokeWidth={2.25}
+                    />
+                  </Button>
                 </div>
               );
             })}
