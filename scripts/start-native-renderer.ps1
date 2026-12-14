@@ -13,6 +13,10 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+if (-not $env:RENDER_SOURCE_PROXY_STORAGE_BASE_URL) {
+    $env:RENDER_SOURCE_PROXY_STORAGE_BASE_URL = "http://127.0.0.1:18000"
+}
+
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\")).Path
 $renderServiceRoot = Join-Path $repoRoot "render-service"
 $rootEnvFile = Join-Path $repoRoot ".env"

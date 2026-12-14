@@ -230,13 +230,14 @@ def replace_line(name: str, value: str, content: str) -> str:
     pattern = rf"^{re.escape(name)}=.*$"
     replacement = f"{name}={value}"
     if re.search(pattern, content, flags=re.MULTILINE):
-        return re.sub(pattern, replacement, content, flags=re.MULTILINE)
+        return re.sub(pattern, lambda _match: replacement, content, flags=re.MULTILINE)
     return content + ("" if content.endswith("\n") else "\n") + replacement + "\n"
 
 def env(name: str) -> str:
     return os.environ.get(name, "")
 
 overrides = {
+    "STORAGE_PROVIDER": env("STORAGE_PROVIDER"),
     "MAX_CONCURRENT_JOBS": env("MAX_CONCURRENT_JOBS"),
     "AI_PROVIDER": env("AI_PROVIDER"),
     "AI_BASE_URL": backend or env("AI_BASE_URL"),
@@ -259,6 +260,13 @@ overrides = {
     "AWS_S3_PUBLIC_URL_BASE": s3_public or env("AWS_S3_PUBLIC_URL_BASE"),
     "AWS_S3_PUBLIC_ENDPOINT_URL": s3_endpoint or env("AWS_S3_PUBLIC_ENDPOINT_URL"),
     "AWS_S3_FORCE_PATH_STYLE": env("AWS_S3_FORCE_PATH_STYLE"),
+    "NEXTCLOUD_WEBDAV_URL": env("NEXTCLOUD_WEBDAV_URL"),
+    "NEXTCLOUD_USERNAME": env("NEXTCLOUD_USERNAME"),
+    "NEXTCLOUD_CA_CERT": env("NEXTCLOUD_CA_CERT"),
+    "NEXTCLOUD_ROOT_PATH": env("NEXTCLOUD_ROOT_PATH"),
+    "NEXTCLOUD_ARTIFACT_FOLDER": env("NEXTCLOUD_ARTIFACT_FOLDER"),
+    "NEXTCLOUD_SOURCE_FOLDER": env("NEXTCLOUD_SOURCE_FOLDER"),
+    "RENDER_SOURCE_PROXY_STORAGE_BASE_URL": env("RENDER_SOURCE_PROXY_STORAGE_BASE_URL"),
     "OBJECT_STORAGE_VIDEO_CACHE_CONTROL": env("OBJECT_STORAGE_VIDEO_CACHE_CONTROL"),
     "OBJECT_STORAGE_DOWNLOAD_MAX_CONCURRENCY": env("OBJECT_STORAGE_DOWNLOAD_MAX_CONCURRENCY"),
     "OBJECT_STORAGE_DOWNLOAD_MULTIPART_THRESHOLD_MB": env("OBJECT_STORAGE_DOWNLOAD_MULTIPART_THRESHOLD_MB"),

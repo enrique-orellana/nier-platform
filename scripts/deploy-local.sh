@@ -197,7 +197,7 @@ def replace_line(name: str, value: str, content: str) -> str:
     pattern = rf"^{re.escape(name)}=.*$"
     replacement = f"{name}={value}"
     if re.search(pattern, content, flags=re.MULTILINE):
-        return re.sub(pattern, replacement, content, flags=re.MULTILINE)
+        return re.sub(pattern, lambda _match: replacement, content, flags=re.MULTILINE)
     return content + ("" if content.endswith("\n") else "\n") + replacement + "\n"
 
 text = replace_line("AI_BASE_URL", ai_base, text)
@@ -205,11 +205,19 @@ text = replace_line("VITE_AI_BASE_URL", vite_base, text)
 text = replace_line("AWS_S3_PUBLIC_URL_BASE", s3_public, text)
 text = replace_line("AWS_S3_PUBLIC_ENDPOINT_URL", s3_endpoint, text)
 for name in (
+    "STORAGE_PROVIDER",
     "AWS_REGION",
     "AWS_S3_BUCKET",
     "AWS_S3_SOURCE_BUCKET",
     "AWS_S3_ENDPOINT_URL",
     "AWS_S3_FORCE_PATH_STYLE",
+    "NEXTCLOUD_WEBDAV_URL",
+    "NEXTCLOUD_USERNAME",
+    "NEXTCLOUD_CA_CERT",
+    "NEXTCLOUD_ROOT_PATH",
+    "NEXTCLOUD_ARTIFACT_FOLDER",
+    "NEXTCLOUD_SOURCE_FOLDER",
+    "RENDER_SOURCE_PROXY_STORAGE_BASE_URL",
     "OBJECT_STORAGE_VIDEO_CACHE_CONTROL",
     "OBJECT_STORAGE_DOWNLOAD_MAX_CONCURRENCY",
     "OBJECT_STORAGE_DOWNLOAD_MULTIPART_THRESHOLD_MB",

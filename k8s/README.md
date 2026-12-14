@@ -1,8 +1,8 @@
 # Kubernetes Notes
 
 This folder contains the manifests and helper notes for running OpenShorts with
-one configured S3-compatible object store. Nextcloud can serve as that provider
-through its S3 API.
+one environment-selected storage provider. Set `STORAGE_PROVIDER` to exactly
+`s3` or `nextcloud`; the application does not choose a provider by default.
 
 ## Ingress controller
 
@@ -19,14 +19,22 @@ The ingress controller is exposed as a `LoadBalancer`, so the `nip.io`
 hostnames should be reachable directly once the controller gets its external
 address from the cluster.
 
-## S3-compatible storage
+## Storage provider
 
-Set `AWS_S3_ENDPOINT_URL`, both bucket names, and the public URL values in the
-OpenShorts ConfigMap env file to the values supplied by the provider. Configure
-the access key and secret in the `openshorts-object-storage` Kubernetes Secret.
-The endpoint and credentials are shared by source uploads, the source library,
-generated media, and project artifacts; OpenShorts does not deploy a storage
-server of its own.
+For `STORAGE_PROVIDER=s3`, set both bucket names and the endpoint in the
+OpenShorts ConfigMap env file, then store `AWS_ACCESS_KEY_ID` and
+`AWS_SECRET_ACCESS_KEY` in the `openshorts-object-storage` Kubernetes Secret.
+
+For `STORAGE_PROVIDER=nextcloud`, set `NEXTCLOUD_WEBDAV_URL`,
+`NEXTCLOUD_USERNAME`, `NEXTCLOUD_ROOT_PATH`, `NEXTCLOUD_ARTIFACT_FOLDER`, and
+`NEXTCLOUD_SOURCE_FOLDER` in the ConfigMap env file. Store
+`NEXTCLOUD_APP_PASSWORD` in the `openshorts-object-storage` Secret. The WebDAV
+folders are created as needed; the Nextcloud user must have permission to read,
+write, list, and delete objects there. For a private certificate authority,
+set `NEXTCLOUD_CA_CERT` to a one-line PEM value with literal `\n` separators.
+Leave it unquoted in Kubernetes `--from-env-file` input. If setting it in the
+root `.env` file, wrap it in single quotes so shell deploy helpers preserve the
+backslashes.
 
 ## OpenShorts app bundle
 
@@ -58,14 +66,23 @@ kubectl create configmap openshorts-config \
   --dry-run=client -o yaml | kubectl apply -f -
 ```
 
-Create the provider credentials secret. The keys are the credentials issued for
-the S3-compatible API.
+Create the provider credentials secret with only the values for the selected
+provider. For S3:
 
 ```bash
 kubectl create secret generic openshorts-object-storage \
   -n openshorts \
   --from-literal=AWS_ACCESS_KEY_ID=YOUR_ACCESS_KEY \
   --from-literal=AWS_SECRET_ACCESS_KEY=YOUR_SECRET_KEY \
+  --dry-run=client -o yaml | kubectl apply -f -
+```
+
+For Nextcloud, use an app password:
+
+```bash
+kubectl create secret generic openshorts-object-storage \
+  -n openshorts \
+  --from-literal=NEXTCLOUD_APP_PASSWORD=YOUR_NEXTCLOUD_APP_PASSWORD \
   --dry-run=client -o yaml | kubectl apply -f -
 ```
 
@@ -95,9 +112,17 @@ OpenShorts is exposed on one host and uses path routing:
 - UI: `http://openshorts.127.0.0.1.nip.io`
 - API: `http://openshorts.127.0.0.1.nip.io/api`
 
-The backend talks to the configured provider endpoint. Public media URLs use
-`AWS_S3_PUBLIC_URL_BASE` and presigned URLs use
-`AWS_S3_PUBLIC_ENDPOINT_URL`; set them to addresses reachable from the browser.
+OpenShorts has no end-user API authentication. Keep this ingress on a trusted
+private network; put an authentication layer in front of it before exposing the
+app to untrusted clients.
+
+The backend talks to the configured provider. Generated Nextcloud artifacts are
+streamed via `/api/storage/content`, keeping the app password inside the
+backend. Source objects are downloaded by backend workers and are not served by
+that content route. The renderer reaches the artifact route through
+`RENDER_SOURCE_PROXY_STORAGE_BASE_URL`.
+For S3, set `AWS_S3_PUBLIC_URL_BASE` and `AWS_S3_PUBLIC_ENDPOINT_URL` to
+addresses reachable from the browser.
 
 ## One-command local update
 
