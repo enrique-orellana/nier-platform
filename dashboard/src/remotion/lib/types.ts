@@ -15,7 +15,8 @@ export interface SubtitleBlock {
 }
 
 // --- Subtitle config ---
-export type SubtitleAnimation = "none" | "word-highlight" | "pop" | "karaoke";
+export type SubtitleAnimation =
+  "none" | "word-highlight" | "pop" | "karaoke" | "clean-karaoke";
 export type SubtitlePosition = "top" | "middle" | "bottom";
 export type SubtitleDisplayMode = "phrase" | "single-word";
 
@@ -234,7 +235,13 @@ export const subtitleStyleSchema = z.object({
   borderWidth: z.number(),
   bgColor: z.string(),
   bgOpacity: z.number().min(0).max(1),
-  animation: z.enum(["none", "word-highlight", "pop", "karaoke"]),
+  animation: z.enum([
+    "none",
+    "word-highlight",
+    "pop",
+    "karaoke",
+    "clean-karaoke",
+  ]),
   displayMode: z.enum(["phrase", "single-word"]).default("phrase"),
   position: z.enum(["top", "middle", "bottom", "custom"]).optional(),
   positionX: z.number().min(0).max(1080).optional(),

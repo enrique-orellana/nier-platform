@@ -16,7 +16,8 @@ const trackCaptions = (track) =>
       cue.captions?.map((word) => word.text || word.word || "").join(" ") ||
       "";
     const wordCaptions =
-      track?.use_word_level_subtitle_timing === true
+      track?.use_word_level_subtitle_timing === true ||
+      track?.style?.animation === "clean-karaoke"
         ? cueCaptionsForRender({ ...cue, text: cueText })
         : null;
     const captions = wordCaptions || [cue];

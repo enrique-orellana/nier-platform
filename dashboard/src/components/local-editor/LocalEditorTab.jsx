@@ -1734,8 +1734,10 @@ export default function LocalEditorTab({
         !window.confirm("Replace the current subtitle track?")
       )
         return;
-      const cues = parseSubtitleFile(file.name, await file.text());
-      const importedCues = cues.map((cue) => clampCue(cue, durationMs));
+      const importedCues = parseSubtitleFile(file.name, await file.text(), {
+        playbackStartMs,
+        durationMs,
+      });
       setCensorReview(null);
       commitEdit((current) => ({
         ...current,
@@ -3023,7 +3025,10 @@ export default function LocalEditorTab({
   }
 
   const previewSubtitleCaptions = subtitleCues.flatMap((cue) => {
-    if (editHistory.present.useWordLevelSubtitleTiming === true)
+    if (
+      editHistory.present.useWordLevelSubtitleTiming === true ||
+      subtitleStyle?.animation === "clean-karaoke"
+    )
       return cueCaptionsForRender(cue);
     const text = String(cue?.text || cue?.label || "").trim();
     const startMs = Number(cue?.startMs);
@@ -4521,7 +4526,7 @@ export default function LocalEditorTab({
                       <Input
                         ref={subtitleInputRef}
                         type="file"
-                        accept=".srt,.vtt,text/vtt,application/x-subrip"
+                        accept=".srt,.vtt,.ass,text/vtt,application/x-subrip"
                         aria-label="Subtitle file"
                         className="hidden"
                         onChange={(event) => {

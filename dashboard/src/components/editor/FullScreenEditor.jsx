@@ -355,6 +355,13 @@ const isWordSplitGeneratedTrack = (track, manifest) => {
     : Array.isArray(track.captions)
       ? track.captions
       : [];
+  if (
+    trackCues.some(
+      (cue) =>
+        (cue.captionTimingSource ?? cue.caption_timing_source) === "imported",
+    )
+  )
+    return false;
   if (trackCues.length <= segments.length) return false;
   const transcriptWords = new Set(
     segments

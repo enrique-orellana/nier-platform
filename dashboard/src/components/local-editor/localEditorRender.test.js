@@ -841,3 +841,21 @@ describe("local editor Remotion rendering", () => {
     ]);
   });
 });
+
+it("keeps uneven imported word timings across line breaks in Clean Karaoke", () => {
+  const captions = [
+    { text: "Hi", startMs: 0, endMs: 140 },
+    { text: "there", startMs: 140, endMs: 1000 },
+  ];
+  const cue = { text: "Hi\nthere", startMs: 0, endMs: 1000, captions };
+  expect(regenerateWordTimedCues([cue])[0].captions).toEqual(captions);
+  const props = buildRemotionRenderProps({
+    durationSeconds: 1,
+    width: 1080,
+    height: 1920,
+    subtitleCues: [cue],
+    subtitleStyle: { animation: "clean-karaoke" },
+  });
+  expect(props.subtitles.captions).toEqual(captions);
+  expect(props.subtitles.style.displayMode).toBe("phrase");
+});

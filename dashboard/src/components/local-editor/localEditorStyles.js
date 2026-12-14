@@ -8,6 +8,7 @@ export const HOOK_ENTRANCE_OPTIONS = [
   { value: "spring", label: "Bounce" },
   { value: "fade", label: "Fade" },
   { value: "slide-up", label: "Slide Up" },
+  { value: "clean-karaoke", label: "Clean Karaoke" },
   { value: "none", label: "None" },
 ];
 
@@ -111,6 +112,31 @@ export const SUBTITLE_STYLE_TEMPLATES = [
       bgColor: "#000000",
       bgOpacity: 0,
       animation: "karaoke",
+    },
+  },
+  {
+    id: "clean-karaoke",
+    label: "Clean Karaoke",
+    description: "Pink active word, no box",
+    ariaLabel: "Apply Clean Karaoke subtitle style",
+    preview: {
+      backgroundColor: "#241C24",
+      color: "#FFFFFF",
+      accent: "#FF7AB0",
+    },
+    style: {
+      position: "custom",
+      positionX: 540,
+      positionY: 1390,
+      fontFamily: "Arial",
+      fontSize: 76,
+      fontColor: "#FFFFFF",
+      highlightColor: "#FF7AB0",
+      borderColor: "#110E14",
+      borderWidth: 4,
+      bgColor: "#000000",
+      bgOpacity: 0,
+      animation: "clean-karaoke",
     },
   },
   {

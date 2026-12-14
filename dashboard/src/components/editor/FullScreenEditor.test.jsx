@@ -74,6 +74,34 @@ const manifest = {
 };
 
 describe("FullScreenEditor", () => {
+  it("does not rebuild imported words from matching transcript text", () => {
+    const cues = [
+      { text: "Hi", startMs: 120, endMs: 190 },
+      { text: "there", startMs: 250, endMs: 880 },
+    ].map((c) => ({ ...c, captionTimingSource: "imported" }));
+    const state = manifestToLocalEditorState(
+      {
+        timeline: {
+          transcript: {
+            segments: [
+              {
+                text: "Hi there",
+                start: 0,
+                end: 1,
+                words: [
+                  { word: "Hi", start: 0, end: 0.5 },
+                  { word: "there", start: 0.5, end: 1 },
+                ],
+              },
+            ],
+          },
+        },
+        subtitle_tracks: [{ id: "original", origin: "original", cues }],
+      },
+      "original",
+    );
+    expect(state.subtitleCues).toMatchObject(cues);
+  });
   it("inherits missing master translation tracks clipped to the clip range", () => {
     const clipManifest = {
       timeline: { trim: { start_sec: 5, end_sec: 8 } },

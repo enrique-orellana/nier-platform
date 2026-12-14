@@ -82,7 +82,7 @@ const captionsAreWordTimed = (captions, text) =>
       Number.isFinite(Number(caption?.endMs)) &&
       Number(caption.endMs) > Number(caption.startMs),
   ) &&
-  captionText(captions) === cueText({ text });
+  captionText(captions) === cueWords(text).join(" ");
 
 export const normalizeCueCaptions = (cue) => {
   if (!Array.isArray(cue?.captions) || !cue.captions.length) return cue;
@@ -420,7 +420,11 @@ export const buildRemotionRenderProps = ({
       subtitleCues.length || renderCensors.length
         ? {
             captions: subtitleCues.flatMap((cue) => {
-              if (useWordLevelSubtitleTiming) return cueCaptionsForRender(cue);
+              if (
+                useWordLevelSubtitleTiming ||
+                subtitleStyle?.animation === "clean-karaoke"
+              )
+                return cueCaptionsForRender(cue);
               const text = cueText(cue);
               const startMs = Number(cue?.startMs);
               const endMs = Number(cue?.endMs);

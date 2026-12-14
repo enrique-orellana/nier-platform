@@ -293,6 +293,9 @@ const WordSpan: React.FC<WordSpanProps> = ({
         transform = `scale(${scaleValue})`;
         break;
       }
+      case "clean-karaoke":
+        // Keep the text highlight without adding padding or moving adjacent words.
+        break;
       case "karaoke": {
         extraStyle = {
           backgroundColor: style.highlightColor,
@@ -332,9 +335,16 @@ const WordSpan: React.FC<WordSpanProps> = ({
         fontWeight: 700,
         color: animation === "karaoke" && isActive ? undefined : color,
         textShadow:
-          animation !== "karaoke"
-            ? [strokeShadow, extraStyle.textShadow].filter(Boolean).join(", ")
-            : strokeShadow,
+          animation === "clean-karaoke"
+            ? [
+                strokeShadow === "none" ? null : strokeShadow,
+                "0 3px 4px rgba(0,0,0,0.5)",
+              ]
+                .filter(Boolean)
+                .join(", ")
+            : animation !== "karaoke"
+              ? [strokeShadow, extraStyle.textShadow].filter(Boolean).join(", ")
+              : strokeShadow,
         transform,
         display: "inline-block",
         transition: "none",
