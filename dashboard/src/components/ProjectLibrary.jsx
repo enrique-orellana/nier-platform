@@ -169,8 +169,16 @@ const PROJECT_STATUS_STORAGE_KEY =
   "openshorts.project-library.project-statuses";
 const PROJECT_STATUS_FILTERS_STORAGE_KEY =
   "openshorts.project-library.project-status-filters";
+const PROJECT_WORKFLOW_STATUSES = [
+  ...CLIP_WORKFLOW_STATUSES,
+  {
+    value: "paused",
+    label: "Paused",
+    className: "bg-zinc-500/15 text-zinc-300 border-zinc-400/20",
+  },
+];
 const VALID_PROJECT_STATUSES = new Set(
-  CLIP_WORKFLOW_STATUSES.map(({ value }) => value),
+  PROJECT_WORKFLOW_STATUSES.map(({ value }) => value),
 );
 
 function projectIdentifier(project) {
@@ -1644,7 +1652,7 @@ export default function ProjectLibrary({
   });
 
   const projectStatusCounts = Object.fromEntries(
-    CLIP_WORKFLOW_STATUSES.map(({ value }) => [
+    PROJECT_WORKFLOW_STATUSES.map(({ value }) => [
       value,
       searchMatchedProjects.filter(
         (project) =>
@@ -2801,7 +2809,7 @@ export default function ProjectLibrary({
                   </span>
                 </DropdownMenuCheckboxItem>
                 <DropdownMenuSeparator />
-                {CLIP_WORKFLOW_STATUSES.map(({ value, label }) => (
+                {PROJECT_WORKFLOW_STATUSES.map(({ value, label }) => (
                   <DropdownMenuCheckboxItem
                     key={value}
                     checked={projectStatusFilters.includes(value)}
@@ -2934,7 +2942,7 @@ export default function ProjectLibrary({
                           <SelectValue>{statusDefinition?.label}</SelectValue>
                         </SelectTrigger>
                         <SelectContent>
-                          {CLIP_WORKFLOW_STATUSES.map(({ value, label }) => (
+                          {PROJECT_WORKFLOW_STATUSES.map(({ value, label }) => (
                             <SelectItem key={value} value={value}>
                               {label}
                             </SelectItem>

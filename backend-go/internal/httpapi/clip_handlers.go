@@ -18,6 +18,7 @@ import (
 
 	"github.com/mutonby/openshorts/backend-go/internal/manifests"
 	"github.com/mutonby/openshorts/backend-go/internal/media"
+	"github.com/mutonby/openshorts/backend-go/internal/storage"
 	"github.com/mutonby/openshorts/backend-go/internal/versions"
 )
 
@@ -362,13 +363,24 @@ func (s *Server) redirectVersionOutput(w http.ResponseWriter, r *http.Request, j
 }
 
 func versionOutputObjectKey(parsed *url.URL, bucket, jobID string) (string, error) {
+	if parsed.Path == "/api/storage/content" {
+		query := parsed.Query()
+		if query.Get("bucket") != bucket {
+			return "", errors.New("version output URL is not a stored object URL")
+		}
+		key := query.Get("key")
+		if storage.ValidateObjectKey(key) != nil || !strings.HasPrefix(key, jobID+"/") {
+			return "", errors.New("version output object key is invalid")
+		}
+		return key, nil
+	}
 	marker := "/" + strings.Trim(bucket, "/") + "/"
 	markerIndex := strings.Index(parsed.Path, marker)
 	if markerIndex < 0 {
 		return "", errors.New("version output URL is not a stored object URL")
 	}
 	key := strings.TrimPrefix(parsed.Path[markerIndex+len(marker):], "/")
-	if key == "" || path.Clean(key) != key || strings.Contains(key, "\\") || !strings.HasPrefix(key, jobID+"/") {
+	if storage.ValidateObjectKey(key) != nil || !strings.HasPrefix(key, jobID+"/") {
 		return "", errors.New("version output object key is invalid")
 	}
 	return key, nil
