@@ -422,7 +422,8 @@ export const buildRemotionRenderProps = ({
             captions: subtitleCues.flatMap((cue) => {
               if (
                 useWordLevelSubtitleTiming ||
-                subtitleStyle?.animation === "clean-karaoke"
+                subtitleStyle?.animation === "clean-karaoke" ||
+                captionsAreWordTimed(cue?.captions, cueText(cue))
               )
                 return cueCaptionsForRender(cue);
               const text = cueText(cue);

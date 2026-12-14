@@ -253,7 +253,7 @@ describe("local editor Remotion rendering", () => {
     expect(props.subtitles.blocks).toBeUndefined();
   });
 
-  it("renders full cues or one word at a time according to the track setting", () => {
+  it("preserves phrase word timings and uses one-word display when enabled", () => {
     const cue = {
       text: "Do I",
       startMs: 200,
@@ -271,9 +271,26 @@ describe("local editor Remotion rendering", () => {
       subtitleCues: [cue],
     };
 
-    expect(buildRemotionRenderProps(sharedProps).subtitles.captions).toEqual([
-      { text: "Do I", startMs: 200, endMs: 550 },
-    ]);
+    expect(buildRemotionRenderProps(sharedProps).subtitles.captions).toEqual(
+      cue.captions,
+    );
+    expect(
+      buildRemotionRenderProps(sharedProps).subtitles.style.displayMode,
+    ).toBe("phrase");
+    expect(
+      buildRemotionRenderProps({
+        ...sharedProps,
+        subtitleCues: [
+          {
+            ...cue,
+            captions: [
+              { text: "Something", startMs: 200, endMs: 400 },
+              { text: "I", startMs: 400, endMs: 550 },
+            ],
+          },
+        ],
+      }).subtitles.captions,
+    ).toEqual([{ text: "Do I", startMs: 200, endMs: 550 }]);
     expect(
       buildRemotionRenderProps({
         ...sharedProps,
