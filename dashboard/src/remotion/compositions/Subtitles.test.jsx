@@ -153,3 +153,26 @@ describe("subtitle rendering defaults", () => {
     expect(screen.getByText("💥")).toBeInTheDocument();
   });
 });
+
+it("moves the active box without adding width to the phrase", () => {
+  const config = {
+    style: { animation: "karaoke", highlightColor: "#FF69B4" },
+    captions: [
+      { text: "First", startMs: 0, endMs: 220 },
+      { text: "second", startMs: 220, endMs: 900 },
+    ],
+  };
+  const { rerender } = render(<Subtitles config={config} mediaTimeMs={50} />);
+  const first = screen.getByText("First");
+  expect(first).toHaveStyle({
+    padding: "2px 6px",
+    margin: "-2px -6px",
+    backgroundColor: "rgb(255, 105, 180)",
+  });
+  rerender(<Subtitles config={config} mediaTimeMs={400} />);
+  expect(screen.getByText("First").style.padding).toBe("");
+  expect(screen.getByText("second")).toHaveStyle({
+    padding: "2px 6px",
+    margin: "-2px -6px",
+  });
+});

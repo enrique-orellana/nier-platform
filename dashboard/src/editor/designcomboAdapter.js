@@ -17,6 +17,7 @@ const trackCaptions = (track) =>
       "";
     const wordCaptions =
       track?.use_word_level_subtitle_timing === true ||
+      track?.style?.animation === "karaoke" ||
       track?.style?.animation === "clean-karaoke"
         ? cueCaptionsForRender({ ...cue, text: cueText })
         : null;

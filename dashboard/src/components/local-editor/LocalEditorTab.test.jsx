@@ -81,6 +81,11 @@ vi.mock("../RemotionPreview", () => ({
         data-subtitle-text={
           subtitles?.captions?.map((caption) => caption.text).join("|") || ""
         }
+        data-subtitle-timing={
+          subtitles?.captions
+            ?.map((caption) => `${caption.startMs}:${caption.endMs}`)
+            .join("|") || ""
+        }
         data-subtitle-font-family={subtitles?.style?.fontFamily || ""}
         data-subtitle-font-size={subtitles?.style?.fontSize || ""}
         data-subtitle-border-width={subtitles?.style?.borderWidth || ""}
@@ -3231,7 +3236,13 @@ describe("LocalEditorTab", () => {
     render(
       <LocalEditorTab
         initialVideoUrl="/videos/job-1/source.mp4"
-        initialPlaybackDurationMs={2000}
+        initialPlaybackDurationMs={4000}
+        remotionPreviewProps={{
+          videoUrl: "/videos/job-1/source.mp4",
+          width: 1080,
+          height: 1920,
+          durationInSeconds: 4,
+        }}
         initialEditorState={{
           subtitleCues: [
             {
@@ -3249,7 +3260,10 @@ describe("LocalEditorTab", () => {
               captionTimingSource: "estimated",
             },
           ],
-          subtitleStyle: DEFAULT_SUBTITLE_STYLE,
+          subtitleStyle: {
+            ...DEFAULT_SUBTITLE_STYLE,
+            animation: "karaoke",
+          },
           subtitleLanguage: "en",
           useWordLevelSubtitleTiming: false,
           hook: null,
@@ -3275,6 +3289,12 @@ describe("LocalEditorTab", () => {
       { text: "need", startMs: 2700, endMs: 3000 },
       { text: "anything?", startMs: 3000, endMs: 3600 },
     ];
+    expect(screen.getByTestId("local-editor-remotion-preview")).toHaveAttribute(
+      "data-subtitle-timing",
+      savedCaptions
+        .map(({ startMs, endMs }) => `${startMs}:${endMs}`)
+        .join("|"),
+    );
     fireEvent.click(wordTimingSwitch);
     await waitFor(() => {
       expect(onStateChange.mock.calls.at(-1)?.[0]).toMatchObject({

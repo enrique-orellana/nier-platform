@@ -84,6 +84,9 @@ const captionsAreWordTimed = (captions, text) =>
   ) &&
   captionText(captions) === cueWords(text).join(" ");
 
+export const cueHasWordTimedCaptions = (cue) =>
+  captionsAreWordTimed(cue?.captions, cueText(cue));
+
 export const normalizeCueCaptions = (cue) => {
   if (!Array.isArray(cue?.captions) || !cue.captions.length) return cue;
 
@@ -422,8 +425,9 @@ export const buildRemotionRenderProps = ({
             captions: subtitleCues.flatMap((cue) => {
               if (
                 useWordLevelSubtitleTiming ||
+                subtitleStyle?.animation === "karaoke" ||
                 subtitleStyle?.animation === "clean-karaoke" ||
-                captionsAreWordTimed(cue?.captions, cueText(cue))
+                cueHasWordTimedCaptions(cue)
               )
                 return cueCaptionsForRender(cue);
               const text = cueText(cue);

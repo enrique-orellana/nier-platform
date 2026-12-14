@@ -876,3 +876,17 @@ it("keeps uneven imported word timings across line breaks in Clean Karaoke", () 
   expect(props.subtitles.captions).toEqual(captions);
   expect(props.subtitles.style.displayMode).toBe("phrase");
 });
+
+it("splits untimed boxed Karaoke phrases into wrappable words", () => {
+  const render = (animation) =>
+    buildRemotionRenderProps({
+      durationSeconds: 2,
+      width: 1080,
+      height: 1920,
+      subtitleCues: [{ text: "Hi there", startMs: 0, endMs: 1000 }],
+      subtitleStyle: { animation },
+    }).subtitles;
+  expect(render("karaoke").captions).toEqual(render("clean-karaoke").captions);
+  expect(render("karaoke").captions).toHaveLength(2);
+  expect(render("none").captions).toHaveLength(1);
+});

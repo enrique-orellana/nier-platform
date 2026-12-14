@@ -66,6 +66,7 @@ import { parseSubtitleFile, serializeSrt } from "./subtitleFormats";
 import { activeCueAt, formatClock } from "./localEditorExport";
 import {
   burnLocalEditorSubtitles,
+  cueHasWordTimedCaptions,
   cueCaptionsForRender,
   cleanSubtitleCue,
   renderLocalVideoOnBackend,
@@ -3027,7 +3028,9 @@ export default function LocalEditorTab({
   const previewSubtitleCaptions = subtitleCues.flatMap((cue) => {
     if (
       editHistory.present.useWordLevelSubtitleTiming === true ||
-      subtitleStyle?.animation === "clean-karaoke"
+      subtitleStyle?.animation === "karaoke" ||
+      subtitleStyle?.animation === "clean-karaoke" ||
+      cueHasWordTimedCaptions(cue)
     )
       return cueCaptionsForRender(cue);
     const text = String(cue?.text || cue?.label || "").trim();
@@ -3117,6 +3120,7 @@ export default function LocalEditorTab({
             : "transparent",
           borderRadius: isKaraoke ? 4 * scaled : 0,
           padding: isKaraoke ? `${2 * scaled}px ${6 * scaled}px` : 0,
+          margin: isKaraoke ? `${-2 * scaled}px ${-6 * scaled}px` : 0,
         }}
       >
         {word.text}

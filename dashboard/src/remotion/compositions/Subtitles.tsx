@@ -301,7 +301,9 @@ const WordSpan: React.FC<WordSpanProps> = ({
           backgroundColor: style.highlightColor,
           color: style.bgColor || "#000000",
           borderRadius: 4,
+          // Paint outside the word without changing its flex line width.
           padding: "2px 6px",
+          margin: "-2px -6px",
         };
         break;
       }

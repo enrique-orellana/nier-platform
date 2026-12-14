@@ -730,3 +730,24 @@ describe("designcomboAdapter", () => {
     });
   });
 });
+
+it("wraps boxed Karaoke by word like Clean Karaoke in phrase mode", () => {
+  const cue = { text: "Longer phrase to wrap", startMs: 0, endMs: 1200 };
+  const render = (animation) =>
+    manifestToRenderProps({
+      ...manifest,
+      active_subtitle_track_id: "original",
+      subtitle_tracks: [
+        {
+          id: "original",
+          cues: [cue],
+          style: { animation },
+          use_word_level_subtitle_timing: false,
+        },
+      ],
+    }).subtitles;
+  const boxed = render("karaoke");
+  expect(boxed.style.displayMode).toBe("phrase");
+  expect(boxed.captions.map((c) => c.text)).toEqual(cue.text.split(" "));
+  expect(boxed.captions).toEqual(render("clean-karaoke").captions);
+});
