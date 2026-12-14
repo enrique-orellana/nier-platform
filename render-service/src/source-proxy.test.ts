@@ -12,10 +12,27 @@ import {
   prepareRangeProxy,
   rangeProxyCacheName,
   rangeProxyTemporaryPath,
+  storageProxySourceUrl,
   standardBackgroundProxyCacheName,
 } from "./source-proxy.js";
 
 describe("range source proxy", () => {
+  it("routes Nextcloud media URLs through the configured backend only", () => {
+    vi.stubEnv("RENDER_SOURCE_PROXY_STORAGE_BASE_URL", "http://backend:8000");
+    try {
+      expect(storageProxySourceUrl(
+        "/api/storage/content?bucket=openshorts-media&key=job-1%2Fmaster%2Fsource.mp4",
+      )).toBe(
+        "http://backend:8000/api/storage/content?bucket=openshorts-media&key=job-1%2Fmaster%2Fsource.mp4",
+      );
+      expect(storageProxySourceUrl("//attacker.example/file.mp4")).toBeNull();
+      expect(storageProxySourceUrl("/api/storage/content/../admin")).toBeNull();
+      expect(storageProxySourceUrl("/api/storage/content?bucket=x&key=../secret")).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("creates a stable cache name for a source range", () => {
     const name = rangeProxyCacheName("source.mp4", 12.5, 8, 1234, 5678);
     expect(name).toMatch(/^clip-[a-f0-9]{16}\.mp4$/);

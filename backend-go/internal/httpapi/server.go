@@ -27,7 +27,7 @@ type Server struct {
 	translationRunner   OperationClient
 	codexAuth           *integrations.CodexAuth
 	mediaRunner         media.CommandRunner
-	objectStorage       *storage.S3CompatibleStore
+	objectStorage       storage.Store
 	artifactURLOverride func(string, string) string
 	publicationMu       sync.Mutex
 	publishedOutputs    map[string]string
@@ -58,7 +58,7 @@ func NewServerWithDependenciesAndScheduler(cfg config.Config, store jobs.Store, 
 	return NewServerWithDependenciesAndSchedulerAndStorage(cfg, store, runner, translationRunner, scheduler, nil)
 }
 
-func NewServerWithDependenciesAndSchedulerAndStorage(cfg config.Config, store jobs.Store, runner *jobs.Runner, translationRunner OperationClient, scheduler *jobs.Scheduler, objectStorage *storage.S3CompatibleStore) *Server {
+func NewServerWithDependenciesAndSchedulerAndStorage(cfg config.Config, store jobs.Store, runner *jobs.Runner, translationRunner OperationClient, scheduler *jobs.Scheduler, objectStorage storage.Store) *Server {
 	mux := http.NewServeMux()
 	var versionRepository versions.Repository = versions.NewMemoryRepository()
 	if provider, ok := store.(interface{ VersionRepository() versions.Repository }); ok {
@@ -104,6 +104,7 @@ func NewServerWithDependenciesAndSchedulerAndStorage(cfg config.Config, store jo
 	mux.HandleFunc("/api/local-editor/burn-subtitles", server.burnLocalEditorSubtitles)
 	mux.HandleFunc("/api/translation/", server.translationStatus)
 	mux.HandleFunc("/api/storage/objects", server.storageObjects)
+	mux.HandleFunc("/api/storage/content", server.storageContent)
 	mux.HandleFunc("/api/effects/generate", server.legacyJSONRoute("effects"))
 	mux.HandleFunc("/api/subtitle", server.subtitle)
 	mux.HandleFunc("/api/edit", server.legacyJSONRoute("edit"))

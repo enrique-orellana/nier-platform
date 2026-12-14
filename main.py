@@ -69,8 +69,8 @@ from openshorts.subtitles.transcription import transcribe_video_with_config
 from openshorts.rendering.master_policy import master_video_encode_args, choose_master_spec, master_video_filter
 from openshorts.rendering.media_probe import probe_media
 from openshorts.rendering.render_manifest import register_asset, register_remote_asset, save_manifest_atomic
+from openshorts.storage.provider import load_storage_selection
 from openshorts.storage.source_objects import validate_source_object
-from openshorts.storage.s3_config import get_s3_settings
 from openshorts.rendering.crop_track import CropKeyframe, CropRect, CropScene, CropTrack
 from openshorts.rendering.clip_timeline import resolve_clip_frame_range
 from openshorts.media.streamer_layout import (
@@ -1153,7 +1153,7 @@ def sanitize_filename(filename):
 
 
 def parse_source_object_argument(value: str | None) -> dict | None:
-    """Parse and validate the optional S3-compatible storage source reference passed to the CLI."""
+    """Parse and validate the optional source object reference passed to the CLI."""
     if not value:
         return None
     try:
@@ -1358,13 +1358,14 @@ def attach_source_context_to_clip_plan(clips_data, source_context_record):
 
 
 def resolve_direct_video_url(url: str) -> str:
-    """Validate a direct media URL and map browser-loopback S3-compatible storage URLs internally."""
+    """Validate a direct media URL and resolve selected-provider loopback URLs."""
     raw_url = (url or "").strip()
     parsed = urlsplit(raw_url)
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         raise ValueError("Video URL must use http:// or https://")
 
-    endpoint = get_s3_settings().endpoint_url
+    selection = load_storage_selection()
+    endpoint = selection.s3_endpoint if selection.provider == "s3" else ""
     if endpoint and parsed.hostname in {"localhost", "127.0.0.1", "::1"}:
         internal = urlsplit(endpoint)
         if internal.scheme in {"http", "https"} and internal.netloc:
@@ -3115,7 +3116,7 @@ if __name__ == '__main__':
     input_group.add_argument('-u', '--url', type=str, help="YouTube URL to download and process.")
     input_group.add_argument('--direct-url', type=str, help="Direct HTTP(S) video URL to download and process.")
     parser.add_argument('--source-url', type=str, help="Original HTTPS YouTube or Twitch page used for metadata context only.")
-    parser.add_argument('--source-object', type=str, help="JSON S3-compatible storage source object reference for provenance.")
+    parser.add_argument('--source-object', type=str, help="JSON configured-storage source object reference for provenance.")
     parser.add_argument('--transcript-file', type=str, help="Reuse a saved source transcript instead of transcribing the video again.")
     
     parser.add_argument('-o', '--output', type=str, help="Output directory or file (if processing whole video).")

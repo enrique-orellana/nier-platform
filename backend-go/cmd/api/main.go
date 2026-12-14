@@ -39,10 +39,11 @@ func main() {
 		closeStore = func() error { return nil }
 	}
 	defer closeStore()
-	var objectStorage *storage.S3CompatibleStore
+	var objectStorage storage.Store
 	var sourceDownloader workers.SourceDownloader
 	var artifactDownloader workers.ArtifactDownloader
-	if cfg.Storage.Configured() {
+	switch cfg.Storage.Provider {
+	case "s3":
 		var storeErr error
 		objectStorage, storeErr = storage.NewS3CompatibleStore(context.Background(), storage.S3CompatibleConfig{
 			Endpoint:       cfg.Storage.Endpoint,
@@ -56,13 +57,29 @@ func main() {
 			PublicURLBase:  cfg.Storage.PublicURLBase,
 		})
 		if storeErr != nil {
-			log.Printf("S3-compatible storage unavailable: %v", storeErr)
-			objectStorage = nil
-		} else {
-			sourceDownloader = objectStorage
-			artifactDownloader = objectStorage
+			log.Fatalf("initialize S3 storage: %v", storeErr)
 		}
+	case "nextcloud":
+		var storeErr error
+		objectStorage, storeErr = storage.NewNextcloudStore(storage.NextcloudConfig{
+			WebDAVURL:      cfg.Storage.NextcloudURL,
+			Username:       cfg.Storage.NextcloudUser,
+			AppPassword:    cfg.Storage.NextcloudPass,
+			CACertPEM:      cfg.Storage.NextcloudCACert,
+			RootPath:       cfg.Storage.NextcloudRoot,
+			ArtifactBucket: cfg.Storage.Bucket,
+			SourceBucket:   cfg.Storage.SourceBucket,
+			ArtifactFolder: cfg.Storage.ArtifactFolder,
+			SourceFolder:   cfg.Storage.SourceFolder,
+		})
+		if storeErr != nil {
+			log.Fatalf("initialize Nextcloud storage: %v", storeErr)
+		}
+	default:
+		log.Fatalf("unsupported storage provider %q", cfg.Storage.Provider)
 	}
+	sourceDownloader = objectStorage
+	artifactDownloader = objectStorage
 	runner := &jobs.Runner{
 		Store: store,
 		Worker: workers.PythonWorkerAdapter{

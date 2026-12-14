@@ -255,7 +255,7 @@ func (s *Server) deferredMetadataPath(ctx context.Context, outputDir, jobID stri
 	if err == nil {
 		return metadataPath, nil
 	}
-	if s.objectStorage == nil || s.objectStorage.Client == nil || s.objectStorage.Bucket == "" {
+	if s.objectStorage == nil || !s.objectStorage.Configured() {
 		return "", err
 	}
 	contents, err := s.objectStorage.ReadObject(ctx, jobID+"/master/source_metadata.json")
@@ -273,7 +273,7 @@ func (s *Server) deferredMetadataPath(ctx context.Context, outputDir, jobID stri
 }
 
 func (s *Server) persistDeferredMetadata(ctx context.Context, jobID string, contents []byte) error {
-	if s.objectStorage == nil || s.objectStorage.Client == nil || s.objectStorage.Bucket == "" {
+	if s.objectStorage == nil || !s.objectStorage.Configured() {
 		return nil
 	}
 	return s.objectStorage.WriteObject(ctx, jobID+"/master/source_metadata.json", contents, "application/json")

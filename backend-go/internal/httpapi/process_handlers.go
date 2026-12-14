@@ -136,8 +136,8 @@ func (s *Server) process(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if payload.SourcePath != "" {
-		if s.objectStorage == nil || s.objectStorage.Client == nil || s.objectStorage.SourceBucket == "" {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"detail": "S3-compatible source storage is not configured"})
+		if s.objectStorage == nil || !s.objectStorage.Configured() || s.objectStorage.SourceBucketName() == "" {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"detail": "Source storage is not configured"})
 			return
 		}
 		key := filepath.ToSlash(filepath.Join("uploads", filepath.Base(payload.SourcePath)))
@@ -149,7 +149,7 @@ func (s *Server) process(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadGateway, map[string]string{"detail": "Could not save uploaded video to object storage"})
 			return
 		}
-		payload.SourceObject = map[string]any{"bucket": s.objectStorage.SourceBucket, "key": key}
+		payload.SourceObject = map[string]any{"bucket": s.objectStorage.SourceBucketName(), "key": key}
 		payload.SourcePath = ""
 	}
 

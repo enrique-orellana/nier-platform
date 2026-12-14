@@ -324,8 +324,8 @@ func (s *Server) storageObjects(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"detail": "Method not allowed"})
 		return
 	}
-	if s.objectStorage == nil || s.objectStorage.Client == nil || s.objectStorage.SourceBucket == "" {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"detail": "S3-compatible storage is not configured"})
+	if s.objectStorage == nil || !s.objectStorage.Configured() || s.objectStorage.SourceBucketName() == "" {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"detail": "Source storage is not configured"})
 		return
 	}
 	limit := 50

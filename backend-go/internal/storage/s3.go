@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/md5"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -18,6 +19,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"github.com/aws/smithy-go"
 	"github.com/aws/smithy-go/middleware"
 	smithyhttp "github.com/aws/smithy-go/transport/http"
 )
@@ -60,6 +62,31 @@ type S3CompatibleStore struct {
 	SourceBucket  string
 	Presigner     *s3.PresignClient
 	PublicURLBase string
+}
+
+func (s *S3CompatibleStore) Configured() bool {
+	return s != nil && s.Client != nil && (s.Bucket != "" || s.SourceBucket != "")
+}
+
+func (s *S3CompatibleStore) ArtifactBucket() string {
+	if s == nil {
+		return ""
+	}
+	return s.Bucket
+}
+
+func (s *S3CompatibleStore) SourceBucketName() string {
+	if s == nil {
+		return ""
+	}
+	return s.SourceBucket
+}
+
+func (s *S3CompatibleStore) PublicURLBaseValue() string {
+	if s == nil {
+		return ""
+	}
+	return s.PublicURLBase
 }
 
 type contentMD5Middleware struct{}
@@ -192,6 +219,47 @@ func (s *S3CompatibleStore) ReadObject(ctx context.Context, key string) ([]byte,
 	}
 	defer object.Body.Close()
 	return io.ReadAll(object.Body)
+}
+
+func (s *S3CompatibleStore) OpenObject(ctx context.Context, bucket, key string) (io.ReadCloser, int64, string, error) {
+	content, err := s.OpenObjectWithRange(ctx, bucket, key, "")
+	return content.Body, content.Length, content.ContentType, err
+}
+
+func (s *S3CompatibleStore) OpenObjectWithRange(ctx context.Context, bucket, key, rangeHeader string) (ObjectContent, error) {
+	if s.Client == nil || key == "" {
+		return ObjectContent{}, fmt.Errorf("S3 object store is not configured")
+	}
+	if bucket != s.Bucket && bucket != s.SourceBucket {
+		return ObjectContent{}, fmt.Errorf("invalid S3 bucket")
+	}
+	if err := ValidateObjectKey(key); err != nil {
+		return ObjectContent{}, err
+	}
+	input := &s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)}
+	if rangeHeader != "" {
+		input.Range = aws.String(rangeHeader)
+	}
+	object, err := s.Client.GetObject(ctx, input)
+	if err != nil {
+		var apiError smithy.APIError
+		if errors.As(err, &apiError) {
+			code := strings.ToLower(apiError.ErrorCode())
+			if code == "nosuchkey" || code == "notfound" || code == "no such key" {
+				return ObjectContent{}, fmt.Errorf("%w: %s", ErrObjectNotFound, key)
+			}
+		}
+		return ObjectContent{}, err
+	}
+	length := int64(-1)
+	if object.ContentLength != nil {
+		length = *object.ContentLength
+	}
+	status := 200
+	if aws.ToString(object.ContentRange) != "" {
+		status = 206
+	}
+	return ObjectContent{Body: object.Body, Length: length, ContentType: aws.ToString(object.ContentType), ContentRange: aws.ToString(object.ContentRange), StatusCode: status}, nil
 }
 
 func (s *S3CompatibleStore) WriteObject(ctx context.Context, key string, contents []byte, contentType string) error {

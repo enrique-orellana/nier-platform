@@ -9,6 +9,23 @@ from openshorts.observability.audit_capture import AuditEmitter
 
 
 class DirectVideoUrlTests(unittest.TestCase):
+    def setUp(self):
+        self.storage_env = patch.dict(
+            os.environ,
+            {
+                "STORAGE_PROVIDER": "s3",
+                "AWS_ACCESS_KEY_ID": "test-access",
+                "AWS_SECRET_ACCESS_KEY": "test-secret",
+                "AWS_S3_BUCKET": "openshorts-media",
+                "AWS_S3_SOURCE_BUCKET": "youtube-downloads",
+            },
+            clear=False,
+        )
+        self.storage_env.start()
+
+    def tearDown(self):
+        self.storage_env.stop()
+
     def test_localhost_url_uses_configured_s3_endpoint(self):
         with patch.dict(os.environ, {"AWS_S3_ENDPOINT_URL": "http://storage:9000"}, clear=False):
             self.assertEqual(

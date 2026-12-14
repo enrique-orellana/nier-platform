@@ -147,6 +147,32 @@ function normalizeRemoteSourceOrigin(value: string): string | null {
   }
 }
 
+export function storageProxySourceUrl(videoUrl: string): string | null {
+  if (!videoUrl.startsWith("/") || videoUrl.startsWith("//")) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(videoUrl, "http://openshorts-storage.invalid");
+  } catch {
+    return null;
+  }
+  if (parsed.origin !== "http://openshorts-storage.invalid"
+    || parsed.pathname !== "/api/storage/content"
+    || !parsed.searchParams.get("bucket")
+    || !parsed.searchParams.get("key")
+    || parsed.hash) {
+    return null;
+  }
+  const key = parsed.searchParams.get("key")!;
+  if (key.includes("\\") || key.includes("\0")
+    || key.split("/").some((part) => !part || part === "." || part === "..")) {
+    return null;
+  }
+  const storageBase = normalizeRemoteSourceOrigin(
+    process.env.RENDER_SOURCE_PROXY_STORAGE_BASE_URL?.trim() || "",
+  );
+  return storageBase ? `${storageBase}${parsed.pathname}${parsed.search}` : null;
+}
+
 function providerOrigins(): string[] {
   return [
     process.env.AWS_S3_PUBLIC_ENDPOINT_URL,
@@ -231,7 +257,9 @@ export function prepareRangeProxy(options: RangeProxyOptions): Promise<RangeProx
     return Promise.resolve({ videoUrl, videoStartSeconds: Math.max(0, startSeconds || 0) });
   }
   const localSourcePath = localOutputPath(videoUrl, outputDir);
-  const remoteSourceUrl = localSourcePath ? null : signedRemoteSourceUrl(videoUrl);
+  const remoteSourceUrl = localSourcePath
+    ? null
+    : storageProxySourceUrl(videoUrl) || signedRemoteSourceUrl(videoUrl);
   const sourcePath = localSourcePath || remoteSourceUrl;
   if (!sourcePath) {
     return Promise.resolve({ videoUrl, videoStartSeconds: startSeconds });
