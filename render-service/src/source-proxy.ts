@@ -131,10 +131,6 @@ function runFfmpeg(args: string[]): Promise<void> {
   });
 }
 
-const DEFAULT_REMOTE_SOURCE_ORIGINS = [
-  "http://seaweedfs-s3.192.168.50.2.nip.io:32380",
-];
-
 function normalizeRemoteSourceOrigin(value: string): string | null {
   try {
     const origin = new URL(value);
@@ -150,6 +146,53 @@ function normalizeRemoteSourceOrigin(value: string): string | null {
   } catch {
     return null;
   }
+}
+
+export function storageProxySourceUrl(videoUrl: string): string | null {
+  if (!videoUrl.startsWith("/") || videoUrl.startsWith("//")) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(videoUrl, "http://openshorts-storage.invalid");
+  } catch {
+    return null;
+  }
+  if (parsed.origin !== "http://openshorts-storage.invalid"
+    || parsed.pathname !== "/api/storage/content"
+    || !parsed.searchParams.get("bucket")
+    || !parsed.searchParams.get("key")
+    || parsed.hash) {
+    return null;
+  }
+  const key = parsed.searchParams.get("key")!;
+  if (key.includes("\\") || key.includes("\0")
+    || key.split("/").some((part) => !part || part === "." || part === "..")) {
+    return null;
+  }
+  const storageBase = normalizeRemoteSourceOrigin(
+    process.env.RENDER_SOURCE_PROXY_STORAGE_BASE_URL?.trim() || "",
+  );
+  return storageBase ? `${storageBase}${parsed.pathname}${parsed.search}` : null;
+}
+
+function providerOrigins(): string[] {
+  return [
+    process.env.AWS_S3_PUBLIC_ENDPOINT_URL,
+    process.env.AWS_S3_PUBLIC_URL_BASE,
+    process.env.AWS_S3_ENDPOINT_URL,
+  ].flatMap((value) => {
+    if (!value?.trim()) return [];
+    try {
+      const endpoint = new URL(value.trim());
+      if ((endpoint.protocol !== "http:" && endpoint.protocol !== "https:")
+        || endpoint.username
+        || endpoint.password) {
+        return [];
+      }
+      return [endpoint.origin];
+    } catch {
+      return [];
+    }
+  });
 }
 
 function signedRemoteSourceUrl(videoUrl: string): string | null {
@@ -172,7 +215,7 @@ function signedRemoteSourceUrl(videoUrl: string): string | null {
     .filter((origin): origin is string => Boolean(origin));
   const allowedOrigins = configuredOrigins?.length
     ? configuredOrigins
-    : DEFAULT_REMOTE_SOURCE_ORIGINS;
+    : providerOrigins();
   if (!allowedOrigins.includes(parsed.origin)) return null;
 
   const hasSignature = [...parsed.searchParams.entries()].some(([name, value]) => {
@@ -216,7 +259,9 @@ export function prepareRangeProxy(options: RangeProxyOptions): Promise<RangeProx
     return Promise.resolve({ videoUrl, videoStartSeconds: Math.max(0, startSeconds || 0) });
   }
   const localSourcePath = localOutputPath(videoUrl, outputDir);
-  const remoteSourceUrl = localSourcePath ? null : signedRemoteSourceUrl(videoUrl);
+  const remoteSourceUrl = localSourcePath
+    ? null
+    : storageProxySourceUrl(videoUrl) || signedRemoteSourceUrl(videoUrl);
   const sourcePath = localSourcePath || remoteSourceUrl;
   if (!sourcePath) {
     return Promise.resolve({ videoUrl, videoStartSeconds: startSeconds });

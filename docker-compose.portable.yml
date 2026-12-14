@@ -29,6 +29,7 @@ services:
       RENDER_MAX_CONCURRENCY: ${RENDER_MAX_CONCURRENCY:-1}
       RENDER_CONCURRENCY: ${RENDER_CONCURRENCY:-2}
       RENDER_METRICS_URL: ${RENDER_METRICS_URL:-http://backend:8000/api/render-metrics}
+      RENDER_SOURCE_PROXY_STORAGE_BASE_URL: http://backend:8000
     restart: unless-stopped
     depends_on:
       - backend

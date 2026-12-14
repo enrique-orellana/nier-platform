@@ -47,7 +47,7 @@ const ProcessingAnimation = ({
       setIsYouTube(true);
       const videoId = getYouTubeId(media.payload);
       setVideoSrc(videoId);
-    } else if (media.type === "minio-object") {
+    } else if (media.type === "object-storage") {
       setIsYouTube(false);
       setVideoSrc(null);
     }
@@ -214,7 +214,7 @@ const ProcessingAnimation = ({
             loop
             playsInline
           />
-        ) : media?.type === "minio-object" ? (
+        ) : media?.type === "object-storage" ? (
           <div className="w-full h-full flex items-center justify-center bg-zinc-900 px-8 text-center">
             <div>
               <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full border border-primary/30 bg-primary/10 text-primary">
@@ -224,7 +224,7 @@ const ProcessingAnimation = ({
                 {media.payload?.key}
               </p>
               <p className="mt-1 text-xs text-zinc-500">
-                Selected MinIO source
+                Selected object storage source
               </p>
             </div>
           </div>

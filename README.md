@@ -39,7 +39,7 @@ under `openshorts/` by responsibility:
 | `openshorts/observability/` | Audit capture and video metrics |
 | `openshorts/rendering/` | Clip timelines, crop tracks, rendering, and output validation |
 | `openshorts/runtime/` | Runtime acceleration support |
-| `openshorts/storage/` | S3-compatible storage and source media access |
+| `openshorts/storage/` | Environment-selected S3 or Nextcloud storage and source media access |
 | `openshorts/subtitles/` | Subtitle generation, translation, and translation worker logic |
 | `openshorts/workflows/` | Editor workflow operations |
 
@@ -166,12 +166,15 @@ Navigate to **`http://localhost:18575`**
 3. **Local Editor**: refine generated clips and add edits
 4. **Performance**: review processing activity and publishing
 
-### SeaweedFS S3 storage
-The Docker Compose deployment uses the migrated SeaweedFS S3-compatible endpoint
-`http://seaweedfs-s3.192.168.50.2.nip.io:32380` and the `openshorts-media` bucket for
-generated media and source-object browsing. The old Kubernetes OpenShorts
-runtime has been removed; the files under `k8s/` remain only as legacy
-deployment references.
+### Storage provider
+OpenShorts requires `STORAGE_PROVIDER` in `.env`, set to exactly one of `s3` or
+`nextcloud`. That provider handles source uploads, the source library, generated
+media, and project artifacts. S3 uses the `AWS_S3_*` settings. Nextcloud uses a
+WebDAV URL and an app password. Generated media is streamed to the browser and
+renderer through the backend, which keeps the Nextcloud credentials server-side.
+Local disk is used only as temporary worker space while media is processed.
+OpenShorts has no end-user API authentication, so keep it on a trusted network
+or put an authentication layer in front of it before wider exposure.
 
 ---
 
@@ -185,7 +188,7 @@ deployment references.
 5. **Extract** — FFmpeg precise clip cutting
 6. **Reframe** — AI vertical cropping with subject tracking
 7. **Effects** — Subtitles, hooks, AI video effects
-8. **Publish** — S3 backup + Upload-Post social distribution
+8. **Publish** — selected storage provider + Upload-Post social distribution
 
 ## Tech Stack
 
@@ -194,7 +197,7 @@ deployment references.
 | Backend | Go control plane, Python JSON-lines ML/media worker, Codex CLI, google-genai, ultralytics (YOLOv8), mediapipe, opencv-python, yt-dlp, FFmpeg, httpx |
 | Frontend | React 18, Vite 4, Tailwind CSS 3.4 |
 | AI APIs | Configured AI provider, optional ElevenLabs dubbing |
-| Infrastructure | Docker + Docker Compose, AWS S3 |
+| Infrastructure | Docker + Docker Compose, S3-compatible or Nextcloud WebDAV storage |
 | Publishing | Upload-Post API (TikTok, Instagram, YouTube) |
 
 ---
@@ -204,18 +207,27 @@ deployment references.
 **Server-side (.env):**
 | Variable | Description |
 |----------|------------|
-| `AWS_ACCESS_KEY_ID` | S3 access key, including SeaweedFS |
-| `AWS_SECRET_ACCESS_KEY` | S3 secret key, including SeaweedFS |
+| `STORAGE_PROVIDER` | Required: `s3` or `nextcloud`; no provider is selected by default |
+| `AWS_ACCESS_KEY_ID` | S3-compatible provider access key |
+| `AWS_SECRET_ACCESS_KEY` | S3-compatible provider secret key |
 | `AWS_REGION` | Region label used for S3 signing and fallback URLs |
-| `AWS_S3_BUCKET` | Private bucket for clip backup |
-| `AWS_S3_PUBLIC_BUCKET` | Optional public media bucket |
-| `AWS_S3_ENDPOINT_URL` | Custom S3 endpoint, such as SeaweedFS |
+| `AWS_S3_BUCKET` | Bucket for generated media and project artifacts |
+| `AWS_S3_SOURCE_BUCKET` | Bucket for source videos and the source library |
+| `AWS_S3_ENDPOINT_URL` | S3 API endpoint supplied by the provider |
 | `AWS_S3_PUBLIC_URL_BASE` | Browser-facing base URL for public media links |
 | `AWS_S3_PUBLIC_ENDPOINT_URL` | Endpoint used to generate presigned URLs for public access |
-| `AWS_S3_FORCE_PATH_STYLE` | Force path-style URLs, recommended for SeaweedFS |
-| `MINIO_DOWNLOAD_MAX_CONCURRENCY` | Parallel multipart download workers (default: 16) |
-| `MINIO_DOWNLOAD_MULTIPART_THRESHOLD_MB` | File size at which multipart downloading starts (default: 32 MB) |
-| `MINIO_DOWNLOAD_MULTIPART_CHUNKSIZE_MB` | Size of each multipart download chunk (default: 64 MB) |
+| `AWS_S3_FORCE_PATH_STYLE` | Use path-style requests (default `true`; set `false` if the provider requires virtual-host URLs) |
+| `OBJECT_STORAGE_DOWNLOAD_MAX_CONCURRENCY` | Parallel multipart download workers (default: 16) |
+| `OBJECT_STORAGE_DOWNLOAD_MULTIPART_THRESHOLD_MB` | File size at which multipart downloading starts (default: 32 MB) |
+| `OBJECT_STORAGE_DOWNLOAD_MULTIPART_CHUNKSIZE_MB` | Size of each multipart download chunk (default: 64 MB) |
+| `OBJECT_STORAGE_VIDEO_CACHE_CONTROL` | Cache policy for uploaded video artifacts |
+| `NEXTCLOUD_WEBDAV_URL` | Nextcloud user's WebDAV root ending in `/remote.php/dav/files/<username>` |
+| `NEXTCLOUD_USERNAME` | Nextcloud account used by OpenShorts |
+| `NEXTCLOUD_APP_PASSWORD` | Nextcloud app password used by OpenShorts |
+| `NEXTCLOUD_CA_CERT` | Optional PEM CA certificate for a private authority; use literal `\n` line separators and wrap the one-line value in single quotes in `.env` |
+| `NEXTCLOUD_ROOT_PATH` | Folder under the WebDAV root that contains the app folders (default: `Apps`) |
+| `NEXTCLOUD_ARTIFACT_FOLDER` | Folder for generated media and project artifacts |
+| `NEXTCLOUD_SOURCE_FOLDER` | Folder for uploaded source videos and the source library |
 | `MAX_CONCURRENT_JOBS` | Concurrent processing limit (default: 5) |
 | `OPENSHORTS_CODEX_AUTH_FILE` | Optional path for the installation-scoped Codex credential file |
 | `CODEX_MODEL` | Optional Codex model override (default: `gpt-6-luna`) |

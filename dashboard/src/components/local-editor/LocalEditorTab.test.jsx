@@ -1248,7 +1248,7 @@ describe("LocalEditorTab", () => {
   it("hides unavailable local-only controls for streamed project clips", async () => {
     render(
       <LocalEditorTab
-        initialVideoUrl="https://minio.example/project.mp4"
+        initialVideoUrl="https://storage.example/project.mp4"
         initialVideoName="project.mp4"
         initialProjectId="job-1"
         initialClipIndex={0}

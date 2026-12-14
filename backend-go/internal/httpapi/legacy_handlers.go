@@ -31,7 +31,7 @@ func (s *Server) legacyJSONRouteWithExtras(action string, extras map[string]any)
 		for key, value := range extras {
 			payload[key] = value
 		}
-		if action == "minio_objects" {
+		if action == "storage_objects" {
 			payload["search"] = r.URL.Query().Get("search")
 			payload["limit"] = r.URL.Query().Get("limit")
 			payload["continuation_token"] = r.URL.Query().Get("continuation_token")

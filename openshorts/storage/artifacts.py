@@ -1,15 +1,14 @@
 import os
 import json
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 from dotenv import load_dotenv
 load_dotenv()
-import boto3
-from botocore.exceptions import ClientError
-from botocore.config import Config
 from boto3.s3.transfer import TransferConfig
 import logging
 from openshorts.rendering.video_output_validation import validate_clip_output
 from openshorts.observability.audit_capture import get_audit_emitter
+from openshorts.storage.provider import get_storage_provider, load_storage_selection
+from openshorts.storage.s3_config import get_s3_settings
 
 # Configure silent logging for boto3 and botocore
 logging.getLogger('boto3').setLevel(logging.CRITICAL)
@@ -19,43 +18,25 @@ logging.getLogger('s3transfer').setLevel(logging.CRITICAL)
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
 
-def _get_s3_endpoint_url():
-    endpoint_url = os.environ.get("AWS_S3_ENDPOINT_URL", "").strip()
-    return endpoint_url or None
-
-def _get_public_s3_endpoint_url():
-    endpoint_url = os.environ.get("AWS_S3_PUBLIC_ENDPOINT_URL", "").strip()
-    if endpoint_url:
-        return endpoint_url
-    return _get_s3_endpoint_url()
-
-def _force_path_style():
-    value = os.environ.get("AWS_S3_FORCE_PATH_STYLE", "false").strip().lower()
-    return value in ("1", "true", "yes", "on")
-
-def upload_file_to_s3(file_path, bucket_name, s3_key):
+def upload_file_to_storage(file_path, bucket_name, object_key):
     """
-    Upload a file to an S3 bucket silently.
+    Upload a file through the selected storage provider.
     """
-    access_key = os.environ.get('AWS_ACCESS_KEY_ID')
-    secret_key = os.environ.get('AWS_SECRET_ACCESS_KEY')
-    region = os.environ.get('AWS_REGION', 'eu-west-3')
-    endpoint_url = _get_s3_endpoint_url()
-    audit_url = endpoint_url or f"https://s3.{region}.amazonaws.com/{bucket_name}/{s3_key}"
+    settings = get_s3_settings() if load_storage_selection().provider == "s3" else None
+    audit_url = (
+        settings.endpoint_url or f"https://s3.{settings.region}.amazonaws.com/{bucket_name}/{object_key}"
+        if settings
+        else os.environ.get("NEXTCLOUD_WEBDAV_URL", "")
+    )
     audit = get_audit_emitter()
     audit_event_id = audit.start_request(
         name="artifact.upload",
         url=audit_url,
         method="PUT",
         binary=True,
-        metadata={"bucket": bucket_name, "key": s3_key},
+        metadata={"bucket": bucket_name, "key": object_key},
     )
 
-    if not access_key or not secret_key:
-        audit.finish_request(audit_event_id, status="failed", error="S3 credentials are not configured", binary=True)
-        return False
-
-    s3_client = _make_s3_client(access_key, secret_key, region, endpoint_url)
     try:
         import mimetypes
         content_type, _ = mimetypes.guess_type(file_path)
@@ -64,18 +45,13 @@ def upload_file_to_s3(file_path, bucket_name, s3_key):
         elif not content_type:
             content_type = 'application/octet-stream'
             
-        extra_args = {'ContentType': content_type}
-        if content_type.startswith('video/'):
-            extra_args['CacheControl'] = os.environ.get(
-                'MINIO_VIDEO_CACHE_CONTROL',
-                'public, max-age=31536000, immutable',
-            )
-
-        s3_client.upload_file(
-            file_path, 
-            bucket_name, 
-            s3_key,
-            ExtraArgs=extra_args,
+        cache_control = settings.video_cache_control if settings and content_type.startswith("video/") else ""
+        get_storage_provider().upload_file(
+            bucket_name,
+            object_key,
+            file_path,
+            content_type,
+            cache_control=cache_control,
         )
         audit.finish_request(
             audit_event_id,
@@ -84,94 +60,39 @@ def upload_file_to_s3(file_path, bucket_name, s3_key):
             binary=True,
         )
         return True
-    except ClientError as error:
-        audit.finish_request(audit_event_id, status="failed", error=str(error), binary=True)
-        return False
     except Exception as error:
         audit.finish_request(audit_event_id, status="failed", error=str(error), binary=True)
         return False
 
 
-import json
 import time as time_module
+from datetime import datetime
 
 # Simple in-memory cache for gallery clips
 _clips_cache = {
     "data": None,
     "timestamp": 0
 }
-def _make_s3_client(access_key, secret_key, region, endpoint_url=None):
-    client_kwargs = {
-        "aws_access_key_id": access_key,
-        "aws_secret_access_key": secret_key,
-        "region_name": region,
-    }
-    if endpoint_url:
-        client_kwargs["endpoint_url"] = endpoint_url
-    client_kwargs["config"] = Config(
-        signature_version="s3v4",
-        s3={
-            "addressing_style": "path" if endpoint_url or _force_path_style() else "auto",
-        },
-    )
-    return boto3.client("s3", **client_kwargs)
-
 CACHE_TTL_SECONDS = 300  # 5 minutes
 
-def get_s3_client():
-    """Returns an authenticated S3 client."""
-    access_key = os.environ.get('AWS_ACCESS_KEY_ID')
-    secret_key = os.environ.get('AWS_SECRET_ACCESS_KEY')
-    region = os.environ.get('AWS_REGION', 'eu-west-3')
-    endpoint_url = _get_s3_endpoint_url()
-
-    if not access_key or not secret_key:
-        return None
-
-    return _make_s3_client(access_key, secret_key, region, endpoint_url)
-
-
-def _positive_env_int(name, default):
-    try:
-        value = int(os.environ.get(name, str(default)))
-    except (TypeError, ValueError):
-        return default
-    return max(1, value)
-
-
 def get_s3_download_config():
-    """Return bounded multipart settings for large MinIO/S3 downloads."""
+    """Return bounded multipart settings for S3-compatible downloads."""
     megabyte = 1024 * 1024
+    settings = get_s3_settings()
     return TransferConfig(
-        multipart_threshold=(
-            _positive_env_int("MINIO_DOWNLOAD_MULTIPART_THRESHOLD_MB", 32) * megabyte
-        ),
-        multipart_chunksize=(
-            _positive_env_int("MINIO_DOWNLOAD_MULTIPART_CHUNKSIZE_MB", 64) * megabyte
-        ),
-        max_concurrency=_positive_env_int("MINIO_DOWNLOAD_MAX_CONCURRENCY", 16),
+        multipart_threshold=settings.download_multipart_threshold_mb * megabyte,
+        multipart_chunksize=settings.download_multipart_chunksize_mb * megabyte,
+        max_concurrency=settings.download_max_concurrency,
         use_threads=True,
     )
 
 
-def generate_presigned_url(bucket_name, object_key, expiration=3600):
-    """Generate a presigned URL to share an S3 object."""
-    access_key = os.environ.get('AWS_ACCESS_KEY_ID')
-    secret_key = os.environ.get('AWS_SECRET_ACCESS_KEY')
-    region = os.environ.get('AWS_REGION', 'eu-west-3')
-    endpoint_url = _get_public_s3_endpoint_url()
-
-    if not access_key or not secret_key:
-        return None
+def generate_storage_url(bucket_name, object_key, expiration=3600):
+    """Return a browser URL for an object from the selected provider."""
     try:
-        s3_client = _make_s3_client(access_key, secret_key, region, endpoint_url)
-        response = s3_client.generate_presigned_url('get_object',
-                                                    Params={'Bucket': bucket_name,
-                                                            'Key': object_key},
-                                                    ExpiresIn=expiration)
-        return response
-    except ClientError as e:
-        logger.error(e)
+        return get_storage_provider().direct_url(bucket_name, object_key, expiration)
+    except Exception as error:
+        logger.error("Could not create storage URL: %s", error)
         return None
 
 
@@ -181,21 +102,23 @@ def resolve_clip_video_url(bucket_name, job_id, base_name, clip, clip_index):
     if stored_url.startswith(("http://", "https://")):
         clip_filename = os.path.basename(urlparse(stored_url).path)
     else:
-        clip_filename = os.path.basename(stored_url.split("?")[0].split("#")[0])
+        parsed_stored_url = urlparse(stored_url)
+        stored_key = parse_qs(parsed_stored_url.query).get("key", [""])[0]
+        clip_filename = os.path.basename(stored_key or parsed_stored_url.path)
     if not clip_filename:
         clip_filename = f"{base_name}_clip_{clip_index + 1}.mp4"
 
     clip_id = str(clip.get("render_job_id") or job_id)
     clip_key = artifact_object_key(job_id, clip_filename, clip_id=clip_id)
-    return generate_presigned_url(bucket_name, clip_key, expiration=7200) or stored_url
+    return generate_storage_url(bucket_name, clip_key, expiration=7200) or stored_url
 
 def list_all_clips(bucket_name=None, limit=50, force_refresh=False):
     """
-    List recent clips from the S3 bucket by finding metadata files.
+    List recent clips from the artifact folder by finding metadata files.
     Returns a list of dicts containing clip info and signed URLs.
     
     Args:
-        bucket_name: S3 bucket name (defaults to AWS_S3_BUCKET env var)
+        bucket_name: provider bucket/folder name (defaults to configured artifact storage)
         limit: Maximum number of clips to return (default 50 for speed)
         force_refresh: If True, bypass cache
     """
@@ -209,10 +132,13 @@ def list_all_clips(bucket_name=None, limit=50, force_refresh=False):
             return cached[:limit] if limit else cached
     
     if not bucket_name:
-        bucket_name = os.environ.get('AWS_S3_BUCKET', 'my-clips-bucket')
+        bucket_name = load_storage_selection().artifact_bucket
 
-    s3_client = get_s3_client()
-    if not s3_client:
+    if not bucket_name:
+        return []
+
+    storage_client = get_storage_provider()
+    if not storage_client:
         return []
 
     all_clips = []
@@ -221,18 +147,24 @@ def list_all_clips(bucket_name=None, limit=50, force_refresh=False):
         # List all objects in bucket
         # Note: For very large buckets, pagination is needed. 
         # Assuming reasonable size for now, but adding continuation token support is best practice.
-        paginator = s3_client.get_paginator('list_objects_v2')
-        pages = paginator.paginate(Bucket=bucket_name)
-
         metadata_files = []
-        for page in pages:
-            if 'Contents' in page:
-                for obj in page['Contents']:
-                    if obj['Key'].endswith('_metadata.json'):
-                         metadata_files.append(obj)
+        continuation_token = None
+        while True:
+            page = storage_client.list_objects(bucket_name, continuation_token=continuation_token)
+            metadata_files.extend(
+                obj for obj in page["Contents"] if str(obj.get("Key", "")).endswith("_metadata.json")
+            )
+            if not page["IsTruncated"]:
+                break
+            continuation_token = page["NextContinuationToken"]
+            if not continuation_token:
+                break
         
         # Sort metadata by LastModified (newest first)
-        metadata_files.sort(key=lambda x: x['LastModified'], reverse=True)
+        metadata_files.sort(
+            key=lambda item: item["LastModified"].timestamp() if item.get("LastModified") else 0,
+            reverse=True,
+        )
 
         for meta_obj in metadata_files:
             key = meta_obj['Key']
@@ -240,7 +172,7 @@ def list_all_clips(bucket_name=None, limit=50, force_refresh=False):
             
             # Read metadata content
             try:
-                obj_resp = s3_client.get_object(Bucket=bucket_name, Key=key)
+                obj_resp = storage_client.get_object(bucket_name, key)
                 content = obj_resp['Body'].read().decode('utf-8')
                 data = json.loads(content)
                 
@@ -272,7 +204,7 @@ def list_all_clips(bucket_name=None, limit=50, force_refresh=False):
                             "title": clip.get('video_title_for_youtube_short', 'Untitled Clip'),
                             "tiktok_desc": clip.get('video_description_for_tiktok', ''),
                             "insta_desc": clip.get('video_description_for_instagram', ''),
-                            "created_at": meta_obj['LastModified'].isoformat(),
+                            "created_at": meta_obj['LastModified'].isoformat() if meta_obj.get("LastModified") else None,
                             "duration": clip.get('end', 0) - clip.get('start', 0)
                         }
 
@@ -304,7 +236,7 @@ def list_all_clips(bucket_name=None, limit=50, force_refresh=False):
                 continue
 
     except Exception as e:
-        logger.error(f"Error listing bucket: {e}")
+        logger.error(f"Error listing storage objects: {e}")
         return []
     
     # Update cache with full results (keep for pagination later)
@@ -364,7 +296,9 @@ def upload_job_artifacts(directory, job_id, excluded_paths=None, include_paths=N
     """
     Upload all generated clips and metadata for a job to S3.
     """
-    bucket_name = os.environ.get('AWS_S3_BUCKET', 'my-clips-bucket')
+    bucket_name = load_storage_selection().artifact_bucket
+    if not bucket_name:
+        return False
     
     if not os.path.exists(directory):
         return False
@@ -414,7 +348,7 @@ def upload_job_artifacts(directory, job_id, excluded_paths=None, include_paths=N
                     continue
             s3_key = artifact_object_key(job_id, relative_name, clip_id=clip_id)
             eligible_count += 1
-            if not upload_file_to_s3(file_path, bucket_name, s3_key):
+            if not upload_file_to_storage(file_path, bucket_name, s3_key):
                 all_uploaded = False
 
     return eligible_count > 0 and all_uploaded
@@ -422,19 +356,20 @@ def upload_job_artifacts(directory, job_id, excluded_paths=None, include_paths=N
 
 def hydrate_job_artifacts(directory, job_id):
     """Restore a job's media/metadata into its temporary worker directory."""
-    bucket_name = os.environ.get("AWS_S3_BUCKET", "").strip()
+    bucket_name = load_storage_selection().artifact_bucket
     job_id = str(job_id or "").strip()
-    client = get_s3_client()
+    client = get_storage_provider()
     if not bucket_name or not job_id or not client:
         return 0
 
     output_path = os.path.abspath(directory)
     os.makedirs(output_path, exist_ok=True)
     hydrated = 0
-    paginator = client.get_paginator("list_objects_v2")
     seen_keys = set()
     for prefix in (f"{job_id}/master/",):
-        for page in paginator.paginate(Bucket=bucket_name, Prefix=prefix):
+        token = None
+        while True:
+            page = client.list_objects(bucket_name, prefix=prefix, continuation_token=token)
             for item in page.get("Contents", []):
                 key = str(item.get("Key") or "")
                 if key in seen_keys:
@@ -449,13 +384,13 @@ def hydrate_job_artifacts(directory, job_id):
                 if os.path.isfile(destination) and os.path.getsize(destination) > 0:
                     continue
                 os.makedirs(os.path.dirname(destination), exist_ok=True)
-                client.download_file(
-                    bucket_name,
-                    key,
-                    destination,
-                    Config=get_s3_download_config(),
-                )
+                client.download_file(bucket_name, key, destination, config=get_s3_download_config() if load_storage_selection().provider == "s3" else None)
                 hydrated += 1
+            if not page["IsTruncated"]:
+                break
+            token = page["NextContinuationToken"]
+            if not token:
+                break
     return hydrated
 
 
@@ -463,14 +398,14 @@ def delete_job_artifacts(job_id):
     """
     Delete all generated clips and metadata for a job from S3.
     """
-    bucket_name = os.environ.get('AWS_S3_BUCKET', 'my-clips-bucket')
-    s3_client = get_s3_client()
-    if not s3_client:
+    bucket_name = load_storage_selection().artifact_bucket
+    storage_client = get_storage_provider()
+    if not storage_client:
         return 0
 
     prefix = f"{job_id}/"
     try:
-        deleted = _delete_objects_with_prefix(s3_client, bucket_name, prefix)
+        deleted = storage_client.delete_prefix(bucket_name, prefix)
         # Invalidate clips cache
         global _clips_cache
         _clips_cache["data"] = None

@@ -48,7 +48,7 @@ class ManifestTests(unittest.TestCase):
             self.assertEqual(asset["sha256"], hashlib.sha256(b"source-bytes").hexdigest())
             self.assertEqual(asset["relative_path"], "source.mp4")
 
-    def test_remote_asset_keeps_minio_reference_without_local_project_copy(self):
+    def test_remote_asset_keeps_storage_reference_without_local_project_copy(self):
         with tempfile.TemporaryDirectory() as root:
             source = Path(root) / "source.bin"
             source.write_bytes(b"remote-source")

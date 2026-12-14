@@ -18,10 +18,10 @@ const formatDate = (value) => {
   return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
 };
 
-export default function MinioObjectPicker({ selected, onSelect }) {
+export default function ObjectStoragePicker({ selected, onSelect }) {
   const [search, setSearch] = useState("");
   const [objects, setObjects] = useState([]);
-  const [bucket, setBucket] = useState("youtube-downloads");
+  const [bucket, setBucket] = useState("Source bucket");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [reloadToken, setReloadToken] = useState(0);
@@ -34,18 +34,20 @@ export default function MinioObjectPicker({ selected, onSelect }) {
       try {
         const query = new URLSearchParams({ search, limit: "50" });
         const response = await fetch(
-          getApiUrl(`/api/minio/objects?${query.toString()}`),
+          getApiUrl(`/api/storage/objects?${query.toString()}`),
           { signal: controller.signal },
         );
         const payload = await response.json().catch(() => ({}));
         if (!response.ok)
-          throw new Error(payload.detail || "Could not load MinIO objects.");
-        setBucket(payload.bucket || "youtube-downloads");
+          throw new Error(
+            payload.detail || "Could not load files from storage.",
+          );
+        setBucket(payload.bucket || "Source bucket");
         setObjects(Array.isArray(payload.objects) ? payload.objects : []);
       } catch (fetchError) {
         if (fetchError.name !== "AbortError") {
           setObjects([]);
-          setError(fetchError.message || "Could not load MinIO objects.");
+          setError(fetchError.message || "Could not load files from storage.");
         }
       } finally {
         if (!controller.signal.aborted) setLoading(false);
@@ -82,7 +84,7 @@ export default function MinioObjectPicker({ selected, onSelect }) {
         />
         <Input
           type="search"
-          aria-label="Search MinIO objects"
+          aria-label="Search stored files"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
           placeholder="Search objects by name or path"
@@ -96,7 +98,7 @@ export default function MinioObjectPicker({ selected, onSelect }) {
 
       {!loading && error && (
         <div className="rounded-md border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
-          <p>Could not load MinIO objects: {error}</p>
+          <p>Could not load files from storage: {error}</p>
           <Button
             variant="ghost"
             size="sm"
@@ -111,7 +113,7 @@ export default function MinioObjectPicker({ selected, onSelect }) {
 
       {!loading && !error && objects.length === 0 && (
         <p className="rounded-md border border-dashed border-border bg-muted/20 p-4 text-sm text-muted-foreground">
-          No MinIO objects match this search.
+          No stored files match this search.
         </p>
       )}
 

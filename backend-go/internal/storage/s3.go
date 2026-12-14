@@ -1,10 +1,11 @@
-package integrations
+package storage
 
 import (
 	"bytes"
 	"context"
 	"crypto/md5"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -18,6 +19,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"github.com/aws/smithy-go"
 	"github.com/aws/smithy-go/middleware"
 	smithyhttp "github.com/aws/smithy-go/transport/http"
 )
@@ -29,7 +31,7 @@ type S3API interface {
 	PutObject(context.Context, *s3.PutObjectInput, ...func(*s3.Options)) (*s3.PutObjectOutput, error)
 }
 
-type S3Config struct {
+type S3CompatibleConfig struct {
 	Endpoint       string
 	Region         string
 	AccessKey      string
@@ -54,12 +56,37 @@ type SourceObjectPage struct {
 	NextContinuationToken string         `json:"next_continuation_token,omitempty"`
 }
 
-type S3Store struct {
+type S3CompatibleStore struct {
 	Client        S3API
 	Bucket        string
 	SourceBucket  string
 	Presigner     *s3.PresignClient
 	PublicURLBase string
+}
+
+func (s *S3CompatibleStore) Configured() bool {
+	return s != nil && s.Client != nil && (s.Bucket != "" || s.SourceBucket != "")
+}
+
+func (s *S3CompatibleStore) ArtifactBucket() string {
+	if s == nil {
+		return ""
+	}
+	return s.Bucket
+}
+
+func (s *S3CompatibleStore) SourceBucketName() string {
+	if s == nil {
+		return ""
+	}
+	return s.SourceBucket
+}
+
+func (s *S3CompatibleStore) PublicURLBaseValue() string {
+	if s == nil {
+		return ""
+	}
+	return s.PublicURLBase
 }
 
 type contentMD5Middleware struct{}
@@ -93,9 +120,9 @@ func addContentMD5Middleware(stack *middleware.Stack) error {
 	return stack.Finalize.Insert(&contentMD5Middleware{}, "Signing", middleware.Before)
 }
 
-func NewS3Store(ctx context.Context, config S3Config) (*S3Store, error) {
+func NewS3CompatibleStore(ctx context.Context, config S3CompatibleConfig) (*S3CompatibleStore, error) {
 	if config.Region == "" {
-		config.Region = "us-east-1"
+		config.Region = "eu-west-3"
 	}
 	options := []func(*awsconfig.LoadOptions) error{awsconfig.WithRegion(config.Region)}
 	if config.AccessKey != "" || config.SecretKey != "" {
@@ -121,7 +148,7 @@ func NewS3Store(ctx context.Context, config S3Config) (*S3Store, error) {
 			options.BaseEndpoint = aws.String(publicEndpoint)
 		}
 	})
-	return &S3Store{
+	return &S3CompatibleStore{
 		Client:        client,
 		Bucket:        config.Bucket,
 		SourceBucket:  config.SourceBucket,
@@ -130,7 +157,7 @@ func NewS3Store(ctx context.Context, config S3Config) (*S3Store, error) {
 	}, nil
 }
 
-func (s *S3Store) DirectObjectURL(ctx context.Context, key string, expiration time.Duration) (string, error) {
+func (s *S3CompatibleStore) DirectObjectURL(ctx context.Context, key string, expiration time.Duration) (string, error) {
 	if s.Bucket == "" || key == "" {
 		return "", fmt.Errorf("S3 object identity is required")
 	}
@@ -155,7 +182,7 @@ func (s *S3Store) DirectObjectURL(ctx context.Context, key string, expiration ti
 	return "", fmt.Errorf("S3 public endpoint is not configured")
 }
 
-func (s *S3Store) DirectDownloadURL(ctx context.Context, key, filename string, expiration time.Duration) (string, error) {
+func (s *S3CompatibleStore) DirectDownloadURL(ctx context.Context, key, filename string, expiration time.Duration) (string, error) {
 	if s.Bucket == "" || key == "" || filename == "" {
 		return "", fmt.Errorf("S3 download object identity is required")
 	}
@@ -179,7 +206,7 @@ func (s *S3Store) DirectDownloadURL(ctx context.Context, key, filename string, e
 	return s.DirectObjectURL(ctx, key, expiration)
 }
 
-func (s *S3Store) ReadObject(ctx context.Context, key string) ([]byte, error) {
+func (s *S3CompatibleStore) ReadObject(ctx context.Context, key string) ([]byte, error) {
 	if s.Client == nil || s.Bucket == "" || key == "" {
 		return nil, fmt.Errorf("S3 object store is not configured")
 	}
@@ -194,7 +221,48 @@ func (s *S3Store) ReadObject(ctx context.Context, key string) ([]byte, error) {
 	return io.ReadAll(object.Body)
 }
 
-func (s *S3Store) WriteObject(ctx context.Context, key string, contents []byte, contentType string) error {
+func (s *S3CompatibleStore) OpenObject(ctx context.Context, bucket, key string) (io.ReadCloser, int64, string, error) {
+	content, err := s.OpenObjectWithRange(ctx, bucket, key, "")
+	return content.Body, content.Length, content.ContentType, err
+}
+
+func (s *S3CompatibleStore) OpenObjectWithRange(ctx context.Context, bucket, key, rangeHeader string) (ObjectContent, error) {
+	if s.Client == nil || key == "" {
+		return ObjectContent{}, fmt.Errorf("S3 object store is not configured")
+	}
+	if bucket != s.Bucket && bucket != s.SourceBucket {
+		return ObjectContent{}, fmt.Errorf("invalid S3 bucket")
+	}
+	if err := ValidateObjectKey(key); err != nil {
+		return ObjectContent{}, err
+	}
+	input := &s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)}
+	if rangeHeader != "" {
+		input.Range = aws.String(rangeHeader)
+	}
+	object, err := s.Client.GetObject(ctx, input)
+	if err != nil {
+		var apiError smithy.APIError
+		if errors.As(err, &apiError) {
+			code := strings.ToLower(apiError.ErrorCode())
+			if code == "nosuchkey" || code == "notfound" || code == "no such key" {
+				return ObjectContent{}, fmt.Errorf("%w: %s", ErrObjectNotFound, key)
+			}
+		}
+		return ObjectContent{}, err
+	}
+	length := int64(-1)
+	if object.ContentLength != nil {
+		length = *object.ContentLength
+	}
+	status := 200
+	if aws.ToString(object.ContentRange) != "" {
+		status = 206
+	}
+	return ObjectContent{Body: object.Body, Length: length, ContentType: aws.ToString(object.ContentType), ContentRange: aws.ToString(object.ContentRange), StatusCode: status}, nil
+}
+
+func (s *S3CompatibleStore) WriteObject(ctx context.Context, key string, contents []byte, contentType string) error {
 	if s.Client == nil || s.Bucket == "" || key == "" {
 		return fmt.Errorf("S3 object store is not configured")
 	}
@@ -207,9 +275,17 @@ func (s *S3Store) WriteObject(ctx context.Context, key string, contents []byte, 
 	return err
 }
 
-func (s *S3Store) UploadFile(ctx context.Context, key, sourcePath, contentType string) error {
-	if s.Client == nil || s.Bucket == "" || key == "" || sourcePath == "" {
-		return fmt.Errorf("S3 file upload is not configured")
+func (s *S3CompatibleStore) UploadFile(ctx context.Context, key, sourcePath, contentType string) error {
+	return s.uploadFile(ctx, s.Bucket, key, sourcePath, contentType)
+}
+
+func (s *S3CompatibleStore) UploadSourceFile(ctx context.Context, key, sourcePath, contentType string) error {
+	return s.uploadFile(ctx, s.SourceBucket, key, sourcePath, contentType)
+}
+
+func (s *S3CompatibleStore) uploadFile(ctx context.Context, bucket, key, sourcePath, contentType string) error {
+	if s.Client == nil || bucket == "" || key == "" || sourcePath == "" {
+		return fmt.Errorf("S3-compatible file upload is not configured")
 	}
 	file, err := os.Open(sourcePath)
 	if err != nil {
@@ -217,7 +293,7 @@ func (s *S3Store) UploadFile(ctx context.Context, key, sourcePath, contentType s
 	}
 	defer file.Close()
 	_, err = s.Client.PutObject(ctx, &s3.PutObjectInput{
-		Bucket:      aws.String(s.Bucket),
+		Bucket:      aws.String(bucket),
 		Key:         aws.String(key),
 		Body:        file,
 		ContentType: aws.String(contentType),
@@ -225,7 +301,7 @@ func (s *S3Store) UploadFile(ctx context.Context, key, sourcePath, contentType s
 	return err
 }
 
-func (s *S3Store) ListSourceObjects(ctx context.Context, search string, limit int, continuation string) (SourceObjectPage, error) {
+func (s *S3CompatibleStore) ListSourceObjects(ctx context.Context, search string, limit int, continuation string) (SourceObjectPage, error) {
 	if s.Client == nil || s.SourceBucket == "" {
 		return SourceObjectPage{}, fmt.Errorf("S3 source store is not configured")
 	}
@@ -262,6 +338,7 @@ func (s *S3Store) ListSourceObjects(ctx context.Context, search string, limit in
 			}
 		}
 		if !aws.ToBool(output.IsTruncated) || output.NextContinuationToken == nil {
+			token = ""
 			break
 		}
 		token = aws.ToString(output.NextContinuationToken)
@@ -275,7 +352,7 @@ func (s *S3Store) ListSourceObjects(ctx context.Context, search string, limit in
 	return page, nil
 }
 
-func (s *S3Store) DeletePrefix(ctx context.Context, prefix string) (int, error) {
+func (s *S3CompatibleStore) DeletePrefix(ctx context.Context, prefix string) (int, error) {
 	if s.Client == nil || s.Bucket == "" {
 		return 0, fmt.Errorf("S3 store is not configured")
 	}
@@ -311,9 +388,9 @@ func (s *S3Store) DeletePrefix(ctx context.Context, prefix string) (int, error) 
 	return deleted, nil
 }
 
-func (s *S3Store) DeleteObjects(ctx context.Context, keys ...string) (int, error) {
+func (s *S3CompatibleStore) DeleteObjects(ctx context.Context, keys ...string) (int, error) {
 	if s.Client == nil || s.Bucket == "" {
-		return 0, fmt.Errorf("S3 store is not configured")
+		return 0, fmt.Errorf("S3-compatible storage is not configured")
 	}
 	identifiers := make([]types.ObjectIdentifier, 0, len(keys))
 	for _, key := range keys {
@@ -337,7 +414,7 @@ func (s *S3Store) DeleteObjects(ctx context.Context, keys ...string) (int, error
 		}
 		if len(response.Errors) > 0 {
 			first := response.Errors[0]
-			return deleted, fmt.Errorf("S3 delete failed for %q: %s", aws.ToString(first.Key), aws.ToString(first.Message))
+			return deleted, fmt.Errorf("S3-compatible delete failed for %q: %s", aws.ToString(first.Key), aws.ToString(first.Message))
 		}
 		deleted += len(response.Deleted)
 		identifiers = identifiers[batchSize:]
@@ -345,7 +422,7 @@ func (s *S3Store) DeleteObjects(ctx context.Context, keys ...string) (int, error
 	return deleted, nil
 }
 
-func (s *S3Store) DownloadSourceObject(ctx context.Context, bucket, key, destination string, maxBytes int64) error {
+func (s *S3CompatibleStore) DownloadSourceObject(ctx context.Context, bucket, key, destination string, maxBytes int64) error {
 	if s.Client == nil || s.SourceBucket == "" {
 		return fmt.Errorf("S3 source store is not configured")
 	}
@@ -355,11 +432,11 @@ func (s *S3Store) DownloadSourceObject(ctx context.Context, bucket, key, destina
 	return s.downloadObject(ctx, s.SourceBucket, key, destination, maxBytes)
 }
 
-func (s *S3Store) DownloadJobSourceArtifact(ctx context.Context, jobID, destination string, maxBytes int64) error {
+func (s *S3CompatibleStore) DownloadJobSourceArtifact(ctx context.Context, jobID, destination string, maxBytes int64) error {
 	return s.DownloadJobMasterArtifact(ctx, jobID, "source.mp4", destination, maxBytes)
 }
 
-func (s *S3Store) DownloadJobMasterArtifact(ctx context.Context, jobID, filename, destination string, maxBytes int64) error {
+func (s *S3CompatibleStore) DownloadJobMasterArtifact(ctx context.Context, jobID, filename, destination string, maxBytes int64) error {
 	if s.Client == nil || s.Bucket == "" || jobID == "" || strings.Contains(jobID, "/") || strings.Contains(jobID, "\\") || strings.Contains(jobID, "..") {
 		return fmt.Errorf("invalid job source artifact")
 	}
@@ -370,7 +447,7 @@ func (s *S3Store) DownloadJobMasterArtifact(ctx context.Context, jobID, filename
 	return s.downloadObject(ctx, s.Bucket, path.Join(jobID, "master", cleanFilename), destination, maxBytes)
 }
 
-func (s *S3Store) downloadObject(ctx context.Context, bucket, key, destination string, maxBytes int64) error {
+func (s *S3CompatibleStore) downloadObject(ctx context.Context, bucket, key, destination string, maxBytes int64) error {
 	output, err := s.Client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
 	if err != nil {
 		return err

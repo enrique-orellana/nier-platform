@@ -103,8 +103,8 @@ $ExplicitConfigEnvFile = [System.Environment]::GetEnvironmentVariable("OPENSHORT
 $ExplicitProfile = [System.Environment]::GetEnvironmentVariable("OPENSHORTS_ENV_PROFILE")
 $ExplicitAiBaseUrl = [System.Environment]::GetEnvironmentVariable("OPENSHORTS_AI_BASE_URL")
 $ExplicitViteAiBaseUrl = [System.Environment]::GetEnvironmentVariable("OPENSHORTS_VITE_AI_BASE_URL")
-$ExplicitS3PublicUrlBase = [System.Environment]::GetEnvironmentVariable("OPENSHORTS_S3_PUBLIC_URL_BASE")
-$ExplicitS3PublicEndpointUrl = [System.Environment]::GetEnvironmentVariable("OPENSHORTS_S3_PUBLIC_ENDPOINT_URL")
+$ExplicitS3PublicUrlBase = [System.Environment]::GetEnvironmentVariable("AWS_S3_PUBLIC_URL_BASE")
+$ExplicitS3PublicEndpointUrl = [System.Environment]::GetEnvironmentVariable("AWS_S3_PUBLIC_ENDPOINT_URL")
 
 $Profile = if ($Profile) { $Profile } elseif ($ExplicitProfile) { $ExplicitProfile } else { "" }
 
@@ -130,8 +130,8 @@ if ($ExplicitConfigEnvFile) { Set-Item -Path "Env:OPENSHORTS_CONFIG_ENV_FILE" -V
 if ($ExplicitProfile) { Set-Item -Path "Env:OPENSHORTS_ENV_PROFILE" -Value $ExplicitProfile }
 if ($ExplicitAiBaseUrl) { Set-Item -Path "Env:OPENSHORTS_AI_BASE_URL" -Value $ExplicitAiBaseUrl }
 if ($ExplicitViteAiBaseUrl) { Set-Item -Path "Env:OPENSHORTS_VITE_AI_BASE_URL" -Value $ExplicitViteAiBaseUrl }
-if ($ExplicitS3PublicUrlBase) { Set-Item -Path "Env:OPENSHORTS_S3_PUBLIC_URL_BASE" -Value $ExplicitS3PublicUrlBase }
-if ($ExplicitS3PublicEndpointUrl) { Set-Item -Path "Env:OPENSHORTS_S3_PUBLIC_ENDPOINT_URL" -Value $ExplicitS3PublicEndpointUrl }
+if ($ExplicitS3PublicUrlBase) { Set-Item -Path "Env:AWS_S3_PUBLIC_URL_BASE" -Value $ExplicitS3PublicUrlBase }
+if ($ExplicitS3PublicEndpointUrl) { Set-Item -Path "Env:AWS_S3_PUBLIC_ENDPOINT_URL" -Value $ExplicitS3PublicEndpointUrl }
 
 $Namespace = if ($Namespace) { $Namespace } else { Get-EnvValue "OPENSHORTS_NAMESPACE" }
 if (-not $Namespace) { $Namespace = "openshorts" }
@@ -227,13 +227,25 @@ try {
         "VITE_AI_ANALYZE_MODEL" = (Get-EnvValue "VITE_AI_ANALYZE_MODEL")
         "VITE_AI_VISION_MODEL" = (Get-EnvValue "VITE_AI_VISION_MODEL")
         "VITE_AI_IMAGE_MODEL" = (Get-EnvValue "VITE_AI_IMAGE_MODEL")
+        "STORAGE_PROVIDER" = (Get-EnvValue "STORAGE_PROVIDER")
         "AWS_REGION" = (Get-EnvValue "AWS_REGION")
         "AWS_S3_BUCKET" = (Get-EnvValue "AWS_S3_BUCKET")
-        "AWS_S3_PUBLIC_BUCKET" = (Get-EnvValue "AWS_S3_PUBLIC_BUCKET")
+        "AWS_S3_SOURCE_BUCKET" = (Get-EnvValue "AWS_S3_SOURCE_BUCKET")
         "AWS_S3_ENDPOINT_URL" = (Get-EnvValue "AWS_S3_ENDPOINT_URL")
-        "AWS_S3_PUBLIC_URL_BASE" = (Get-PreferredEnvValue "AWS_S3_PUBLIC_URL_BASE" "OPENSHORTS_S3_PUBLIC_URL_BASE")
-        "AWS_S3_PUBLIC_ENDPOINT_URL" = (Get-PreferredEnvValue "AWS_S3_PUBLIC_ENDPOINT_URL" "OPENSHORTS_S3_PUBLIC_ENDPOINT_URL")
+        "AWS_S3_PUBLIC_URL_BASE" = (Get-EnvValue "AWS_S3_PUBLIC_URL_BASE")
+        "AWS_S3_PUBLIC_ENDPOINT_URL" = (Get-EnvValue "AWS_S3_PUBLIC_ENDPOINT_URL")
         "AWS_S3_FORCE_PATH_STYLE" = (Get-EnvValue "AWS_S3_FORCE_PATH_STYLE")
+        "NEXTCLOUD_WEBDAV_URL" = (Get-EnvValue "NEXTCLOUD_WEBDAV_URL")
+        "NEXTCLOUD_USERNAME" = (Get-EnvValue "NEXTCLOUD_USERNAME")
+        "NEXTCLOUD_CA_CERT" = (Get-EnvValue "NEXTCLOUD_CA_CERT")
+        "NEXTCLOUD_ROOT_PATH" = (Get-EnvValue "NEXTCLOUD_ROOT_PATH")
+        "NEXTCLOUD_ARTIFACT_FOLDER" = (Get-EnvValue "NEXTCLOUD_ARTIFACT_FOLDER")
+        "NEXTCLOUD_SOURCE_FOLDER" = (Get-EnvValue "NEXTCLOUD_SOURCE_FOLDER")
+        "RENDER_SOURCE_PROXY_STORAGE_BASE_URL" = (Get-EnvValue "RENDER_SOURCE_PROXY_STORAGE_BASE_URL")
+        "OBJECT_STORAGE_VIDEO_CACHE_CONTROL" = (Get-EnvValue "OBJECT_STORAGE_VIDEO_CACHE_CONTROL")
+        "OBJECT_STORAGE_DOWNLOAD_MAX_CONCURRENCY" = (Get-EnvValue "OBJECT_STORAGE_DOWNLOAD_MAX_CONCURRENCY")
+        "OBJECT_STORAGE_DOWNLOAD_MULTIPART_THRESHOLD_MB" = (Get-EnvValue "OBJECT_STORAGE_DOWNLOAD_MULTIPART_THRESHOLD_MB")
+        "OBJECT_STORAGE_DOWNLOAD_MULTIPART_CHUNKSIZE_MB" = (Get-EnvValue "OBJECT_STORAGE_DOWNLOAD_MULTIPART_CHUNKSIZE_MB")
         "RENDER_SERVICE_URL" = (Get-EnvValue "RENDER_SERVICE_URL")
         "TRANSLATION_SERVICE_URL" = (Get-EnvValue "TRANSLATION_SERVICE_URL")
     }

@@ -58,7 +58,7 @@ describe("MediaInput", () => {
     );
   });
 
-  it("submits a selected MinIO object without YouTube-specific UI", async () => {
+  it("submits a selected object storage object without YouTube-specific UI", async () => {
     fetch.mockResolvedValueOnce({
       ok: true,
       json: async () => ({
@@ -99,7 +99,7 @@ describe("MediaInput", () => {
     fireEvent.click(screen.getByRole("button", { name: /generate clips/i }));
 
     expect(onProcess).toHaveBeenCalledWith({
-      type: "minio-object",
+      type: "object-storage",
       payload: { bucket: "youtube-downloads", key: "videos/source.mp4" },
       sourceUrl: "https://www.twitch.tv/videos/2842570758",
       acknowledged: true,

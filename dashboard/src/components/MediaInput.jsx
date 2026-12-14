@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Database, FileVideo, Loader2, Upload, X } from "lucide-react";
-import MinioObjectPicker from "./MinioObjectPicker";
+import ObjectStoragePicker from "./ObjectStoragePicker";
 import { SUBTITLE_LANGUAGES } from "./subtitleLanguages";
 import {
   Badge,
@@ -39,7 +39,7 @@ export default function MediaInput({
   ollamaAvailable = false,
   onOpenSettings = () => {},
 }) {
-  const [mode, setMode] = useState("minio"); // 'minio' | 'file'
+  const [mode, setMode] = useState("storage"); // 'storage' | 'file'
   const [selectedObject, setSelectedObject] = useState(null);
   const [sourceUrl, setSourceUrl] = useState("");
   const [file, setFile] = useState(null);
@@ -53,9 +53,9 @@ export default function MediaInput({
   const handleSubmit = (e) => {
     e.preventDefault();
     if (!acknowledged) return;
-    if (mode === "minio" && selectedObject) {
+    if (mode === "storage" && selectedObject) {
       onProcess({
-        type: "minio-object",
+        type: "object-storage",
         payload: { bucket: selectedObject.bucket, key: selectedObject.key },
         sourceUrl: sourceUrl.trim(),
         acknowledged: true,
@@ -102,7 +102,7 @@ export default function MediaInput({
           </div>
           <TabsList className="w-full md:w-[280px]">
             <TabsTrigger
-              value="minio"
+              value="storage"
               className="min-w-0 flex-1 justify-center gap-2 px-4"
             >
               <Database className="size-4" />
@@ -124,7 +124,7 @@ export default function MediaInput({
               <section className="min-w-0 space-y-3 lg:border-r lg:border-border lg:pr-6">
                 <div className="flex min-h-6 items-center justify-between gap-3">
                   <Label className="text-sm">Video source</Label>
-                  {mode === "minio" && selectedObject && (
+                  {mode === "storage" && selectedObject && (
                     <Badge
                       variant="success"
                       className="rounded-md px-2 py-1 text-[11px] font-medium"
@@ -142,8 +142,8 @@ export default function MediaInput({
                   )}
                 </div>
 
-                <TabsContent value="minio" className="mt-0">
-                  <MinioObjectPicker
+                <TabsContent value="storage" className="mt-0">
+                  <ObjectStoragePicker
                     selected={selectedObject}
                     onSelect={setSelectedObject}
                   />
@@ -428,7 +428,7 @@ export default function MediaInput({
                   isProcessing ||
                   !acknowledged ||
                   (clipAnalysisBackend === "ollama" && !ollamaAvailable) ||
-                  (mode === "minio" && !selectedObject) ||
+                  (mode === "storage" && !selectedObject) ||
                   (mode === "file" && !file)
                 }
                 className="h-9 w-full rounded-md px-4 shadow-sm sm:w-auto"

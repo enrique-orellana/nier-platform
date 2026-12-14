@@ -1,4 +1,4 @@
-package integrations
+package storage
 
 import (
 	"context"
@@ -19,10 +19,12 @@ import (
 )
 
 type fakeS3 struct {
-	objects   []types.Object
-	deleted   []string
-	getBucket string
-	getKey    string
+	objects       []types.Object
+	listResponses []*s3.ListObjectsV2Output
+	listCalls     int
+	deleted       []string
+	getBucket     string
+	getKey        string
 }
 
 func (f *fakeS3) GetObject(_ context.Context, input *s3.GetObjectInput, _ ...func(*s3.Options)) (*s3.GetObjectOutput, error) {
@@ -34,6 +36,11 @@ func (f *fakeS3) GetObject(_ context.Context, input *s3.GetObjectInput, _ ...fun
 func (f *fakeS3) ListObjectsV2(_ context.Context, input *s3.ListObjectsV2Input, _ ...func(*s3.Options)) (*s3.ListObjectsV2Output, error) {
 	if input.Bucket == nil || *input.Bucket == "" {
 		return nil, context.Canceled
+	}
+	if f.listCalls < len(f.listResponses) {
+		response := f.listResponses[f.listCalls]
+		f.listCalls++
+		return response, nil
 	}
 	count := int32(len(f.objects))
 	return &s3.ListObjectsV2Output{Contents: f.objects, KeyCount: &count}, nil
@@ -55,7 +62,7 @@ func (f *fakeS3) PutObject(_ context.Context, _ *s3.PutObjectInput, _ ...func(*s
 
 func TestListSourceObjectsFiltersAndNormalizesMetadata(t *testing.T) {
 	when := time.Date(2026, 8, 13, 12, 0, 0, 0, time.UTC)
-	store := &S3Store{Client: &fakeS3{objects: []types.Object{{Key: aws.String("clips/one.mp4"), Size: aws.Int64(12), LastModified: &when}, {Key: aws.String("other.txt")}}}, SourceBucket: "youtube-downloads"}
+	store := &S3CompatibleStore{Client: &fakeS3{objects: []types.Object{{Key: aws.String("clips/one.mp4"), Size: aws.Int64(12), LastModified: &when}, {Key: aws.String("other.txt")}}}, SourceBucket: "youtube-downloads"}
 	result, err := store.ListSourceObjects(context.Background(), "ONE", 50, "")
 	if err != nil {
 		t.Fatal(err)
@@ -65,9 +72,25 @@ func TestListSourceObjectsFiltersAndNormalizesMetadata(t *testing.T) {
 	}
 }
 
+func TestListSourceObjectsDoesNotReturnStaleTokenOnFinalPage(t *testing.T) {
+	client := &fakeS3{listResponses: []*s3.ListObjectsV2Output{{
+		Contents:    []types.Object{{Key: aws.String("clips/final.mp4")}},
+		IsTruncated: aws.Bool(false),
+	}}}
+	store := &S3CompatibleStore{Client: client, SourceBucket: "youtube-downloads"}
+
+	result, err := store.ListSourceObjects(context.Background(), "", 50, "previous-page-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.NextContinuationToken != "" {
+		t.Fatalf("expected no next token for the final page, got %q", result.NextContinuationToken)
+	}
+}
+
 func TestDeletePrefixDeletesAllMatchingKeys(t *testing.T) {
 	client := &fakeS3{objects: []types.Object{{Key: aws.String("jobs/job-1/one.mp4")}, {Key: aws.String("jobs/job-1/two.mp4")}}}
-	store := &S3Store{Client: client, Bucket: "openshorts-media"}
+	store := &S3CompatibleStore{Client: client, Bucket: "openshorts-media"}
 	count, err := store.DeletePrefix(context.Background(), "jobs/job-1/")
 	if err != nil {
 		t.Fatal(err)
@@ -103,7 +126,7 @@ func TestDeletePrefixSendsContentMD5ForS3CompatibleStores(t *testing.T) {
 	}))
 	defer server.Close()
 
-	store, err := NewS3Store(context.Background(), S3Config{
+	store, err := NewS3CompatibleStore(context.Background(), S3CompatibleConfig{
 		Endpoint:       server.URL,
 		Region:         "us-east-1",
 		AccessKey:      "test-access",
@@ -131,7 +154,7 @@ func TestDeletePrefixSendsContentMD5ForS3CompatibleStores(t *testing.T) {
 }
 
 func TestDirectObjectURLUsesConfiguredPublicBaseWithoutClient(t *testing.T) {
-	store := &S3Store{Bucket: "openshorts-media", PublicURLBase: "https://storage.example"}
+	store := &S3CompatibleStore{Bucket: "openshorts-media", PublicURLBase: "https://storage.example"}
 	url, err := store.DirectObjectURL(context.Background(), "job-1/source.mp4", time.Hour)
 	if err != nil {
 		t.Fatal(err)
@@ -143,7 +166,7 @@ func TestDirectObjectURLUsesConfiguredPublicBaseWithoutClient(t *testing.T) {
 
 func TestDownloadJobSourceArtifactUsesParentMasterObject(t *testing.T) {
 	client := &fakeS3{}
-	store := &S3Store{Client: client, Bucket: "openshorts-media"}
+	store := &S3CompatibleStore{Client: client, Bucket: "openshorts-media"}
 	destination := filepath.Join(t.TempDir(), "source.mp4")
 
 	if err := store.DownloadJobSourceArtifact(context.Background(), "parent-job", destination, 1024); err != nil {

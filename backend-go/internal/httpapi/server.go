@@ -10,6 +10,7 @@ import (
 	"github.com/mutonby/openshorts/backend-go/internal/integrations"
 	"github.com/mutonby/openshorts/backend-go/internal/jobs"
 	"github.com/mutonby/openshorts/backend-go/internal/media"
+	"github.com/mutonby/openshorts/backend-go/internal/storage"
 	"github.com/mutonby/openshorts/backend-go/internal/versions"
 )
 
@@ -18,24 +19,24 @@ type OperationClient interface {
 }
 
 type Server struct {
-	config                config.Config
-	mux                   *http.ServeMux
-	store                 jobs.Store
-	runner                *jobs.Runner
-	scheduler             *jobs.Scheduler
-	translationRunner     OperationClient
-	codexAuth             *integrations.CodexAuth
-	mediaRunner           media.CommandRunner
-	s3Store               *integrations.S3Store
-	artifactURLOverride   func(string, string) string
-	publicationMu         sync.Mutex
+	config              config.Config
+	mux                 *http.ServeMux
+	store               jobs.Store
+	runner              *jobs.Runner
+	scheduler           *jobs.Scheduler
+	translationRunner   OperationClient
+	codexAuth           *integrations.CodexAuth
+	mediaRunner         media.CommandRunner
+	objectStorage       storage.Store
+	artifactURLOverride func(string, string) string
+	publicationMu       sync.Mutex
 	projectClipMutationMu sync.Mutex
-	publishedOutputs      map[string]string
-	versionRepository     versions.Repository
-	runtimeMetadataMu     sync.Mutex
-	runtimeMetadata       map[string]map[string]any
-	faceTrackingMu        sync.Mutex
-	faceTrackingRunning   map[string]*faceTrackingCall
+	publishedOutputs    map[string]string
+	versionRepository   versions.Repository
+	runtimeMetadataMu   sync.Mutex
+	runtimeMetadata     map[string]map[string]any
+	faceTrackingMu      sync.Mutex
+	faceTrackingRunning map[string]*faceTrackingCall
 }
 
 func NewServer(cfg config.Config) *Server {
@@ -55,6 +56,10 @@ func NewServerWithDependencies(cfg config.Config, store jobs.Store, runner *jobs
 }
 
 func NewServerWithDependenciesAndScheduler(cfg config.Config, store jobs.Store, runner *jobs.Runner, translationRunner OperationClient, scheduler *jobs.Scheduler) *Server {
+	return NewServerWithDependenciesAndSchedulerAndStorage(cfg, store, runner, translationRunner, scheduler, nil)
+}
+
+func NewServerWithDependenciesAndSchedulerAndStorage(cfg config.Config, store jobs.Store, runner *jobs.Runner, translationRunner OperationClient, scheduler *jobs.Scheduler, objectStorage storage.Store) *Server {
 	mux := http.NewServeMux()
 	var versionRepository versions.Repository = versions.NewMemoryRepository()
 	if provider, ok := store.(interface{ VersionRepository() versions.Repository }); ok {
@@ -62,15 +67,12 @@ func NewServerWithDependenciesAndScheduler(cfg config.Config, store jobs.Store, 
 			versionRepository = repository
 		}
 	}
-	server := &Server{config: cfg, mux: mux, store: store, runner: runner, scheduler: scheduler, translationRunner: translationRunner, publishedOutputs: make(map[string]string), versionRepository: versionRepository, runtimeMetadata: make(map[string]map[string]any), faceTrackingRunning: make(map[string]*faceTrackingCall)}
+	server := &Server{config: cfg, mux: mux, store: store, runner: runner, scheduler: scheduler, translationRunner: translationRunner, objectStorage: objectStorage, publishedOutputs: make(map[string]string), versionRepository: versionRepository, runtimeMetadata: make(map[string]map[string]any), faceTrackingRunning: make(map[string]*faceTrackingCall)}
 	if runner != nil {
 		runner.RuntimeMetadata = server.runtimeMetadataForJob
 		runner.ReleaseRuntimeMetadata = server.releaseRuntimeMetadata
 	}
 	server.mediaRunner = media.ExecCommandRunner{}
-	if cfg.S3Bucket != "" || cfg.S3Endpoint != "" {
-		server.s3Store, _ = integrations.NewS3Store(context.Background(), integrations.S3Config{Endpoint: cfg.S3Endpoint, Region: cfg.S3Region, AccessKey: cfg.S3AccessKey, SecretKey: cfg.S3SecretKey, ForcePathStyle: cfg.S3ForcePathStyle, Bucket: cfg.S3Bucket, SourceBucket: cfg.S3SourceBucket, PublicEndpoint: cfg.S3PublicEndpoint, PublicURLBase: cfg.S3PublicURLBase})
-	}
 	if cfg.CodexAuthFile != "" {
 		server.codexAuth = integrations.NewCodexAuth(integrations.CodexConfig{StorePath: cfg.CodexAuthFile}, nil)
 	}
@@ -103,7 +105,8 @@ func NewServerWithDependenciesAndScheduler(cfg config.Config, store jobs.Store, 
 	mux.HandleFunc("/api/local-editor/render", server.renderLocalEditor)
 	mux.HandleFunc("/api/local-editor/burn-subtitles", server.burnLocalEditorSubtitles)
 	mux.HandleFunc("/api/translation/", server.translationStatus)
-	mux.HandleFunc("/api/minio/objects", server.minioObjects)
+	mux.HandleFunc("/api/storage/objects", server.storageObjects)
+	mux.HandleFunc("/api/storage/content", server.storageContent)
 	mux.HandleFunc("/api/effects/generate", server.legacyJSONRoute("effects"))
 	mux.HandleFunc("/api/subtitle", server.subtitle)
 	mux.HandleFunc("/api/edit", server.legacyJSONRoute("edit"))

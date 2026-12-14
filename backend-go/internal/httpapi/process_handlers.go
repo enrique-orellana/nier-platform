@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"os"
@@ -27,15 +28,16 @@ func (s *Server) runtimeConfig(w http.ResponseWriter, _ *http.Request) {
 }
 
 type processRequest struct {
-	URL          string         `json:"url"`
-	SourceURL    string         `json:"source_url"`
-	SourceObject map[string]any `json:"source_object"`
-	SourcePath   string         `json:"-"`
-	Acknowledged bool           `json:"acknowledged"`
-	ClipCount    int            `json:"clip_count"`
-	LayoutFormat string         `json:"layout_format"`
-	FacecamSize  string         `json:"facecam_size"`
-	DeferRender  bool           `json:"defer_render"`
+	URL               string         `json:"url"`
+	SourceURL         string         `json:"source_url"`
+	SourceObject      map[string]any `json:"source_object"`
+	SourcePath        string         `json:"-"`
+	SourceContentType string         `json:"-"`
+	Acknowledged      bool           `json:"acknowledged"`
+	ClipCount         int            `json:"clip_count"`
+	LayoutFormat      string         `json:"layout_format"`
+	FacecamSize       string         `json:"facecam_size"`
+	DeferRender       bool           `json:"defer_render"`
 }
 
 func validateClipAnalysisSelection(r *http.Request) error {
@@ -68,6 +70,9 @@ func (s *Server) process(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"detail": err.Error()})
 		return
 	}
+	if payload.SourcePath != "" {
+		defer os.Remove(payload.SourcePath)
+	}
 	if err := validateClipAnalysisSelection(r); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"detail": err.Error()})
 		return
@@ -89,7 +94,7 @@ func (s *Server) process(w http.ResponseWriter, r *http.Request) {
 		providedSources++
 	}
 	if providedSources != 1 {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"detail": "Must provide exactly one URL, MinIO object, or File"})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"detail": "Must provide exactly one URL, stored object, or local upload"})
 		return
 	}
 	if payload.URL != "" {
@@ -100,7 +105,7 @@ func (s *Server) process(w http.ResponseWriter, r *http.Request) {
 	}
 	if payload.SourceObject != nil {
 		if strings.TrimSpace(fmt.Sprint(payload.SourceObject["bucket"])) == "" || strings.TrimSpace(fmt.Sprint(payload.SourceObject["key"])) == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"detail": "MinIO source object requires bucket and key"})
+			writeJSON(w, http.StatusBadRequest, map[string]string{"detail": "Source object requires bucket and key"})
 			return
 		}
 	}
@@ -129,6 +134,23 @@ func (s *Server) process(w http.ResponseWriter, r *http.Request) {
 			"detail": "OpenRouter API key is required for remote transcription.",
 		})
 		return
+	}
+	if payload.SourcePath != "" {
+		if s.objectStorage == nil || !s.objectStorage.Configured() || s.objectStorage.SourceBucketName() == "" {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"detail": "Source storage is not configured"})
+			return
+		}
+		key := filepath.ToSlash(filepath.Join("uploads", filepath.Base(payload.SourcePath)))
+		contentType := payload.SourceContentType
+		if contentType == "" {
+			contentType = "application/octet-stream"
+		}
+		if err := s.objectStorage.UploadSourceFile(r.Context(), key, payload.SourcePath, contentType); err != nil {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"detail": "Could not save uploaded video to object storage"})
+			return
+		}
+		payload.SourceObject = map[string]any{"bucket": s.objectStorage.SourceBucketName(), "key": key}
+		payload.SourcePath = ""
 	}
 
 	metadata := map[string]any{}
@@ -241,6 +263,7 @@ func (s *Server) decodeProcessRequest(r *http.Request) (processRequest, error) {
 		return processRequest{}, errors.New("Invalid form request body")
 	}
 	var sourcePath string
+	var sourceContentType string
 	if strings.Contains(contentType, "multipart/form-data") {
 		file, header, err := r.FormFile("file")
 		if err == nil {
@@ -258,6 +281,10 @@ func (s *Server) decodeProcessRequest(r *http.Request) (processRequest, error) {
 				return processRequest{}, errors.New("could not create upload file")
 			}
 			sourcePath = temporary.Name()
+			sourceContentType = header.Header.Get("Content-Type")
+			if sourceContentType == "" {
+				sourceContentType = mime.TypeByExtension(filepath.Ext(header.Filename))
+			}
 			if _, err := io.Copy(temporary, file); err != nil {
 				_ = temporary.Close()
 				_ = os.Remove(sourcePath)
@@ -273,28 +300,38 @@ func (s *Server) decodeProcessRequest(r *http.Request) (processRequest, error) {
 	}
 	acknowledged, err := parseBool(r.FormValue("acknowledged"))
 	if err != nil {
+		if sourcePath != "" {
+			_ = os.Remove(sourcePath)
+		}
 		return processRequest{}, errors.New("acknowledged must be true")
 	}
 	clipCount := 0
 	if value := r.FormValue("clip_count"); value != "" {
 		clipCount, err = strconv.Atoi(value)
 		if err != nil {
+			if sourcePath != "" {
+				_ = os.Remove(sourcePath)
+			}
 			return processRequest{}, errors.New("clip_count must be an integer")
 		}
 	}
 	deferRender, err := parseBool(r.FormValue("defer_render"))
 	if err != nil {
+		if sourcePath != "" {
+			_ = os.Remove(sourcePath)
+		}
 		return processRequest{}, errors.New("defer_render must be boolean")
 	}
 	return processRequest{
-		URL:          r.FormValue("url"),
-		SourceURL:    r.FormValue("source_url"),
-		SourcePath:   sourcePath,
-		Acknowledged: acknowledged,
-		ClipCount:    clipCount,
-		LayoutFormat: r.FormValue("layout_format"),
-		FacecamSize:  r.FormValue("facecam_size"),
-		DeferRender:  deferRender,
+		URL:               r.FormValue("url"),
+		SourceURL:         r.FormValue("source_url"),
+		SourcePath:        sourcePath,
+		SourceContentType: sourceContentType,
+		Acknowledged:      acknowledged,
+		ClipCount:         clipCount,
+		LayoutFormat:      r.FormValue("layout_format"),
+		FacecamSize:       r.FormValue("facecam_size"),
+		DeferRender:       deferRender,
 	}, nil
 }
 

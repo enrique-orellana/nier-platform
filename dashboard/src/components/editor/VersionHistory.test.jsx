@@ -115,7 +115,8 @@ describe("VersionHistory", () => {
           {
             version_id: "expired-version",
             status: "done",
-            output_url: "https://minio.example/expired.mp4?X-Amz-Expires=7200",
+            output_url:
+              "https://storage.example/expired.mp4?X-Amz-Expires=7200",
           },
         ]}
         getVersionPreviewUrl={(versionId) =>

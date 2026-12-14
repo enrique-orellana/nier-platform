@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/mutonby/openshorts/backend-go/internal/storage"
 )
 
 func (s *Server) serveStatic(w http.ResponseWriter, r *http.Request, relative, root string) {
@@ -48,7 +50,7 @@ func (s *Server) legacyVideoRedirect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	parts := strings.Split(relative, "/")
-	if len(parts) >= 2 && s.s3Store != nil && s.s3Store.Bucket != "" {
+	if len(parts) >= 2 && s.objectStorage != nil && s.objectStorage.ArtifactBucket() != "" {
 		jobID := parts[0]
 		filename := path.Base(relative)
 		var publishedURL string
@@ -57,7 +59,7 @@ func (s *Server) legacyVideoRedirect(w http.ResponseWriter, r *http.Request) {
 		} else {
 			publishedURL = s.directClipArtifactURL(jobID, jobID, filename)
 		}
-		if strings.HasPrefix(publishedURL, "http://") || strings.HasPrefix(publishedURL, "https://") {
+		if strings.HasPrefix(publishedURL, "http://") || strings.HasPrefix(publishedURL, "https://") || strings.HasPrefix(publishedURL, "/api/storage/content?") {
 			http.Redirect(w, r, publishedURL, http.StatusTemporaryRedirect)
 			return
 		}
@@ -168,7 +170,7 @@ func (s *Server) renderProxy(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) publishRenderOutput(ctx context.Context, outputURL, clipID string) (string, error) {
-	if s.s3Store == nil || s.s3Store.Client == nil || s.s3Store.Bucket == "" {
+	if s.objectStorage == nil || !s.objectStorage.Configured() {
 		return outputURL, nil
 	}
 	normalized := strings.ReplaceAll(strings.TrimSpace(outputURL), "\\", "/")
@@ -215,10 +217,10 @@ func (s *Server) publishRenderOutput(ctx context.Context, outputURL, clipID stri
 	if _, err := os.Stat(localPath); err != nil {
 		return "", err
 	}
-	if err := s.s3Store.UploadFile(ctx, key, localPath, "video/mp4"); err != nil {
+	if err := s.objectStorage.UploadFile(ctx, key, localPath, "video/mp4"); err != nil {
 		return "", err
 	}
-	publishedURL, err := s.s3Store.DirectObjectURL(ctx, key, 2*time.Hour)
+	publishedURL, err := s.objectStorage.DirectObjectURL(ctx, key, 2*time.Hour)
 	if err != nil {
 		return "", err
 	}
@@ -245,6 +247,18 @@ func (s *Server) mediaURL(w http.ResponseWriter, r *http.Request) {
 	}
 	target := r.URL.Query().Get("url")
 	parsedTarget, err := url.Parse(target)
+	if err == nil && parsedTarget.Scheme == "" && parsedTarget.Host == "" && parsedTarget.Path == "/api/storage/content" {
+		refreshedURL, refreshErr := s.renewMediaURL(r.Context(), parsedTarget)
+		if refreshErr != nil {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"detail": fmt.Sprintf("Could not renew media URL: %s", refreshErr)})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{
+			"url":       refreshedURL,
+			"expiresAt": time.Now().Add(mediaURLExpiration).UTC().Format(time.RFC3339),
+		})
+		return
+	}
 	if err != nil || parsedTarget.Scheme == "" || parsedTarget.Host == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"detail": "A valid video URL is required"})
 		return
@@ -261,16 +275,30 @@ func (s *Server) mediaURL(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) renewMediaURL(ctx context.Context, target *url.URL) (string, error) {
-	if s.s3Store == nil || s.s3Store.Bucket == "" || target == nil || s.s3Store.PublicURLBase == "" {
+	if s.objectStorage == nil || s.objectStorage.ArtifactBucket() == "" || target == nil {
 		return "", fmt.Errorf("S3 media URL renewal is not configured")
 	}
-	publicBase, err := url.Parse(s.s3Store.PublicURLBase)
+	if target.Scheme == "" && target.Host == "" && target.Path == "/api/storage/content" {
+		if target.Query().Get("bucket") != s.objectStorage.ArtifactBucket() {
+			return "", fmt.Errorf("media URL is outside the configured storage provider")
+		}
+		key := target.Query().Get("key")
+		if storage.ValidateObjectKey(key) != nil {
+			return "", fmt.Errorf("invalid storage media object path")
+		}
+		return s.objectStorage.DirectObjectURL(ctx, key, mediaURLExpiration)
+	}
+	publicURLBase := s.objectStorage.PublicURLBaseValue()
+	if publicURLBase == "" {
+		return "", fmt.Errorf("S3 media URL renewal is not configured")
+	}
+	publicBase, err := url.Parse(publicURLBase)
 	if err != nil || publicBase.Host == "" || publicBase.Host != target.Host {
 		return "", fmt.Errorf("media URL is outside the configured public S3 base")
 	}
 	relative := strings.TrimPrefix(target.Path, strings.TrimRight(publicBase.Path, "/"))
 	relative = strings.TrimPrefix(relative, "/")
-	bucketPrefix := strings.Trim(s.s3Store.Bucket, "/") + "/"
+	bucketPrefix := strings.Trim(s.objectStorage.ArtifactBucket(), "/") + "/"
 	if strings.HasPrefix(relative, bucketPrefix) {
 		relative = strings.TrimPrefix(relative, bucketPrefix)
 	}
@@ -278,5 +306,5 @@ func (s *Server) renewMediaURL(ctx context.Context, target *url.URL) (string, er
 	if err != nil || key == "" || path.Clean(key) != key || strings.Contains(key, "\\") || strings.HasPrefix(key, "../") {
 		return "", fmt.Errorf("invalid public media object path")
 	}
-	return s.s3Store.DirectObjectURL(ctx, key, mediaURLExpiration)
+	return s.objectStorage.DirectObjectURL(ctx, key, mediaURLExpiration)
 }

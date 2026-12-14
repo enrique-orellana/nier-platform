@@ -143,10 +143,16 @@ def load_generation_result(output_dir: str) -> dict[str, Any]:
 
 
 def upload_generation_artifacts(output_dir: str, job_id: str, excluded_paths=None, include_paths=None, clip_id=None) -> bool:
-    """Publish generated media to the configured MinIO/S3 output bucket."""
-    if not str(os.environ.get("AWS_S3_BUCKET") or "").strip():
+    """Publish generated media to the selected storage provider."""
+    from openshorts.storage.provider import StorageConfigurationError, load_storage_selection
+
+    try:
+        artifact_bucket = load_storage_selection().artifact_bucket
+    except StorageConfigurationError:
         return False
-    from openshorts.storage.s3_uploader import upload_job_artifacts
+    if not artifact_bucket:
+        return False
+    from openshorts.storage.artifacts import upload_job_artifacts
 
     if excluded_paths or include_paths or clip_id:
         upload_options = {}
@@ -266,7 +272,7 @@ def _run_clip_generation(request: Mapping[str, Any]) -> tuple[int, dict[str, Any
     emitter = get_audit_emitter()
     with emitter.stage("source.download", metadata={"operation": operation}):
         if operation == "clip_render":
-            from openshorts.storage.s3_uploader import hydrate_job_artifacts
+            from openshorts.storage.artifacts import hydrate_job_artifacts
 
             hydrate_job_artifacts(output_dir, artifact_job_id)
     command = (
@@ -377,8 +383,8 @@ def _legacy_api(request: Mapping[str, Any]) -> dict[str, Any]:
     action = str(payload.get("action") or "")
     root = _output_root(request)
 
-    if action == "minio_objects":
-        from openshorts.storage.minio_sources import list_source_objects
+    if action == "storage_objects":
+        from openshorts.storage.source_objects import list_source_objects
         return list_source_objects(payload.get("search", ""), int(payload.get("limit") or 50), payload.get("continuation_token"))
 
     if action == "clip_video_url":

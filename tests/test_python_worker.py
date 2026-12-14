@@ -552,7 +552,11 @@ def test_upload_generation_artifacts_publishes_job_output_to_s3(monkeypatch, tmp
         return True
 
     monkeypatch.setenv("AWS_S3_BUCKET", "openshorts-media")
-    monkeypatch.setattr("openshorts.storage.s3_uploader.upload_job_artifacts", fake_upload)
+    monkeypatch.setenv("STORAGE_PROVIDER", "s3")
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "test-access")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "test-secret")
+    monkeypatch.setenv("AWS_S3_SOURCE_BUCKET", "youtube-downloads")
+    monkeypatch.setattr("openshorts.storage.artifacts.upload_job_artifacts", fake_upload)
 
     assert upload_generation_artifacts(str(tmp_path), "job-1") is True
 
@@ -561,11 +565,9 @@ def test_upload_generation_artifacts_publishes_job_output_to_s3(monkeypatch, tmp
 
 def test_upload_generation_artifacts_is_disabled_without_s3_bucket(monkeypatch, tmp_path):
     uploaded = []
+    monkeypatch.delenv("STORAGE_PROVIDER", raising=False)
     monkeypatch.delenv("AWS_S3_BUCKET", raising=False)
-    monkeypatch.setattr(
-        "openshorts.storage.s3_uploader.upload_job_artifacts",
-        lambda *_args: uploaded.append(True),
-    )
+    monkeypatch.setattr("openshorts.storage.artifacts.upload_job_artifacts", lambda *_args: uploaded.append(True))
 
     assert upload_generation_artifacts(str(tmp_path), "job-1") is False
 
@@ -695,7 +697,11 @@ def test_upload_generation_artifacts_forwards_exclusions(monkeypatch, tmp_path):
         return True
 
     monkeypatch.setenv("AWS_S3_BUCKET", "openshorts-media")
-    monkeypatch.setattr("openshorts.storage.s3_uploader.upload_job_artifacts", fake_upload)
+    monkeypatch.setenv("STORAGE_PROVIDER", "s3")
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "test-access")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "test-secret")
+    monkeypatch.setenv("AWS_S3_SOURCE_BUCKET", "youtube-downloads")
+    monkeypatch.setattr("openshorts.storage.artifacts.upload_job_artifacts", fake_upload)
 
     assert upload_generation_artifacts(str(tmp_path), "job-1", {"source.mp4"}) is True
     assert calls == [(str(tmp_path), "job-1", {"source.mp4"})]
@@ -709,7 +715,11 @@ def test_upload_generation_artifacts_forwards_clip_scope(monkeypatch, tmp_path):
         return True
 
     monkeypatch.setenv("AWS_S3_BUCKET", "openshorts-media")
-    monkeypatch.setattr("openshorts.storage.s3_uploader.upload_job_artifacts", fake_upload)
+    monkeypatch.setenv("STORAGE_PROVIDER", "s3")
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "test-access")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "test-secret")
+    monkeypatch.setenv("AWS_S3_SOURCE_BUCKET", "youtube-downloads")
+    monkeypatch.setattr("openshorts.storage.artifacts.upload_job_artifacts", fake_upload)
 
     assert upload_generation_artifacts(
         str(tmp_path),

@@ -150,7 +150,7 @@ func (s *Server) rediscoverProjectClips(w http.ResponseWriter, r *http.Request, 
 	if len(sourceObject) == 0 {
 		sourceObject, _ = sourceJob.Metadata["source_object"].(map[string]any)
 	}
-	if sourcePath == "" && len(sourceObject) == 0 && s.s3Store == nil {
+	if sourcePath == "" && len(sourceObject) == 0 && s.objectStorage == nil {
 		writeJSON(w, http.StatusConflict, map[string]string{"detail": "The saved source video is unavailable for clip rediscovery."})
 		return
 	}
@@ -617,9 +617,9 @@ func (s *Server) directClipArtifactURL(jobID, clipID, filename string) string {
 	if s.artifactURLOverride != nil {
 		return s.artifactURLOverride(jobID, filename)
 	}
-	if s.s3Store != nil {
+	if s.objectStorage != nil {
 		key := jobID + "/clips/" + clipID + "/" + filename
-		if directURL, err := s.s3Store.DirectObjectURL(context.Background(), key, 2*time.Hour); err == nil {
+		if directURL, err := s.objectStorage.DirectObjectURL(context.Background(), key, 2*time.Hour); err == nil {
 			return directURL
 		}
 	}
@@ -630,9 +630,9 @@ func (s *Server) directMasterArtifactURL(jobID, filename string) string {
 	if s.artifactURLOverride != nil {
 		return s.artifactURLOverride(jobID, filename)
 	}
-	if s.s3Store != nil {
+	if s.objectStorage != nil {
 		key := jobID + "/master/" + filename
-		if directURL, err := s.s3Store.DirectObjectURL(context.Background(), key, 2*time.Hour); err == nil {
+		if directURL, err := s.objectStorage.DirectObjectURL(context.Background(), key, 2*time.Hour); err == nil {
 			return directURL
 		}
 	}
@@ -1131,8 +1131,8 @@ func (s *Server) persistProjectClipDeletionState(ctx context.Context, jobID stri
 		}
 		persisted = true
 	}
-	syncMetadataToS3 := func(metadataPath string, updated []byte) {
-		if s.s3Store == nil || s.s3Store.Client == nil || s.s3Store.Bucket == "" {
+	syncMetadataToStorage := func(metadataPath string, updated []byte) {
+		if s.objectStorage == nil || !s.objectStorage.Configured() {
 			return
 		}
 		keys := []string{jobID + "/master/" + filepath.Base(metadataPath)}
@@ -1140,8 +1140,8 @@ func (s *Server) persistProjectClipDeletionState(ctx context.Context, jobID stri
 			keys = append(keys, jobID+"/master/source_metadata.json")
 		}
 		for _, key := range keys {
-			if err := s.s3Store.WriteObject(ctx, key, updated, "application/json"); err != nil {
-				stateErrors = append(stateErrors, fmt.Errorf("synchronize project metadata to S3: %w", err))
+			if err := s.objectStorage.WriteObject(ctx, key, updated, "application/json"); err != nil {
+				stateErrors = append(stateErrors, fmt.Errorf("synchronize project metadata to storage: %w", err))
 			}
 		}
 	}
@@ -1185,7 +1185,7 @@ func (s *Server) persistProjectClipDeletionState(ctx context.Context, jobID stri
 		}
 		if !pending {
 			previousErrors := len(stateErrors)
-			syncMetadataToS3(metadataPath, updated)
+			syncMetadataToStorage(metadataPath, updated)
 			if len(stateErrors) > previousErrors {
 				return
 			}
@@ -1196,7 +1196,7 @@ func (s *Server) persistProjectClipDeletionState(ctx context.Context, jobID stri
 		}
 		persisted = true
 		if pending {
-			syncMetadataToS3(metadataPath, updated)
+			syncMetadataToStorage(metadataPath, updated)
 		}
 	}
 
@@ -1303,7 +1303,7 @@ func (s *Server) deleteProjectClipArtifacts(ctx context.Context, jobID string, c
 	}
 	s.invalidatePublishedClipOutputs(jobID, clipIndex, artifactIDs, filename, versionIDs)
 
-	if s.s3Store != nil && s.s3Store.Client != nil && s.s3Store.Bucket != "" {
+	if s.objectStorage != nil && s.objectStorage.Configured() {
 		keys := make([]string, 0, 2)
 		if filename != "" {
 			keys = append(keys, jobID+"/clips/"+jobID+"/"+filename)
@@ -1317,8 +1317,8 @@ func (s *Server) deleteProjectClipArtifacts(ctx context.Context, jobID string, c
 				keys = append(keys, jobID+"/clips/"+artifactID+"/"+subtitleFilename)
 			}
 		}
-		if _, err := s.s3Store.DeleteObjects(ctx, keys...); err != nil {
-			cleanupErrors = append(cleanupErrors, fmt.Errorf("delete clip S3 objects: %w", err))
+		if _, err := s.objectStorage.DeleteObjects(ctx, keys...); err != nil {
+			cleanupErrors = append(cleanupErrors, fmt.Errorf("delete clip storage objects: %w", err))
 		}
 		for _, renderID := range artifactIDs {
 			if !validClipArtifactID(renderID) {
@@ -1328,20 +1328,20 @@ func (s *Server) deleteProjectClipArtifacts(ctx context.Context, jobID string, c
 			if renderID == jobID {
 				continue
 			}
-			if _, err := s.s3Store.DeletePrefix(ctx, jobID+"/clips/"+renderID+"/"); err != nil {
-				cleanupErrors = append(cleanupErrors, fmt.Errorf("delete clip render S3 objects: %w", err))
+			if _, err := s.objectStorage.DeletePrefix(ctx, jobID+"/clips/"+renderID+"/"); err != nil {
+				cleanupErrors = append(cleanupErrors, fmt.Errorf("delete clip render storage objects: %w", err))
 			}
 		}
-		if _, err := s.s3Store.DeletePrefix(ctx, jobID+"/clips/"+strconv.Itoa(clipIndex)+"/"); err != nil {
-			cleanupErrors = append(cleanupErrors, fmt.Errorf("delete clip version S3 objects: %w", err))
+		if _, err := s.objectStorage.DeletePrefix(ctx, jobID+"/clips/"+strconv.Itoa(clipIndex)+"/"); err != nil {
+			cleanupErrors = append(cleanupErrors, fmt.Errorf("delete clip version storage objects: %w", err))
 		}
 		for _, versionID := range versionIDs {
 			if !validClipArtifactID(versionID) {
 				cleanupErrors = append(cleanupErrors, fmt.Errorf("clip has an invalid version id"))
 				continue
 			}
-			if _, err := s.s3Store.DeletePrefix(ctx, jobID+"/clips/"+versionID+"/"); err != nil {
-				cleanupErrors = append(cleanupErrors, fmt.Errorf("delete clip version output from S3: %w", err))
+			if _, err := s.objectStorage.DeletePrefix(ctx, jobID+"/clips/"+versionID+"/"); err != nil {
+				cleanupErrors = append(cleanupErrors, fmt.Errorf("delete clip version output from storage: %w", err))
 			}
 		}
 	}
@@ -1559,8 +1559,8 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request, jobID str
 		return
 	}
 	s3Deleted := 0
-	if s.s3Store != nil {
-		deleted, err := s.s3Store.DeletePrefix(r.Context(), jobID+"/")
+	if s.objectStorage != nil {
+		deleted, err := s.objectStorage.DeletePrefix(r.Context(), jobID+"/")
 		if err != nil {
 			writeJSON(w, http.StatusBadGateway, map[string]string{"detail": err.Error()})
 			return
