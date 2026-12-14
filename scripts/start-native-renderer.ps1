@@ -15,12 +15,46 @@ $ErrorActionPreference = "Stop"
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\")).Path
 $renderServiceRoot = Join-Path $repoRoot "render-service"
+$rootEnvFile = Join-Path $repoRoot ".env"
 $bundlePath = Join-Path $repoRoot "remotion"
 $nativeBinaryRoot = Join-Path $renderServiceRoot ".native-renderer\binaries"
 $wrapperSource = Join-Path $renderServiceRoot "tools\ffmpeg-amd-wrapper\main.go"
 $wrapperPath = Join-Path $nativeBinaryRoot "ffmpeg.exe"
 $bundledFfmpegPath = Join-Path $renderServiceRoot "node_modules\@remotion\compositor-win32-x64-msvc\ffmpeg.exe"
 $bundledRemotionPath = Join-Path $renderServiceRoot "node_modules\@remotion\compositor-win32-x64-msvc\remotion.exe"
+
+function Read-StorageEnvValue {
+    param([string]$Name)
+
+    $processValue = [System.Environment]::GetEnvironmentVariable($Name)
+    if (-not [string]::IsNullOrWhiteSpace($processValue)) {
+        return $processValue.Trim()
+    }
+    if (-not (Test-Path -LiteralPath $rootEnvFile -PathType Leaf)) {
+        return ""
+    }
+
+    foreach ($line in Get-Content -LiteralPath $rootEnvFile) {
+        if ($line -match "^\s*$([regex]::Escape($Name))\s*=\s*(.*?)\s*$") {
+            return $Matches[1].Trim().Trim('"').Trim("'")
+        }
+    }
+    return ""
+}
+
+$storageOrigins = @()
+foreach ($name in @("AWS_S3_PUBLIC_ENDPOINT_URL", "AWS_S3_PUBLIC_URL_BASE", "AWS_S3_ENDPOINT_URL")) {
+    $value = Read-StorageEnvValue -Name $name
+    if (-not $value) { continue }
+    Set-Item -Path "Env:$name" -Value $value
+    $endpoint = $null
+    if ([System.Uri]::TryCreate($value, [System.UriKind]::Absolute, [ref]$endpoint) -and $endpoint.Scheme -in @("http", "https")) {
+        $storageOrigins += $endpoint.GetLeftPart([System.UriPartial]::Authority)
+    }
+}
+if (-not $env:RENDER_SOURCE_PROXY_ALLOWED_ORIGINS -and $storageOrigins.Count -gt 0) {
+    $env:RENDER_SOURCE_PROXY_ALLOWED_ORIGINS = ($storageOrigins | Select-Object -Unique) -join ","
+}
 
 function Require-File {
     param([string]$Path, [string]$Description)

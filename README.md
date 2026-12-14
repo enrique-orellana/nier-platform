@@ -166,12 +166,12 @@ Navigate to **`http://localhost:18575`**
 3. **Local Editor**: refine generated clips and add edits
 4. **Performance**: review processing activity and publishing
 
-### SeaweedFS S3 storage
-The Docker Compose deployment uses the migrated SeaweedFS S3-compatible endpoint
-`http://seaweedfs-s3.192.168.50.2.nip.io:32380` and the `openshorts-media` bucket for
-generated media and source-object browsing. The old Kubernetes OpenShorts
-runtime has been removed; the files under `k8s/` remain only as legacy
-deployment references.
+### S3-compatible storage
+OpenShorts uses one S3-compatible object store for uploaded source videos,
+generated media, project artifacts, and the source library. Configure the S3 API
+endpoint and credentials in `.env`; Nextcloud can be used by pointing the same
+provider settings at its S3-compatible API. Local disk is used only as temporary
+worker space while media is processed.
 
 ---
 
@@ -194,7 +194,7 @@ deployment references.
 | Backend | Go control plane, Python JSON-lines ML/media worker, Codex CLI, google-genai, ultralytics (YOLOv8), mediapipe, opencv-python, yt-dlp, FFmpeg, httpx |
 | Frontend | React 18, Vite 4, Tailwind CSS 3.4 |
 | AI APIs | Configured AI provider, optional ElevenLabs dubbing |
-| Infrastructure | Docker + Docker Compose, AWS S3 |
+| Infrastructure | Docker + Docker Compose, S3-compatible object storage |
 | Publishing | Upload-Post API (TikTok, Instagram, YouTube) |
 
 ---
@@ -204,18 +204,19 @@ deployment references.
 **Server-side (.env):**
 | Variable | Description |
 |----------|------------|
-| `AWS_ACCESS_KEY_ID` | S3 access key, including SeaweedFS |
-| `AWS_SECRET_ACCESS_KEY` | S3 secret key, including SeaweedFS |
+| `AWS_ACCESS_KEY_ID` | S3-compatible provider access key |
+| `AWS_SECRET_ACCESS_KEY` | S3-compatible provider secret key |
 | `AWS_REGION` | Region label used for S3 signing and fallback URLs |
-| `AWS_S3_BUCKET` | Private bucket for clip backup |
-| `AWS_S3_PUBLIC_BUCKET` | Optional public media bucket |
-| `AWS_S3_ENDPOINT_URL` | Custom S3 endpoint, such as SeaweedFS |
+| `AWS_S3_BUCKET` | Bucket for generated media and project artifacts |
+| `AWS_S3_SOURCE_BUCKET` | Bucket for source videos and the source library |
+| `AWS_S3_ENDPOINT_URL` | S3 API endpoint supplied by the provider |
 | `AWS_S3_PUBLIC_URL_BASE` | Browser-facing base URL for public media links |
 | `AWS_S3_PUBLIC_ENDPOINT_URL` | Endpoint used to generate presigned URLs for public access |
-| `AWS_S3_FORCE_PATH_STYLE` | Force path-style URLs, recommended for SeaweedFS |
-| `MINIO_DOWNLOAD_MAX_CONCURRENCY` | Parallel multipart download workers (default: 16) |
-| `MINIO_DOWNLOAD_MULTIPART_THRESHOLD_MB` | File size at which multipart downloading starts (default: 32 MB) |
-| `MINIO_DOWNLOAD_MULTIPART_CHUNKSIZE_MB` | Size of each multipart download chunk (default: 64 MB) |
+| `AWS_S3_FORCE_PATH_STYLE` | Use path-style requests (default `true`; set `false` if the provider requires virtual-host URLs) |
+| `OBJECT_STORAGE_DOWNLOAD_MAX_CONCURRENCY` | Parallel multipart download workers (default: 16) |
+| `OBJECT_STORAGE_DOWNLOAD_MULTIPART_THRESHOLD_MB` | File size at which multipart downloading starts (default: 32 MB) |
+| `OBJECT_STORAGE_DOWNLOAD_MULTIPART_CHUNKSIZE_MB` | Size of each multipart download chunk (default: 64 MB) |
+| `OBJECT_STORAGE_VIDEO_CACHE_CONTROL` | Cache policy for uploaded video artifacts |
 | `MAX_CONCURRENT_JOBS` | Concurrent processing limit (default: 5) |
 | `OPENSHORTS_CODEX_AUTH_FILE` | Optional path for the installation-scoped Codex credential file |
 | `CODEX_MODEL` | Optional Codex model override (default: `gpt-6-luna`) |

@@ -1,7 +1,8 @@
 # Kubernetes Notes
 
-This folder contains the manifests and helper notes for running OpenShorts
-against the single-replica MinIO deployment.
+This folder contains the manifests and helper notes for running OpenShorts with
+one configured S3-compatible object store. Nextcloud can serve as that provider
+through its S3 API.
 
 ## Ingress controller
 
@@ -18,19 +19,14 @@ The ingress controller is exposed as a `LoadBalancer`, so the `nip.io`
 hostnames should be reachable directly once the controller gets its external
 address from the cluster.
 
-## MinIO
+## S3-compatible storage
 
-The MinIO chart is maintained in
-`D:\workspace\kube-monorepo\minio\standalone`. For the migrated Docker Desktop
-cluster, apply `docker-desktop-pv.yaml` and deploy the chart with
-`values-docker-desktop.yaml` before applying the OpenShorts bundle:
-
-```powershell
-kubectl apply -f D:\workspace\kube-monorepo\minio\standalone\docker-desktop-pv.yaml
-helm upgrade --install minio-standalone D:\workspace\kube-monorepo\minio\standalone `
-  -n minio-system --create-namespace `
-  -f D:\workspace\kube-monorepo\minio\standalone\values-docker-desktop.yaml
-```
+Set `AWS_S3_ENDPOINT_URL`, both bucket names, and the public URL values in the
+OpenShorts ConfigMap env file to the values supplied by the provider. Configure
+the access key and secret in the `openshorts-object-storage` Kubernetes Secret.
+The endpoint and credentials are shared by source uploads, the source library,
+generated media, and project artifacts; OpenShorts does not deploy a storage
+server of its own.
 
 ## OpenShorts app bundle
 
@@ -62,19 +58,16 @@ kubectl create configmap openshorts-config \
   --dry-run=client -o yaml | kubectl apply -f -
 ```
 
-Create the MinIO credentials secret. The secret only needs the
-MinIO access key and secret.
+Create the provider credentials secret. The keys are the credentials issued for
+the S3-compatible API.
 
 ```bash
-kubectl create secret generic openshorts-minio \
+kubectl create secret generic openshorts-object-storage \
   -n openshorts \
-  --from-literal=AWS_ACCESS_KEY_ID=YOUR_MINIO_ACCESS_KEY \
-  --from-literal=AWS_SECRET_ACCESS_KEY=YOUR_MINIO_SECRET_KEY \
+  --from-literal=AWS_ACCESS_KEY_ID=YOUR_ACCESS_KEY \
+  --from-literal=AWS_SECRET_ACCESS_KEY=YOUR_SECRET_KEY \
   --dry-run=client -o yaml | kubectl apply -f -
 ```
-
-If you want to mirror the currently deployed MinIO credentials, read them from
-the `minio` secret in `minio-system` and reuse those values.
 
 Apply the OpenShorts bundle:
 
@@ -101,14 +94,10 @@ OpenShorts is exposed on one host and uses path routing:
 
 - UI: `http://openshorts.127.0.0.1.nip.io`
 - API: `http://openshorts.127.0.0.1.nip.io/api`
-- MinIO: `http://minio-standalone.openshorts.127.0.0.1.nip.io`
-- MinIO console: `http://console.minio-standalone.127.0.0.1.nip.io`
 
-The backend talks to MinIO inside the cluster, and gallery/video URLs are
-served back through the MinIO ingress host above. The recovered buckets remain:
-
-- `AWS_S3_BUCKET=openshorts-media`
-- `AWS_S3_PUBLIC_BUCKET=openshorts-media`
+The backend talks to the configured provider endpoint. Public media URLs use
+`AWS_S3_PUBLIC_URL_BASE` and presigned URLs use
+`AWS_S3_PUBLIC_ENDPOINT_URL`; set them to addresses reachable from the browser.
 
 ## One-command local update
 
@@ -158,16 +147,16 @@ variables:
 - `OPENSHORTS_CONFIG_ENV_FILE`
 - `OPENSHORTS_BACKEND_BASE_URL`
 - `OPENSHORTS_FRONTEND_BASE_URL`
-- `OPENSHORTS_S3_PUBLIC_URL_BASE`
-- `OPENSHORTS_S3_PUBLIC_ENDPOINT_URL`
+- `AWS_S3_PUBLIC_URL_BASE`
+- `AWS_S3_PUBLIC_ENDPOINT_URL`
 
 ```powershell
 $env:OPENSHORTS_REGISTRY = "ghcr.io/your-org"
 $env:OPENSHORTS_TAG = "2026-05-03"
 $env:OPENSHORTS_BACKEND_BASE_URL = "http://ollama.your-cluster.svc.cluster.local:11434"
 $env:OPENSHORTS_FRONTEND_BASE_URL = "http://ollama.your-cluster.svc.cluster.local:11434"
-$env:OPENSHORTS_S3_PUBLIC_URL_BASE = "https://minio.your-domain.example"
-$env:OPENSHORTS_S3_PUBLIC_ENDPOINT_URL = "https://minio.your-domain.example"
+$env:AWS_S3_PUBLIC_URL_BASE = "https://storage.your-domain.example"
+$env:AWS_S3_PUBLIC_ENDPOINT_URL = "https://storage.your-domain.example"
 .\scripts\deploy-remote.ps1
 .\scripts\deploy-remote.ps1 -Profile quality
 ```
@@ -177,8 +166,8 @@ export OPENSHORTS_REGISTRY="ghcr.io/your-org"
 export OPENSHORTS_TAG="2026-05-03"
 export OPENSHORTS_BACKEND_BASE_URL="http://ollama.your-cluster.svc.cluster.local:11434"
 export OPENSHORTS_FRONTEND_BASE_URL="http://ollama.your-cluster.svc.cluster.local:11434"
-export OPENSHORTS_S3_PUBLIC_URL_BASE="https://minio.your-domain.example"
-export OPENSHORTS_S3_PUBLIC_ENDPOINT_URL="https://minio.your-domain.example"
+export AWS_S3_PUBLIC_URL_BASE="https://storage.your-domain.example"
+export AWS_S3_PUBLIC_ENDPOINT_URL="https://storage.your-domain.example"
 bash ./scripts/deploy-remote.sh
 bash ./scripts/deploy-remote.sh --profile devel
 ```
@@ -192,14 +181,12 @@ The remote helper:
 
 ## OpenShorts S3 settings
 
-Use the variables in `openshorts.env.example` if you want a quick reference for
-the non-secret runtime values, and `openshorts-minio.env.example` for the S3
-subset:
+Use the variables in `openshorts.env.example` for non-secret runtime values and
+`openshorts-storage.env.example` for the object-store settings:
 
 - `MAX_CONCURRENT_JOBS` controls backend queue concurrency
-- `AWS_S3_ENDPOINT_URL` points to the in-cluster MinIO service
-- `AWS_S3_PUBLIC_URL_BASE` points to the MinIO ingress hostname
-- `AWS_S3_PUBLIC_ENDPOINT_URL` should usually match the public ingress host
-- `AWS_S3_BUCKET` should stay `openshorts-media`
-- `AWS_S3_PUBLIC_BUCKET` should stay `openshorts-media`
+- `AWS_S3_ENDPOINT_URL` points to the provider's S3 API
+- `AWS_S3_SOURCE_BUCKET` stores uploaded source videos and browsable sources
+- `AWS_S3_BUCKET` stores generated media and project artifacts
+- `AWS_S3_PUBLIC_URL_BASE` and `AWS_S3_PUBLIC_ENDPOINT_URL` provide browser-accessible media links
 - `RENDER_SERVICE_URL` points the backend at the renderer service
