@@ -8,12 +8,12 @@ import (
 	"testing"
 
 	"github.com/mutonby/openshorts/backend-go/internal/config"
-	"github.com/mutonby/openshorts/backend-go/internal/integrations"
+	"github.com/mutonby/openshorts/backend-go/internal/storage"
 )
 
 func TestMediaURLReturnsFreshSignedObjectURL(t *testing.T) {
 	server := NewServer(config.Config{})
-	server.s3Store = &integrations.S3Store{
+	server.objectStorage = &storage.S3CompatibleStore{
 		Bucket:        "openshorts-media",
 		PublicURLBase: "http://storage.example",
 	}

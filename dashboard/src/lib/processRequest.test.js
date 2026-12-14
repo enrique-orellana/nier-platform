@@ -10,7 +10,7 @@ describe("buildProcessRequest", () => {
   it("includes the per-generation language in JSON requests", () => {
     const request = buildProcessRequest({
       data: {
-        type: "minio-object",
+        type: "object-storage",
         payload: { bucket: "youtube-downloads", key: "source.mp4" },
         sourceUrl: "https://example.com/source",
         acknowledged: true,

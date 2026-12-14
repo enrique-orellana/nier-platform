@@ -130,10 +130,6 @@ function runFfmpeg(args: string[]): Promise<void> {
   });
 }
 
-const DEFAULT_REMOTE_SOURCE_ORIGINS = [
-  "http://seaweedfs-s3.192.168.50.2.nip.io:32380",
-];
-
 function normalizeRemoteSourceOrigin(value: string): string | null {
   try {
     const origin = new URL(value);
@@ -149,6 +145,27 @@ function normalizeRemoteSourceOrigin(value: string): string | null {
   } catch {
     return null;
   }
+}
+
+function providerOrigins(): string[] {
+  return [
+    process.env.AWS_S3_PUBLIC_ENDPOINT_URL,
+    process.env.AWS_S3_PUBLIC_URL_BASE,
+    process.env.AWS_S3_ENDPOINT_URL,
+  ].flatMap((value) => {
+    if (!value?.trim()) return [];
+    try {
+      const endpoint = new URL(value.trim());
+      if ((endpoint.protocol !== "http:" && endpoint.protocol !== "https:")
+        || endpoint.username
+        || endpoint.password) {
+        return [];
+      }
+      return [endpoint.origin];
+    } catch {
+      return [];
+    }
+  });
 }
 
 function signedRemoteSourceUrl(videoUrl: string): string | null {
@@ -171,7 +188,7 @@ function signedRemoteSourceUrl(videoUrl: string): string | null {
     .filter((origin): origin is string => Boolean(origin));
   const allowedOrigins = configuredOrigins?.length
     ? configuredOrigins
-    : DEFAULT_REMOTE_SOURCE_ORIGINS;
+    : providerOrigins();
   if (!allowedOrigins.includes(parsed.origin)) return null;
 
   const hasSignature = [...parsed.searchParams.entries()].some(([name, value]) => {

@@ -245,7 +245,7 @@ func (s *Server) localRenderVideoURL(jobID, videoURL string) string {
 		return videoURL
 	}
 	parsed, err := url.Parse(videoURL)
-	if s.s3Store == nil || s.s3Store.Bucket == "" {
+	if s.objectStorage == nil || s.objectStorage.Bucket == "" {
 		return videoURL
 	}
 	if err != nil || parsed.Path == "" {
@@ -253,7 +253,7 @@ func (s *Server) localRenderVideoURL(jobID, videoURL string) string {
 	}
 	parts := strings.Split(strings.Trim(parsed.Path, "/"), "/")
 	for index := 0; index+3 < len(parts); index++ {
-		if parts[index] != s.s3Store.Bucket || parts[index+1] != jobID {
+		if parts[index] != s.objectStorage.Bucket || parts[index+1] != jobID {
 			continue
 		}
 		switch parts[index+2] {
@@ -267,7 +267,7 @@ func (s *Server) localRenderVideoURL(jobID, videoURL string) string {
 				return videoURL
 			}
 			key := strings.Join(parts[index+1:], "/")
-			if directURL, err := s.s3Store.DirectObjectURL(context.Background(), key, 2*time.Hour); err == nil {
+			if directURL, err := s.objectStorage.DirectObjectURL(context.Background(), key, 2*time.Hour); err == nil {
 				return directURL
 			}
 		}
@@ -303,8 +303,8 @@ func (s *Server) redirectVersionOutput(w http.ResponseWriter, r *http.Request, j
 		writeJSON(w, http.StatusBadRequest, map[string]string{"detail": "version output filename is invalid"})
 		return
 	}
-	if s.s3Store != nil && s.s3Store.Bucket != "" {
-		key, keyErr := versionOutputObjectKey(parsed, s.s3Store.Bucket, jobID)
+	if s.objectStorage != nil && s.objectStorage.Bucket != "" {
+		key, keyErr := versionOutputObjectKey(parsed, s.objectStorage.Bucket, jobID)
 		if keyErr != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"detail": keyErr.Error()})
 			return
@@ -312,9 +312,9 @@ func (s *Server) redirectVersionOutput(w http.ResponseWriter, r *http.Request, j
 		var objectURL string
 		var urlErr error
 		if forceDownload {
-			objectURL, urlErr = s.s3Store.DirectDownloadURL(r.Context(), key, filename, 2*time.Hour)
+			objectURL, urlErr = s.objectStorage.DirectDownloadURL(r.Context(), key, filename, 2*time.Hour)
 		} else {
-			objectURL, urlErr = s.s3Store.DirectObjectURL(r.Context(), key, 2*time.Hour)
+			objectURL, urlErr = s.objectStorage.DirectObjectURL(r.Context(), key, 2*time.Hour)
 		}
 		if urlErr != nil {
 			writeJSON(w, http.StatusBadGateway, map[string]string{"detail": fmt.Sprintf("Could not create version output URL: %s", urlErr)})
@@ -689,8 +689,8 @@ func (s *Server) clipTranscript(w http.ResponseWriter, ctx context.Context, jobI
 	var contents []byte
 	if err == nil && len(metadataFiles) > 0 {
 		contents, err = os.ReadFile(metadataFiles[0])
-	} else if s.s3Store != nil && s.s3Store.Client != nil && s.s3Store.Bucket != "" {
-		contents, err = s.s3Store.ReadObject(ctx, jobID+"/master/source_metadata.json")
+	} else if s.objectStorage != nil && s.objectStorage.Client != nil && s.objectStorage.Bucket != "" {
+		contents, err = s.objectStorage.ReadObject(ctx, jobID+"/master/source_metadata.json")
 	}
 	if err != nil || len(contents) == 0 {
 		writeJSON(w, http.StatusNotFound, map[string]string{"detail": "Metadata not found"})

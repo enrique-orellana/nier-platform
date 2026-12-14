@@ -530,7 +530,7 @@ describe("ProjectLibrary", () => {
               clips: [
                 {
                   video_url:
-                    "http://minio.example/job-2/clip.mp4?signature=old",
+                    "http://storage.example/job-2/clip.mp4?signature=old",
                 },
               ],
               clip_count: 1,
@@ -545,7 +545,7 @@ describe("ProjectLibrary", () => {
     await waitFor(() => {
       const video = document.querySelector("video");
       expect(video?.getAttribute("src")).toBe(
-        "http://minio.example/job-2/clip.mp4?signature=old",
+        "http://storage.example/job-2/clip.mp4?signature=old",
       );
     });
   });
@@ -584,7 +584,7 @@ describe("ProjectLibrary", () => {
               clips: [
                 {
                   source_video_url:
-                    "https://minio.example/job-source-only/source.mp4?signature=old",
+                    "https://storage.example/job-source-only/source.mp4?signature=old",
                 },
               ],
             },
@@ -597,7 +597,7 @@ describe("ProjectLibrary", () => {
 
     await waitFor(() => {
       expect(document.querySelector("video")?.getAttribute("src")).toBe(
-        "https://minio.example/job-source-only/source.mp4?signature=old",
+        "https://storage.example/job-source-only/source.mp4?signature=old",
       );
       expect(screen.getByText("1 CLIPS")).toBeInTheDocument();
     });

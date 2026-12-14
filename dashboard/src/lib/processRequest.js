@@ -10,10 +10,10 @@ export function buildProcessRequest({ data, headers }) {
   }
   let body;
 
-  if (data.type === "minio-object" || data.type === "url") {
+  if (data.type === "object-storage" || data.type === "url") {
     requestHeaders["Content-Type"] = "application/json";
     body = JSON.stringify(
-      data.type === "minio-object"
+      data.type === "object-storage"
         ? {
             source_object: data.payload,
             source_url: data.sourceUrl?.trim() || undefined,

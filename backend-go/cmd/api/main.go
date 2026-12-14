@@ -12,8 +12,8 @@ import (
 
 	"github.com/mutonby/openshorts/backend-go/internal/config"
 	"github.com/mutonby/openshorts/backend-go/internal/httpapi"
-	"github.com/mutonby/openshorts/backend-go/internal/integrations"
 	"github.com/mutonby/openshorts/backend-go/internal/jobs"
+	"github.com/mutonby/openshorts/backend-go/internal/storage"
 	"github.com/mutonby/openshorts/backend-go/internal/workers"
 )
 
@@ -39,15 +39,28 @@ func main() {
 		closeStore = func() error { return nil }
 	}
 	defer closeStore()
+	var objectStorage *storage.S3CompatibleStore
 	var sourceDownloader workers.SourceDownloader
 	var artifactDownloader workers.ArtifactDownloader
-	if cfg.S3Bucket != "" || cfg.S3Endpoint != "" {
-		sourceStore, storeErr := integrations.NewS3Store(context.Background(), integrations.S3Config{Endpoint: cfg.S3Endpoint, Region: cfg.S3Region, AccessKey: cfg.S3AccessKey, SecretKey: cfg.S3SecretKey, ForcePathStyle: cfg.S3ForcePathStyle, Bucket: cfg.S3Bucket, SourceBucket: cfg.S3SourceBucket, PublicEndpoint: cfg.S3PublicEndpoint, PublicURLBase: cfg.S3PublicURLBase})
+	if cfg.Storage.Configured() {
+		var storeErr error
+		objectStorage, storeErr = storage.NewS3CompatibleStore(context.Background(), storage.S3CompatibleConfig{
+			Endpoint:       cfg.Storage.Endpoint,
+			Region:         cfg.Storage.Region,
+			AccessKey:      cfg.Storage.AccessKey,
+			SecretKey:      cfg.Storage.SecretKey,
+			ForcePathStyle: cfg.Storage.ForcePathStyle,
+			Bucket:         cfg.Storage.Bucket,
+			SourceBucket:   cfg.Storage.SourceBucket,
+			PublicEndpoint: cfg.Storage.PublicEndpoint,
+			PublicURLBase:  cfg.Storage.PublicURLBase,
+		})
 		if storeErr != nil {
-			log.Printf("S3 source store unavailable: %v", storeErr)
+			log.Printf("S3-compatible storage unavailable: %v", storeErr)
+			objectStorage = nil
 		} else {
-			sourceDownloader = sourceStore
-			artifactDownloader = sourceStore
+			sourceDownloader = objectStorage
+			artifactDownloader = objectStorage
 		}
 	}
 	runner := &jobs.Runner{
@@ -73,7 +86,7 @@ func main() {
 	}
 	server := &http.Server{
 		Addr:              cfg.Address(),
-		Handler:           httpapi.NewServerWithDependenciesAndScheduler(cfg, store, runner, translationClient, scheduler).Handler(),
+		Handler:           httpapi.NewServerWithDependenciesAndSchedulerAndStorage(cfg, store, runner, translationClient, scheduler, objectStorage).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 

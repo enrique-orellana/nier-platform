@@ -28,7 +28,7 @@ func TestLoadReadsEnvironment(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load environment: %v", err)
 	}
-	if cfg.Port != 8123 || cfg.MaxConcurrentJobs != 7 || cfg.RenderServiceURL != "http://renderer:3100" || cfg.DatabaseURL == "" || cfg.S3PublicEndpoint != "https://storage.example" || cfg.S3PublicURLBase != "https://storage.example" {
+	if cfg.Port != 8123 || cfg.MaxConcurrentJobs != 7 || cfg.RenderServiceURL != "http://renderer:3100" || cfg.DatabaseURL == "" || cfg.Storage.PublicEndpoint != "https://storage.example" || cfg.Storage.PublicURLBase != "https://storage.example" {
 		t.Fatalf("unexpected environment config: %#v", cfg)
 	}
 }

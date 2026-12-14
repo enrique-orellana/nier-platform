@@ -23,9 +23,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/mutonby/openshorts/backend-go/internal/config"
 	"github.com/mutonby/openshorts/backend-go/internal/domain"
-	"github.com/mutonby/openshorts/backend-go/internal/integrations"
 	"github.com/mutonby/openshorts/backend-go/internal/jobs"
 	"github.com/mutonby/openshorts/backend-go/internal/manifests"
+	"github.com/mutonby/openshorts/backend-go/internal/storage"
 )
 
 func TestLegacyVideoRouteRedirectsToRendererOutput(t *testing.T) {
@@ -43,17 +43,17 @@ func TestLegacyVideoRouteRedirectsToRendererOutput(t *testing.T) {
 	}
 }
 
-func TestLegacyMasterVideoRouteRedirectsToMinioWhenConfigured(t *testing.T) {
+func TestLegacyMasterVideoRouteRedirectsToObjectStorageWhenConfigured(t *testing.T) {
 	server := NewServer(config.Config{OutputDir: t.TempDir()})
-	server.s3Store = &integrations.S3Store{Bucket: "openshorts-media", PublicURLBase: "https://minio.example"}
+	server.objectStorage = &storage.S3CompatibleStore{Bucket: "openshorts-media", PublicURLBase: "https://storage.example"}
 	response := httptest.NewRecorder()
 	server.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/videos/job-1/master_0_version-1_123.mp4", nil))
 
 	if response.Code != http.StatusTemporaryRedirect {
 		t.Fatalf("expected redirect, got %d: %s", response.Code, response.Body.String())
 	}
-	if location := response.Header().Get("Location"); location != "https://minio.example/openshorts-media/job-1/master/master_0_version-1_123.mp4" {
-		t.Fatalf("unexpected MinIO location: %s", location)
+	if location := response.Header().Get("Location"); location != "https://storage.example/openshorts-media/job-1/master/master_0_version-1_123.mp4" {
+		t.Fatalf("unexpected object storage location: %s", location)
 	}
 }
 
@@ -517,15 +517,15 @@ func TestRenderProxyRenewsStaleS3ClipURLBeforeForwarding(t *testing.T) {
 		Region:      "eu-west-3",
 		Credentials: credentials.NewStaticCredentialsProvider("key", "secret", ""),
 	}, func(options *s3.Options) {
-		options.BaseEndpoint = aws.String("http://minio.example")
+		options.BaseEndpoint = aws.String("http://storage.example")
 		options.UsePathStyle = true
 	})
 	server := NewServer(config.Config{RenderServiceURL: renderer.URL})
-	server.s3Store = &integrations.S3Store{
+	server.objectStorage = &storage.S3CompatibleStore{
 		Bucket:    "openshorts-media",
 		Presigner: s3.NewPresignClient(publicClient),
 	}
-	staleURL := "http://minio.example/openshorts-media/job-1/clips/clip-1/source_clip_4.mp4?X-Amz-Date=20260821T160208Z&X-Amz-Expires=7200&X-Amz-Signature=stale"
+	staleURL := "http://storage.example/openshorts-media/job-1/clips/clip-1/source_clip_4.mp4?X-Amz-Date=20260821T160208Z&X-Amz-Expires=7200&X-Amz-Signature=stale"
 	request := httptest.NewRequest(http.MethodPost, "/api/render", strings.NewReader(fmt.Sprintf(
 		`{"jobId":"job-1","clipIndex":0,"props":{"videoUrl":%q}}`,
 		staleURL,
@@ -574,10 +574,10 @@ func TestRenderStatusPublishesCompletedMasterToS3(t *testing.T) {
 
 	server := NewServer(config.Config{OutputDir: outputDir, RenderServiceURL: renderer.URL})
 	client := &regionMetadataS3Client{}
-	server.s3Store = &integrations.S3Store{
+	server.objectStorage = &storage.S3CompatibleStore{
 		Client:        client,
 		Bucket:        "openshorts-media",
-		PublicURLBase: "https://minio.example",
+		PublicURLBase: "https://storage.example",
 	}
 	response := httptest.NewRecorder()
 	server.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/render/render-1", nil))
@@ -585,8 +585,8 @@ func TestRenderStatusPublishesCompletedMasterToS3(t *testing.T) {
 	if response.Code != http.StatusOK {
 		t.Fatalf("expected status 200, got %d: %s", response.Code, response.Body.String())
 	}
-	if !strings.Contains(response.Body.String(), "https://minio.example/openshorts-media/job-1/master/master_0_version-1_123.mp4") {
-		t.Fatalf("expected MinIO master URL, got %s", response.Body.String())
+	if !strings.Contains(response.Body.String(), "https://storage.example/openshorts-media/job-1/master/master_0_version-1_123.mp4") {
+		t.Fatalf("expected object storage master URL, got %s", response.Body.String())
 	}
 	if client.putKey != "job-1/master/master_0_version-1_123.mp4" || client.putBody != "master cache" {
 		t.Fatalf("master was not uploaded to the canonical cache key: key=%q body=%q", client.putKey, client.putBody)
@@ -596,11 +596,11 @@ func TestRenderStatusPublishesCompletedMasterToS3(t *testing.T) {
 	}
 	secondResponse := httptest.NewRecorder()
 	server.Handler().ServeHTTP(secondResponse, httptest.NewRequest(http.MethodGet, "/api/render/render-1", nil))
-	if secondResponse.Code != http.StatusOK || !strings.Contains(secondResponse.Body.String(), "https://minio.example/openshorts-media/job-1/master/master_0_version-1_123.mp4") {
-		t.Fatalf("expected cached MinIO master URL on repeat poll, got %d: %s", secondResponse.Code, secondResponse.Body.String())
+	if secondResponse.Code != http.StatusOK || !strings.Contains(secondResponse.Body.String(), "https://storage.example/openshorts-media/job-1/master/master_0_version-1_123.mp4") {
+		t.Fatalf("expected cached object storage master URL on repeat poll, got %d: %s", secondResponse.Code, secondResponse.Body.String())
 	}
 	if client.putCalls != 1 {
-		t.Fatalf("expected one MinIO upload across repeated polls, got %d", client.putCalls)
+		t.Fatalf("expected one object storage upload across repeated polls, got %d", client.putCalls)
 	}
 }
 
@@ -622,10 +622,10 @@ func TestRenderStatusPublishesRemotionOutputToClipScope(t *testing.T) {
 
 	server := NewServer(config.Config{OutputDir: outputDir, RenderServiceURL: renderer.URL})
 	client := &regionMetadataS3Client{}
-	server.s3Store = &integrations.S3Store{
+	server.objectStorage = &storage.S3CompatibleStore{
 		Client:        client,
 		Bucket:        "openshorts-media",
-		PublicURLBase: "https://minio.example",
+		PublicURLBase: "https://storage.example",
 	}
 	response := httptest.NewRecorder()
 	server.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/render/clip-render-1", nil))
@@ -634,8 +634,8 @@ func TestRenderStatusPublishesRemotionOutputToClipScope(t *testing.T) {
 		t.Fatalf("expected status 200, got %d: %s", response.Code, response.Body.String())
 	}
 	expectedKey := "job-1/clips/clip-render-1/remotion_8_1787260172918.mp4"
-	if !strings.Contains(response.Body.String(), "https://minio.example/openshorts-media/"+expectedKey) {
-		t.Fatalf("expected MinIO clip URL, got %s", response.Body.String())
+	if !strings.Contains(response.Body.String(), "https://storage.example/openshorts-media/"+expectedKey) {
+		t.Fatalf("expected object storage clip URL, got %s", response.Body.String())
 	}
 	if client.putKey != expectedKey || client.putBody != "clip render" {
 		t.Fatalf("remotion output was not uploaded to the clip key: key=%q body=%q", client.putKey, client.putBody)
@@ -668,10 +668,10 @@ func TestRenderStatusRetainsProjectRangeCacheAfterPublishingClip(t *testing.T) {
 
 	server := NewServer(config.Config{OutputDir: outputDir, RenderServiceURL: renderer.URL})
 	client := &regionMetadataS3Client{}
-	server.s3Store = &integrations.S3Store{
+	server.objectStorage = &storage.S3CompatibleStore{
 		Client:        client,
 		Bucket:        "openshorts-media",
-		PublicURLBase: "https://minio.example",
+		PublicURLBase: "https://storage.example",
 	}
 	response := httptest.NewRecorder()
 	server.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/render/clip-render-cache", nil))
@@ -705,10 +705,10 @@ func TestRenderStatusPublishesLocalEditorOutputOnceAndCleansStaging(t *testing.T
 
 	server := NewServer(config.Config{OutputDir: outputDir, RenderServiceURL: renderer.URL})
 	client := &regionMetadataS3Client{}
-	server.s3Store = &integrations.S3Store{
+	server.objectStorage = &storage.S3CompatibleStore{
 		Client:        client,
 		Bucket:        "openshorts-media",
-		PublicURLBase: "https://minio.example",
+		PublicURLBase: "https://storage.example",
 	}
 	response := httptest.NewRecorder()
 	server.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/render/local-render-1", nil))
@@ -716,8 +716,8 @@ func TestRenderStatusPublishesLocalEditorOutputOnceAndCleansStaging(t *testing.T
 	if response.Code != http.StatusOK {
 		t.Fatalf("expected status 200, got %d: %s", response.Code, response.Body.String())
 	}
-	if !strings.Contains(response.Body.String(), "https://minio.example/openshorts-media/local-editor-1/clips/local-render-1/remotion_0_123.mp4") {
-		t.Fatalf("expected MinIO output URL, got %s", response.Body.String())
+	if !strings.Contains(response.Body.String(), "https://storage.example/openshorts-media/local-editor-1/clips/local-render-1/remotion_0_123.mp4") {
+		t.Fatalf("expected object storage output URL, got %s", response.Body.String())
 	}
 	if client.putCalls != 1 {
 		t.Fatalf("expected one local editor upload, got %d", client.putCalls)
@@ -727,30 +727,30 @@ func TestRenderStatusPublishesLocalEditorOutputOnceAndCleansStaging(t *testing.T
 	}
 	secondResponse := httptest.NewRecorder()
 	server.Handler().ServeHTTP(secondResponse, httptest.NewRequest(http.MethodGet, "/api/render/local-render-1", nil))
-	if secondResponse.Code != http.StatusOK || !strings.Contains(secondResponse.Body.String(), "https://minio.example/openshorts-media/local-editor-1/clips/local-render-1/remotion_0_123.mp4") {
-		t.Fatalf("expected cached MinIO output URL on repeat poll, got %d: %s", secondResponse.Code, secondResponse.Body.String())
+	if secondResponse.Code != http.StatusOK || !strings.Contains(secondResponse.Body.String(), "https://storage.example/openshorts-media/local-editor-1/clips/local-render-1/remotion_0_123.mp4") {
+		t.Fatalf("expected cached object storage output URL on repeat poll, got %d: %s", secondResponse.Code, secondResponse.Body.String())
 	}
 	if client.putCalls != 1 {
 		t.Fatalf("expected repeat local editor poll not to re-upload, got %d uploads", client.putCalls)
 	}
 }
 
-func TestLocalRenderVideoURLKeepsMasterURLForMinioURL(t *testing.T) {
+func TestLocalRenderVideoURLKeepsMasterURLForObjectStorageURL(t *testing.T) {
 	server := NewServer(config.Config{})
-	server.s3Store = &integrations.S3Store{Bucket: "openshorts-media"}
+	server.objectStorage = &storage.S3CompatibleStore{Bucket: "openshorts-media"}
 	got := server.localRenderVideoURL(
 		"job-1",
-		"http://minio.example/openshorts-media/job-1/master/source.mp4?X-Amz-Signature=test",
+		"http://storage.example/openshorts-media/job-1/master/source.mp4?X-Amz-Signature=test",
 	)
-	if got != "http://minio.example/openshorts-media/job-1/master/source.mp4?X-Amz-Signature=test" {
+	if got != "http://storage.example/openshorts-media/job-1/master/source.mp4?X-Amz-Signature=test" {
 		t.Fatalf("expected remote master URL, got %q", got)
 	}
 }
 
 func TestLocalRenderVideoURLKeepsMasterURLWhenLocalCacheIsMissing(t *testing.T) {
 	server := NewServer(config.Config{OutputDir: t.TempDir()})
-	server.s3Store = &integrations.S3Store{Bucket: "openshorts-media"}
-	videoURL := "http://minio.example/openshorts-media/job-1/master/source.mp4?X-Amz-Signature=test"
+	server.objectStorage = &storage.S3CompatibleStore{Bucket: "openshorts-media"}
+	videoURL := "http://storage.example/openshorts-media/job-1/master/source.mp4?X-Amz-Signature=test"
 
 	if got := server.localRenderVideoURL("job-1", videoURL); got != videoURL {
 		t.Fatalf("expected remote master URL when local cache is unavailable, got %q", got)
@@ -919,7 +919,7 @@ func TestClipVersionRenderForwardsDatabaseManifestInsteadOfBrowserProps(t *testi
 
 func TestLocalRenderVideoURLRenewsPersistedS3ClipURL(t *testing.T) {
 	server := NewServer(config.Config{})
-	server.s3Store = &integrations.S3Store{
+	server.objectStorage = &storage.S3CompatibleStore{
 		Bucket:        "openshorts-media",
 		PublicURLBase: "https://storage.example",
 	}
@@ -1009,10 +1009,10 @@ func TestCompleteVersionPublishesLocalMasterToS3(t *testing.T) {
 	}
 	server := NewServer(config.Config{OutputDir: outputDir})
 	client := &regionMetadataS3Client{}
-	server.s3Store = &integrations.S3Store{
+	server.objectStorage = &storage.S3CompatibleStore{
 		Client:        client,
 		Bucket:        "openshorts-media",
-		PublicURLBase: "https://minio.example",
+		PublicURLBase: "https://storage.example",
 	}
 	createReq := httptest.NewRequest(http.MethodPost, "/api/clip/job-1/0/versions", strings.NewReader(`{"manifest":{"schema_version":1,"timeline":{},"layers":{}}}`))
 	createReq.Header.Set("Content-Type", "application/json")
@@ -1036,7 +1036,7 @@ func TestCompleteVersionPublishesLocalMasterToS3(t *testing.T) {
 	completeRes := httptest.NewRecorder()
 	server.Handler().ServeHTTP(completeRes, completeReq)
 
-	if completeRes.Code != http.StatusOK || !strings.Contains(completeRes.Body.String(), "https://minio.example/openshorts-media/job-1/master/master_0_version-1_123.mp4") {
+	if completeRes.Code != http.StatusOK || !strings.Contains(completeRes.Body.String(), "https://storage.example/openshorts-media/job-1/master/master_0_version-1_123.mp4") {
 		t.Fatalf("expected published master version, got %d %s", completeRes.Code, completeRes.Body.String())
 	}
 	if client.putKey != "job-1/master/master_0_version-1_123.mp4" || client.putBody != "master cache" {
@@ -1044,14 +1044,14 @@ func TestCompleteVersionPublishesLocalMasterToS3(t *testing.T) {
 	}
 }
 
-func TestVersionDownloadRedirectsDirectlyToMinio(t *testing.T) {
+func TestVersionDownloadRedirectsDirectlyToObjectStorage(t *testing.T) {
 	server := NewServer(config.Config{OutputDir: t.TempDir()})
-	server.s3Store = &integrations.S3Store{Bucket: "openshorts-media", PublicURLBase: "https://minio.example"}
+	server.objectStorage = &storage.S3CompatibleStore{Bucket: "openshorts-media", PublicURLBase: "https://storage.example"}
 	created, _, err := server.versionRepository.Create(context.Background(), "job-1", 0, map[string]any{"timeline": map[string]any{}, "layers": map[string]any{}}, nil)
 	if err != nil {
 		t.Fatalf("create version: %v", err)
 	}
-	outputURL := "https://minio.example/openshorts-media/job-1/clips/0/versions/" + created.VersionID + "/version_0_" + created.VersionID + "_123.mp4"
+	outputURL := "https://storage.example/openshorts-media/job-1/clips/0/versions/" + created.VersionID + "/version_0_" + created.VersionID + "_123.mp4"
 	if _, err := server.versionRepository.Complete(context.Background(), "job-1", 0, created.VersionID, outputURL); err != nil {
 		t.Fatalf("complete version: %v", err)
 	}
@@ -1068,14 +1068,14 @@ func TestVersionDownloadRedirectsDirectlyToMinio(t *testing.T) {
 	}
 }
 
-func TestVersionPreviewRedirectsDirectlyToMinio(t *testing.T) {
+func TestVersionPreviewRedirectsDirectlyToObjectStorage(t *testing.T) {
 	server := NewServer(config.Config{OutputDir: t.TempDir()})
-	server.s3Store = &integrations.S3Store{Bucket: "openshorts-media", PublicURLBase: "https://minio.example"}
+	server.objectStorage = &storage.S3CompatibleStore{Bucket: "openshorts-media", PublicURLBase: "https://storage.example"}
 	created, _, err := server.versionRepository.Create(context.Background(), "job-1", 0, map[string]any{"timeline": map[string]any{}, "layers": map[string]any{}}, nil)
 	if err != nil {
 		t.Fatalf("create version: %v", err)
 	}
-	outputURL := "https://minio.example/openshorts-media/job-1/clips/0/versions/" + created.VersionID + "/version_0_" + created.VersionID + "_123.mp4"
+	outputURL := "https://storage.example/openshorts-media/job-1/clips/0/versions/" + created.VersionID + "/version_0_" + created.VersionID + "_123.mp4"
 	if _, err := server.versionRepository.Complete(context.Background(), "job-1", 0, created.VersionID, outputURL); err != nil {
 		t.Fatalf("complete version: %v", err)
 	}
@@ -1474,7 +1474,7 @@ func TestDeferredClipWebcamRegionPatchHydratesAndUpdatesS3Metadata(t *testing.T)
 	parent, _ := createDeferredRegionTestJob(t, store, outputDir, `{"clips":[{"layout_format":"streamer_stack"}]}`)
 	client := &regionMetadataS3Client{body: `{"shorts":[{}]}`}
 	server := NewServerWithStore(config.Config{OutputDir: outputDir}, store)
-	server.s3Store = &integrations.S3Store{Client: client, Bucket: "openshorts-media"}
+	server.objectStorage = &storage.S3CompatibleStore{Client: client, Bucket: "openshorts-media"}
 
 	req := httptest.NewRequest(
 		http.MethodPatch,
@@ -2051,7 +2051,7 @@ func TestProcessDefaultsToDeferredClipDiscovery(t *testing.T) {
 	}
 }
 
-func TestProcessAcceptsMinioObjectSource(t *testing.T) {
+func TestProcessAcceptsObjectStorageObjectSource(t *testing.T) {
 	server := NewServer(config.Config{})
 	req := httptest.NewRequest(http.MethodPost, "/api/process?clip_count=5", strings.NewReader(`{"source_object":{"bucket":"videos","key":"source.mp4"},"source_url":"https://youtube.com/watch?v=1","acknowledged":true}`))
 	req.Header.Set("Content-Type", "application/json")
@@ -2063,10 +2063,12 @@ func TestProcessAcceptsMinioObjectSource(t *testing.T) {
 	}
 }
 
-func TestProcessAcceptsMultipartVideoAndStoresWorkerSourcePath(t *testing.T) {
+func TestProcessStoresMultipartVideoInConfiguredObjectStorage(t *testing.T) {
 	outputDir := t.TempDir()
 	store := jobs.NewMemoryStore()
 	server := NewServerWithStore(config.Config{OutputDir: outputDir}, store)
+	client := &regionMetadataS3Client{}
+	server.objectStorage = &storage.S3CompatibleStore{Client: client, SourceBucket: "youtube-downloads"}
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
 	file, err := writer.CreateFormFile("file", "source.mp4")
@@ -2098,12 +2100,16 @@ func TestProcessAcceptsMultipartVideoAndStoresWorkerSourcePath(t *testing.T) {
 	if !ok {
 		t.Fatal("job was not stored")
 	}
-	path, ok := job.Metadata["source_path"].(string)
-	if !ok || path == "" {
-		t.Fatalf("missing source path metadata: %#v", job.Metadata)
+	sourceObject, ok := job.Metadata["source_object"].(map[string]any)
+	if !ok || sourceObject["bucket"] != "youtube-downloads" || sourceObject["key"] != client.putKey {
+		t.Fatalf("missing object-storage source metadata: %#v", job.Metadata)
 	}
-	if _, err := os.Stat(path); err != nil {
-		t.Fatalf("uploaded source was not saved: %v", err)
+	if client.putCalls != 1 || client.putBody != "fake-video" || !strings.HasPrefix(client.putKey, "uploads/source-") {
+		t.Fatalf("uploaded source was not persisted to object storage: %#v", client)
+	}
+	localUploads, err := filepath.Glob(filepath.Join(outputDir, ".uploads", "source-*"))
+	if err != nil || len(localUploads) != 0 {
+		t.Fatalf("temporary source upload was not cleaned up: %v, %v", localUploads, err)
 	}
 	if job.Metadata["layout_format"] != "streamer_stack" || job.Metadata["facecam_size"] != "large" {
 		t.Fatalf("multipart layout options were not stored: %#v", job.Metadata)
@@ -2270,7 +2276,7 @@ func (transcriptMetadataS3Client) PutObject(context.Context, *s3.PutObjectInput,
 
 func TestClipTranscriptRouteReadsMetadataFromS3WhenLocalOutputMissing(t *testing.T) {
 	server := NewServer(config.Config{OutputDir: t.TempDir()})
-	server.s3Store = &integrations.S3Store{
+	server.objectStorage = &storage.S3CompatibleStore{
 		Client: transcriptMetadataS3Client{body: `{"transcript":{"language":"es","segments":[{"start":10.2,"end":11.7,"text":"Hola"}]},"shorts":[{"start":10,"end":12}]}`},
 		Bucket: "openshorts-media",
 	}
@@ -2493,13 +2499,13 @@ func TestProjectClipsUsesPersistedRenderJobIDForClipArtifactURL(t *testing.T) {
 		t.Fatalf("set result: %v", err)
 	}
 	server := NewServerWithStore(config.Config{OutputDir: t.TempDir()}, store)
-	server.s3Store = &integrations.S3Store{Bucket: "openshorts-media", PublicURLBase: "https://minio.example"}
+	server.objectStorage = &storage.S3CompatibleStore{Bucket: "openshorts-media", PublicURLBase: "https://storage.example"}
 
 	request := httptest.NewRequest(http.MethodGet, "/api/projects/clips/"+job.ID, nil)
 	response := httptest.NewRecorder()
 	server.Handler().ServeHTTP(response, request)
 
-	want := "https://minio.example/openshorts-media/" + job.ID + "/clips/clip-render-1/remotion_8_1787260172918.mp4"
+	want := "https://storage.example/openshorts-media/" + job.ID + "/clips/clip-render-1/remotion_8_1787260172918.mp4"
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), want) {
 		t.Fatalf("expected clip-scoped Remotion URL, got %d %s", response.Code, response.Body.String())
 	}

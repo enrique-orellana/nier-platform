@@ -1,8 +1,8 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import MinioObjectPicker from "./MinioObjectPicker";
+import ObjectStoragePicker from "./ObjectStoragePicker";
 
-describe("MinioObjectPicker", () => {
+describe("ObjectStoragePicker", () => {
   beforeEach(() => {
     vi.stubGlobal("fetch", vi.fn());
   });
@@ -28,7 +28,7 @@ describe("MinioObjectPicker", () => {
     });
     const onSelect = vi.fn();
 
-    render(<MinioObjectPicker selected={null} onSelect={onSelect} />);
+    render(<ObjectStoragePicker selected={null} onSelect={onSelect} />);
 
     expect(await screen.findByText("source.bin")).toBeInTheDocument();
     fireEvent.click(
@@ -44,13 +44,13 @@ describe("MinioObjectPicker", () => {
     });
   });
 
-  it("shows an error and retry action when MinIO is unavailable", async () => {
+  it("shows an error and retry action when object storage is unavailable", async () => {
     fetch.mockRejectedValueOnce(new Error("offline"));
 
-    render(<MinioObjectPicker selected={null} onSelect={vi.fn()} />);
+    render(<ObjectStoragePicker selected={null} onSelect={vi.fn()} />);
 
     expect(
-      await screen.findByText(/could not load minio objects/i),
+      await screen.findByText(/could not load files from storage/i),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /retry/i })).toBeInTheDocument();
   });
@@ -66,7 +66,7 @@ describe("MinioObjectPicker", () => {
         json: async () => ({ bucket: "youtube-downloads", objects: [] }),
       });
 
-    render(<MinioObjectPicker selected={null} onSelect={vi.fn()} />);
+    render(<ObjectStoragePicker selected={null} onSelect={vi.fn()} />);
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
     fireEvent.change(screen.getByRole("searchbox"), {
       target: { value: "source" },

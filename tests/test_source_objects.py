@@ -4,8 +4,13 @@ from unittest.mock import patch
 
 import pytest
 
-import openshorts.storage.minio_sources as minio_sources
-from openshorts.storage.minio_sources import download_source_object, list_source_objects, validate_source_object
+import openshorts.storage.source_objects as source_objects
+from openshorts.storage.source_objects import download_source_object, list_source_objects, validate_source_object
+
+
+@pytest.fixture(autouse=True)
+def configured_source_bucket(monkeypatch):
+    monkeypatch.setenv("AWS_S3_SOURCE_BUCKET", "youtube-downloads")
 
 
 class FakeS3:
@@ -63,7 +68,7 @@ class DownloadS3:
 
 
 def test_list_source_objects_returns_safe_object_metadata():
-    with patch("minio_sources.get_s3_client", return_value=FakeS3()):
+    with patch.object(source_objects, "get_s3_client", return_value=FakeS3()):
         result = list_source_objects(search="a.mp4", limit=2)
 
     assert result["bucket"] == "youtube-downloads"
@@ -93,7 +98,7 @@ def test_download_source_object_streams_and_atomically_renames(tmp_path):
     destination = tmp_path / "source.bin"
     client = DownloadS3({"ContentLength": 5, "Body": FakeBody([b"he", b"llo"])})
 
-    with patch("minio_sources.get_s3_client", return_value=client):
+    with patch.object(source_objects, "get_s3_client", return_value=client):
         download_source_object("youtube-downloads", "videos/source.bin", str(destination), 10)
 
     assert destination.read_bytes() == b"hello"
@@ -104,7 +109,7 @@ def test_download_source_object_removes_partial_file_when_limit_is_exceeded(tmp_
     destination = tmp_path / "source.bin"
     client = DownloadS3({"ContentLength": 5, "Body": FakeBody([b"hello"])})
 
-    with patch("minio_sources.get_s3_client", return_value=client):
+    with patch.object(source_objects, "get_s3_client", return_value=client):
         with pytest.raises(ValueError, match="file size limit"):
             download_source_object("youtube-downloads", "videos/source.bin", str(destination), 4)
 
@@ -117,8 +122,8 @@ def test_download_source_object_forwards_multipart_transfer_config(tmp_path):
     client = DownloadS3({"ContentLength": 5, "Body": FakeBody([b"hello"])})
     transfer_config = object()
 
-    with patch("minio_sources.get_s3_client", return_value=client):
-        with patch.object(minio_sources, "get_s3_download_config", return_value=transfer_config):
+    with patch.object(source_objects, "get_s3_client", return_value=client):
+        with patch.object(source_objects, "get_s3_download_config", return_value=transfer_config):
             download_source_object("youtube-downloads", "videos/source.bin", str(destination), 10)
 
     assert client.downloads[0][4] is transfer_config

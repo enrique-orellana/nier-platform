@@ -991,7 +991,9 @@ function App() {
         status,
         results,
         clipRenderJobs,
-        processingMedia: ["url", "minio-object"].includes(processingMedia?.type)
+        processingMedia: ["url", "object-storage"].includes(
+          processingMedia?.type,
+        )
           ? processingMedia
           : null,
         activeTab,

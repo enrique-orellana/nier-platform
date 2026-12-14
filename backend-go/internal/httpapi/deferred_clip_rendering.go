@@ -255,10 +255,10 @@ func (s *Server) deferredMetadataPath(ctx context.Context, outputDir, jobID stri
 	if err == nil {
 		return metadataPath, nil
 	}
-	if s.s3Store == nil || s.s3Store.Client == nil || s.s3Store.Bucket == "" {
+	if s.objectStorage == nil || s.objectStorage.Client == nil || s.objectStorage.Bucket == "" {
 		return "", err
 	}
-	contents, err := s.s3Store.ReadObject(ctx, jobID+"/master/source_metadata.json")
+	contents, err := s.objectStorage.ReadObject(ctx, jobID+"/master/source_metadata.json")
 	if err != nil {
 		return "", err
 	}
@@ -273,10 +273,10 @@ func (s *Server) deferredMetadataPath(ctx context.Context, outputDir, jobID stri
 }
 
 func (s *Server) persistDeferredMetadata(ctx context.Context, jobID string, contents []byte) error {
-	if s.s3Store == nil || s.s3Store.Client == nil || s.s3Store.Bucket == "" {
+	if s.objectStorage == nil || s.objectStorage.Client == nil || s.objectStorage.Bucket == "" {
 		return nil
 	}
-	return s.s3Store.WriteObject(ctx, jobID+"/master/source_metadata.json", contents, "application/json")
+	return s.objectStorage.WriteObject(ctx, jobID+"/master/source_metadata.json", contents, "application/json")
 }
 
 func (s *Server) clipRenderRoute(w http.ResponseWriter, r *http.Request) {

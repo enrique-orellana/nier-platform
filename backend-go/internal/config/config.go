@@ -11,6 +11,7 @@ import (
 const (
 	defaultPort              = 8000
 	defaultMaxConcurrentJobs = 5
+	defaultStorageRegion     = "eu-west-3"
 	defaultRenderServiceURL  = "http://localhost:3100"
 	defaultOutputDir         = "output"
 	defaultUploadPostUserURL = "https://api.upload-post.com/api/uploadposts/users"
@@ -31,18 +32,28 @@ type Config struct {
 	UploadPostUserURL      string
 	UploadPostURL          string
 	CodexAuthFile          string
-	S3Endpoint             string
-	S3Region               string
-	S3AccessKey            string
-	S3SecretKey            string
-	S3Bucket               string
-	S3SourceBucket         string
-	S3PublicEndpoint       string
-	S3PublicURLBase        string
-	S3ForcePathStyle       bool
+	Storage                StorageConfig
 	ElevenLabsURL          string
 	DatabaseURL            string
 	AuditBodyHostAllowlist []string
+}
+
+// StorageConfig describes the application's single S3-compatible object store.
+// Nextcloud and other providers are selected by their S3 endpoint and credentials.
+type StorageConfig struct {
+	Endpoint       string
+	Region         string
+	AccessKey      string
+	SecretKey      string
+	Bucket         string
+	SourceBucket   string
+	PublicEndpoint string
+	PublicURLBase  string
+	ForcePathStyle bool
+}
+
+func (c StorageConfig) Configured() bool {
+	return c.Endpoint != "" || c.Bucket != ""
 }
 
 func Load() (Config, error) {
@@ -89,25 +100,29 @@ func Load() (Config, error) {
 	} else {
 		cfg.CodexAuthFile = fmt.Sprintf("%s/.openshorts/codex-auth.json", strings.TrimRight(cfg.OutputDir, `/\\`))
 	}
-	cfg.S3Endpoint = os.Getenv("AWS_S3_ENDPOINT_URL")
-	cfg.AuditBodyHostAllowlist = normalizeAuditBodyHostAllowlist(os.Getenv("AUDIT_BODY_HOST_ALLOWLIST"), cfg.S3Endpoint)
+	cfg.Storage.Endpoint = os.Getenv("AWS_S3_ENDPOINT_URL")
+	cfg.AuditBodyHostAllowlist = normalizeAuditBodyHostAllowlist(os.Getenv("AUDIT_BODY_HOST_ALLOWLIST"), cfg.Storage.Endpoint)
 	cfg.DatabaseURL = os.Getenv("DATABASE_URL")
 	cfg.ElevenLabsURL = os.Getenv("ELEVENLABS_API_BASE_URL")
 	if cfg.ElevenLabsURL == "" {
 		cfg.ElevenLabsURL = "https://api.elevenlabs.io/v1"
 	}
-	cfg.S3Region = os.Getenv("AWS_REGION")
-	cfg.S3AccessKey = os.Getenv("AWS_ACCESS_KEY_ID")
-	cfg.S3SecretKey = os.Getenv("AWS_SECRET_ACCESS_KEY")
-	cfg.S3Bucket = os.Getenv("AWS_S3_BUCKET")
-	cfg.S3SourceBucket = os.Getenv("AWS_S3_SOURCE_BUCKET")
-	cfg.S3PublicEndpoint = os.Getenv("AWS_S3_PUBLIC_ENDPOINT_URL")
-	cfg.S3PublicURLBase = os.Getenv("AWS_S3_PUBLIC_URL_BASE")
-	if cfg.S3SourceBucket == "" {
-		cfg.S3SourceBucket = "youtube-downloads"
+	cfg.Storage.Region = os.Getenv("AWS_REGION")
+	if cfg.Storage.Region == "" {
+		cfg.Storage.Region = defaultStorageRegion
 	}
-	if value := os.Getenv("AWS_S3_FORCE_PATH_STYLE"); value != "" {
-		cfg.S3ForcePathStyle = strings.EqualFold(value, "1") || strings.EqualFold(value, "true") || strings.EqualFold(value, "yes")
+	cfg.Storage.AccessKey = os.Getenv("AWS_ACCESS_KEY_ID")
+	cfg.Storage.SecretKey = os.Getenv("AWS_SECRET_ACCESS_KEY")
+	cfg.Storage.Bucket = os.Getenv("AWS_S3_BUCKET")
+	cfg.Storage.SourceBucket = os.Getenv("AWS_S3_SOURCE_BUCKET")
+	cfg.Storage.PublicEndpoint = os.Getenv("AWS_S3_PUBLIC_ENDPOINT_URL")
+	cfg.Storage.PublicURLBase = os.Getenv("AWS_S3_PUBLIC_URL_BASE")
+	cfg.Storage.ForcePathStyle = true
+	if cfg.Storage.SourceBucket == "" {
+		cfg.Storage.SourceBucket = "youtube-downloads"
+	}
+	if value, ok := os.LookupEnv("AWS_S3_FORCE_PATH_STYLE"); ok {
+		cfg.Storage.ForcePathStyle = strings.EqualFold(value, "1") || strings.EqualFold(value, "true") || strings.EqualFold(value, "yes")
 	}
 
 	return cfg, nil

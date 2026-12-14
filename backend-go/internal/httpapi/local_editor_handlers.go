@@ -196,7 +196,7 @@ func (s *Server) transcribeProjectSource(w http.ResponseWriter, r *http.Request,
 			return
 		}
 	} else if errors.Is(statErr, os.ErrNotExist) {
-		if s.s3Store == nil {
+		if s.objectStorage == nil {
 			writeJSON(w, http.StatusNotFound, map[string]string{"detail": "Project source video is not cached and object storage is unavailable"})
 			return
 		}
@@ -216,7 +216,7 @@ func (s *Server) transcribeProjectSource(w http.ResponseWriter, r *http.Request,
 		}
 		defer os.RemoveAll(temporaryDirectory)
 		sourcePath = filepath.Join(temporaryDirectory, filepath.Base(cleanFilename))
-		if err := s.s3Store.DownloadJobMasterArtifact(r.Context(), job.ID, filepath.ToSlash(cleanFilename), sourcePath, 16<<30); err != nil {
+		if err := s.objectStorage.DownloadJobMasterArtifact(r.Context(), job.ID, filepath.ToSlash(cleanFilename), sourcePath, 16<<30); err != nil {
 			writeJSON(w, http.StatusBadGateway, map[string]string{"detail": "Could not retrieve the project source video from storage"})
 			return
 		}

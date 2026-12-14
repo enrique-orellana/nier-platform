@@ -3,13 +3,12 @@ import json
 from urllib.parse import urlparse
 from dotenv import load_dotenv
 load_dotenv()
-import boto3
 from botocore.exceptions import ClientError
-from botocore.config import Config
 from boto3.s3.transfer import TransferConfig
 import logging
 from openshorts.rendering.video_output_validation import validate_clip_output
 from openshorts.observability.audit_capture import get_audit_emitter
+from openshorts.storage.s3_config import create_s3_client, get_s3_settings
 
 # Configure silent logging for boto3 and botocore
 logging.getLogger('boto3').setLevel(logging.CRITICAL)
@@ -19,28 +18,13 @@ logging.getLogger('s3transfer').setLevel(logging.CRITICAL)
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
 
-def _get_s3_endpoint_url():
-    endpoint_url = os.environ.get("AWS_S3_ENDPOINT_URL", "").strip()
-    return endpoint_url or None
-
-def _get_public_s3_endpoint_url():
-    endpoint_url = os.environ.get("AWS_S3_PUBLIC_ENDPOINT_URL", "").strip()
-    if endpoint_url:
-        return endpoint_url
-    return _get_s3_endpoint_url()
-
-def _force_path_style():
-    value = os.environ.get("AWS_S3_FORCE_PATH_STYLE", "false").strip().lower()
-    return value in ("1", "true", "yes", "on")
-
 def upload_file_to_s3(file_path, bucket_name, s3_key):
     """
     Upload a file to an S3 bucket silently.
     """
-    access_key = os.environ.get('AWS_ACCESS_KEY_ID')
-    secret_key = os.environ.get('AWS_SECRET_ACCESS_KEY')
-    region = os.environ.get('AWS_REGION', 'eu-west-3')
-    endpoint_url = _get_s3_endpoint_url()
+    settings = get_s3_settings()
+    region = settings.region
+    endpoint_url = settings.endpoint_url or None
     audit_url = endpoint_url or f"https://s3.{region}.amazonaws.com/{bucket_name}/{s3_key}"
     audit = get_audit_emitter()
     audit_event_id = audit.start_request(
@@ -51,11 +35,14 @@ def upload_file_to_s3(file_path, bucket_name, s3_key):
         metadata={"bucket": bucket_name, "key": s3_key},
     )
 
-    if not access_key or not secret_key:
-        audit.finish_request(audit_event_id, status="failed", error="S3 credentials are not configured", binary=True)
+    if not settings.access_key or not settings.secret_key:
+        audit.finish_request(audit_event_id, status="failed", error="S3-compatible credentials are not configured", binary=True)
         return False
 
-    s3_client = _make_s3_client(access_key, secret_key, region, endpoint_url)
+    s3_client = create_s3_client()
+    if s3_client is None:
+        audit.finish_request(audit_event_id, status="failed", error="S3-compatible credentials are not configured", binary=True)
+        return False
     try:
         import mimetypes
         content_type, _ = mimetypes.guess_type(file_path)
@@ -66,10 +53,7 @@ def upload_file_to_s3(file_path, bucket_name, s3_key):
             
         extra_args = {'ContentType': content_type}
         if content_type.startswith('video/'):
-            extra_args['CacheControl'] = os.environ.get(
-                'MINIO_VIDEO_CACHE_CONTROL',
-                'public, max-age=31536000, immutable',
-            )
+            extra_args['CacheControl'] = settings.video_cache_control
 
         s3_client.upload_file(
             file_path, 
@@ -100,71 +84,34 @@ _clips_cache = {
     "data": None,
     "timestamp": 0
 }
-def _make_s3_client(access_key, secret_key, region, endpoint_url=None):
-    client_kwargs = {
-        "aws_access_key_id": access_key,
-        "aws_secret_access_key": secret_key,
-        "region_name": region,
-    }
-    if endpoint_url:
-        client_kwargs["endpoint_url"] = endpoint_url
-    client_kwargs["config"] = Config(
-        signature_version="s3v4",
-        s3={
-            "addressing_style": "path" if endpoint_url or _force_path_style() else "auto",
-        },
-    )
-    return boto3.client("s3", **client_kwargs)
-
 CACHE_TTL_SECONDS = 300  # 5 minutes
 
 def get_s3_client():
     """Returns an authenticated S3 client."""
-    access_key = os.environ.get('AWS_ACCESS_KEY_ID')
-    secret_key = os.environ.get('AWS_SECRET_ACCESS_KEY')
-    region = os.environ.get('AWS_REGION', 'eu-west-3')
-    endpoint_url = _get_s3_endpoint_url()
-
-    if not access_key or not secret_key:
-        return None
-
-    return _make_s3_client(access_key, secret_key, region, endpoint_url)
-
-
-def _positive_env_int(name, default):
-    try:
-        value = int(os.environ.get(name, str(default)))
-    except (TypeError, ValueError):
-        return default
-    return max(1, value)
+    return create_s3_client()
 
 
 def get_s3_download_config():
-    """Return bounded multipart settings for large MinIO/S3 downloads."""
+    """Return bounded multipart settings for S3-compatible downloads."""
     megabyte = 1024 * 1024
+    settings = get_s3_settings()
     return TransferConfig(
-        multipart_threshold=(
-            _positive_env_int("MINIO_DOWNLOAD_MULTIPART_THRESHOLD_MB", 32) * megabyte
-        ),
-        multipart_chunksize=(
-            _positive_env_int("MINIO_DOWNLOAD_MULTIPART_CHUNKSIZE_MB", 64) * megabyte
-        ),
-        max_concurrency=_positive_env_int("MINIO_DOWNLOAD_MAX_CONCURRENCY", 16),
+        multipart_threshold=settings.download_multipart_threshold_mb * megabyte,
+        multipart_chunksize=settings.download_multipart_chunksize_mb * megabyte,
+        max_concurrency=settings.download_max_concurrency,
         use_threads=True,
     )
 
 
 def generate_presigned_url(bucket_name, object_key, expiration=3600):
     """Generate a presigned URL to share an S3 object."""
-    access_key = os.environ.get('AWS_ACCESS_KEY_ID')
-    secret_key = os.environ.get('AWS_SECRET_ACCESS_KEY')
-    region = os.environ.get('AWS_REGION', 'eu-west-3')
-    endpoint_url = _get_public_s3_endpoint_url()
-
-    if not access_key or not secret_key:
+    settings = get_s3_settings()
+    if not settings.access_key or not settings.secret_key:
         return None
     try:
-        s3_client = _make_s3_client(access_key, secret_key, region, endpoint_url)
+        s3_client = create_s3_client(public_endpoint=True)
+        if s3_client is None:
+            return None
         response = s3_client.generate_presigned_url('get_object',
                                                     Params={'Bucket': bucket_name,
                                                             'Key': object_key},
@@ -195,7 +142,7 @@ def list_all_clips(bucket_name=None, limit=50, force_refresh=False):
     Returns a list of dicts containing clip info and signed URLs.
     
     Args:
-        bucket_name: S3 bucket name (defaults to AWS_S3_BUCKET env var)
+        bucket_name: S3 bucket name (defaults to the configured artifact bucket)
         limit: Maximum number of clips to return (default 50 for speed)
         force_refresh: If True, bypass cache
     """
@@ -209,7 +156,10 @@ def list_all_clips(bucket_name=None, limit=50, force_refresh=False):
             return cached[:limit] if limit else cached
     
     if not bucket_name:
-        bucket_name = os.environ.get('AWS_S3_BUCKET', 'my-clips-bucket')
+        bucket_name = get_s3_settings().artifact_bucket
+
+    if not bucket_name:
+        return []
 
     s3_client = get_s3_client()
     if not s3_client:
@@ -364,7 +314,9 @@ def upload_job_artifacts(directory, job_id, excluded_paths=None, include_paths=N
     """
     Upload all generated clips and metadata for a job to S3.
     """
-    bucket_name = os.environ.get('AWS_S3_BUCKET', 'my-clips-bucket')
+    bucket_name = get_s3_settings().artifact_bucket
+    if not bucket_name:
+        return False
     
     if not os.path.exists(directory):
         return False
@@ -422,7 +374,7 @@ def upload_job_artifacts(directory, job_id, excluded_paths=None, include_paths=N
 
 def hydrate_job_artifacts(directory, job_id):
     """Restore a job's media/metadata into its temporary worker directory."""
-    bucket_name = os.environ.get("AWS_S3_BUCKET", "").strip()
+    bucket_name = get_s3_settings().artifact_bucket
     job_id = str(job_id or "").strip()
     client = get_s3_client()
     if not bucket_name or not job_id or not client:
@@ -463,7 +415,7 @@ def delete_job_artifacts(job_id):
     """
     Delete all generated clips and metadata for a job from S3.
     """
-    bucket_name = os.environ.get('AWS_S3_BUCKET', 'my-clips-bucket')
+    bucket_name = get_s3_settings().artifact_bucket
     s3_client = get_s3_client()
     if not s3_client:
         return 0

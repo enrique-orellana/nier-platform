@@ -143,7 +143,7 @@ func (s *Server) rediscoverProjectClips(w http.ResponseWriter, r *http.Request, 
 	if len(sourceObject) == 0 {
 		sourceObject, _ = sourceJob.Metadata["source_object"].(map[string]any)
 	}
-	if sourcePath == "" && len(sourceObject) == 0 && s.s3Store == nil {
+	if sourcePath == "" && len(sourceObject) == 0 && s.objectStorage == nil {
 		writeJSON(w, http.StatusConflict, map[string]string{"detail": "The saved source video is unavailable for clip rediscovery."})
 		return
 	}
@@ -586,9 +586,9 @@ func (s *Server) directClipArtifactURL(jobID, clipID, filename string) string {
 	if s.artifactURLOverride != nil {
 		return s.artifactURLOverride(jobID, filename)
 	}
-	if s.s3Store != nil {
+	if s.objectStorage != nil {
 		key := jobID + "/clips/" + clipID + "/" + filename
-		if directURL, err := s.s3Store.DirectObjectURL(context.Background(), key, 2*time.Hour); err == nil {
+		if directURL, err := s.objectStorage.DirectObjectURL(context.Background(), key, 2*time.Hour); err == nil {
 			return directURL
 		}
 	}
@@ -599,9 +599,9 @@ func (s *Server) directMasterArtifactURL(jobID, filename string) string {
 	if s.artifactURLOverride != nil {
 		return s.artifactURLOverride(jobID, filename)
 	}
-	if s.s3Store != nil {
+	if s.objectStorage != nil {
 		key := jobID + "/master/" + filename
-		if directURL, err := s.s3Store.DirectObjectURL(context.Background(), key, 2*time.Hour); err == nil {
+		if directURL, err := s.objectStorage.DirectObjectURL(context.Background(), key, 2*time.Hour); err == nil {
 			return directURL
 		}
 	}
@@ -814,8 +814,8 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request, jobID str
 		return
 	}
 	s3Deleted := 0
-	if s.s3Store != nil {
-		deleted, err := s.s3Store.DeletePrefix(r.Context(), jobID+"/")
+	if s.objectStorage != nil {
+		deleted, err := s.objectStorage.DeletePrefix(r.Context(), jobID+"/")
 		if err != nil {
 			writeJSON(w, http.StatusBadGateway, map[string]string{"detail": err.Error()})
 			return

@@ -319,13 +319,13 @@ func (s *Server) socialUser(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"profiles": profiles})
 }
 
-func (s *Server) minioObjects(w http.ResponseWriter, r *http.Request) {
+func (s *Server) storageObjects(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"detail": "Method not allowed"})
 		return
 	}
-	if s.s3Store == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"detail": "MinIO credentials are not configured"})
+	if s.objectStorage == nil || s.objectStorage.Client == nil || s.objectStorage.SourceBucket == "" {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"detail": "S3-compatible storage is not configured"})
 		return
 	}
 	limit := 50
@@ -337,7 +337,7 @@ func (s *Server) minioObjects(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = parsed
 	}
-	page, err := s.s3Store.ListSourceObjects(r.Context(), r.URL.Query().Get("search"), limit, r.URL.Query().Get("continuation_token"))
+	page, err := s.objectStorage.ListSourceObjects(r.Context(), r.URL.Query().Get("search"), limit, r.URL.Query().Get("continuation_token"))
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"detail": err.Error()})
 		return

@@ -977,7 +977,8 @@ export default function LocalEditorTab({
   ]);
 
   const handleVideoError = () => {
-    if (!videoFile) setError("Could not stream the project video from MinIO.");
+    if (!videoFile)
+      setError("Could not stream the project video from object storage.");
   };
 
   const onRemotionSourceDimensionsChange =

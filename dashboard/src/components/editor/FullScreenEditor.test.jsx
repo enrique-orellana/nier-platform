@@ -538,35 +538,36 @@ describe("FullScreenEditor", () => {
     expect(
       resolveLocalEditorSourceUrl({
         refreshedMasterVideoUrl:
-          "https://minio.example/master/source.mp4?X-Amz-Date=fresh",
+          "https://storage.example/master/source.mp4?X-Amz-Date=fresh",
         clip: {
-          video_url: "https://minio.example/master/source.mp4?X-Amz-Date=stale",
+          video_url:
+            "https://storage.example/master/source.mp4?X-Amz-Date=stale",
           source_video_url:
-            "https://minio.example/master/source.mp4?X-Amz-Date=stale",
+            "https://storage.example/master/source.mp4?X-Amz-Date=stale",
         },
         projectManifest: {
           timeline: {
             source_video_url:
-              "https://minio.example/master/source.mp4?X-Amz-Date=manifest-stale",
+              "https://storage.example/master/source.mp4?X-Amz-Date=manifest-stale",
           },
         },
       }),
-    ).toBe("https://minio.example/master/source.mp4?X-Amz-Date=fresh");
+    ).toBe("https://storage.example/master/source.mp4?X-Amz-Date=fresh");
   });
 
   it("uses a saved version source URL for local editor media", () => {
     const generatedVersionUrl =
-      "https://minio.example/openshorts-media/job/clips/clip-1/source_clip_7.mp4?X-Amz-Date=version";
+      "https://storage.example/openshorts-media/job/clips/clip-1/source_clip_7.mp4?X-Amz-Date=version";
 
     expect(
       resolveLocalEditorSourceUrl({
         refreshedMasterVideoUrl:
-          "https://minio.example/master/source.mp4?X-Amz-Date=fresh",
+          "https://storage.example/master/source.mp4?X-Amz-Date=fresh",
         preferVersionSource: true,
         clip: {
           video_url: generatedVersionUrl,
           source_video_url:
-            "https://minio.example/master/source.mp4?X-Amz-Date=stale",
+            "https://storage.example/master/source.mp4?X-Amz-Date=stale",
         },
         projectManifest: {
           timeline: { source_video_url: generatedVersionUrl },
@@ -577,9 +578,9 @@ describe("FullScreenEditor", () => {
 
   it("keeps a generated source URL out of the editable master preview", () => {
     const generatedSourceUrl =
-      "https://minio.example/openshorts-media/job/clips/clip-1/source_clip_1.mp4";
+      "https://storage.example/openshorts-media/job/clips/clip-1/source_clip_1.mp4";
     const masterUrl =
-      "https://minio.example/openshorts-media/job/master/source.mp4";
+      "https://storage.example/openshorts-media/job/master/source.mp4";
 
     expect(
       resolveLocalEditorSourceUrl({
@@ -596,9 +597,9 @@ describe("FullScreenEditor", () => {
 
   it("previews a saved version from the master source", () => {
     const versionSourceUrl =
-      "https://minio.example/openshorts-media/job/clips/clip-1/source_clip_7.mp4";
+      "https://storage.example/openshorts-media/job/clips/clip-1/source_clip_7.mp4";
     const masterUrl =
-      "https://minio.example/openshorts-media/job/master/source.mp4";
+      "https://storage.example/openshorts-media/job/master/source.mp4";
 
     render(
       <FullScreenEditor
@@ -629,9 +630,9 @@ describe("FullScreenEditor", () => {
 
   it("exports the master source used by the preview", async () => {
     const generatedClipUrl =
-      "https://minio.example/openshorts-media/job/clips/clip-1/source_clip_14.mp4";
+      "https://storage.example/openshorts-media/job/clips/clip-1/source_clip_14.mp4";
     const masterUrl =
-      "https://minio.example/openshorts-media/job/master/source.mp4";
+      "https://storage.example/openshorts-media/job/master/source.mp4";
     let session = null;
     renderVersionMocks.saveAndRenderVersion.mockResolvedValue({
       status: "done",
@@ -683,9 +684,9 @@ describe("FullScreenEditor", () => {
 
   it("exports mixed layouts from the master source", async () => {
     const generatedClipUrl =
-      "https://minio.example/openshorts-media/job/clips/clip-1/source_clip_14.mp4";
+      "https://storage.example/openshorts-media/job/clips/clip-1/source_clip_14.mp4";
     const masterUrl =
-      "https://minio.example/openshorts-media/job/master/source.mp4";
+      "https://storage.example/openshorts-media/job/master/source.mp4";
     let session = null;
     renderVersionMocks.saveAndRenderVersion.mockResolvedValue({
       status: "done",
@@ -951,13 +952,13 @@ describe("FullScreenEditor", () => {
       resolveLocalEditorSourceUrl({
         clip: {
           video_url:
-            "https://minio.example/openshorts-media/job/clips/clip-1/source_clip_14.mp4?X-Amz-Date=stale",
+            "https://storage.example/openshorts-media/job/clips/clip-1/source_clip_14.mp4?X-Amz-Date=stale",
           source_video_url:
-            "https://minio.example/openshorts-media/job/master/source.mp4?X-Amz-Date=fresh",
+            "https://storage.example/openshorts-media/job/master/source.mp4?X-Amz-Date=fresh",
         },
       }),
     ).toBe(
-      "https://minio.example/openshorts-media/job/master/source.mp4?X-Amz-Date=fresh",
+      "https://storage.example/openshorts-media/job/master/source.mp4?X-Amz-Date=fresh",
     );
   });
 
@@ -1274,7 +1275,7 @@ describe("FullScreenEditor", () => {
         clipIndex={12}
         clip={{
           output_fps: 60,
-          source_video_url: "https://minio.example/master/source.mp4",
+          source_video_url: "https://storage.example/master/source.mp4",
           start: 579.082,
           end: 631.35,
         }}
@@ -1284,7 +1285,7 @@ describe("FullScreenEditor", () => {
 
     expect(screen.getByTestId("remotion-player-frame")).toHaveAttribute(
       "data-video-url",
-      "https://minio.example/master/source.mp4",
+      "https://storage.example/master/source.mp4",
     );
     expect(screen.getByTestId("remotion-player-frame")).toHaveAttribute(
       "data-video-start-seconds",
@@ -1711,13 +1712,13 @@ describe("FullScreenEditor", () => {
     expect(screen.getAllByText(/00:00:00:00/)).toHaveLength(1);
   });
 
-  it("refreshes the direct MinIO master URL for the project preview", async () => {
+  it("refreshes the direct object storage master URL for the project preview", async () => {
     const fetchMock = vi.fn(async (url) => {
       if (String(url).includes("/api/media-url?url=")) {
         return {
           ok: true,
           json: async () => ({
-            url: "https://minio.example/master/source.mp4?X-Amz-Date=fresh",
+            url: "https://storage.example/master/source.mp4?X-Amz-Date=fresh",
             expiresAt: "2026-08-23T06:00:00.000Z",
           }),
         };
@@ -1733,14 +1734,15 @@ describe("FullScreenEditor", () => {
         clipIndex={0}
         clip={{
           output_fps: 30,
-          video_url: "https://minio.example/master/source.mp4?X-Amz-Date=stale",
+          video_url:
+            "https://storage.example/master/source.mp4?X-Amz-Date=stale",
           source_video_url:
-            "https://minio.example/master/source.mp4?X-Amz-Date=stale",
+            "https://storage.example/master/source.mp4?X-Amz-Date=stale",
         }}
         initialManifest={{
           timeline: {
             source_video_url:
-              "https://minio.example/master/source.mp4?X-Amz-Date=stale",
+              "https://storage.example/master/source.mp4?X-Amz-Date=stale",
             trim: { start_sec: 0, end_sec: 10 },
           },
           layers: {},
@@ -1754,14 +1756,14 @@ describe("FullScreenEditor", () => {
     await waitFor(() =>
       expect(screen.getByTestId("remotion-player-frame")).toHaveAttribute(
         "data-video-url",
-        "https://minio.example/master/source.mp4?X-Amz-Date=fresh",
+        "https://storage.example/master/source.mp4?X-Amz-Date=fresh",
       ),
     );
   });
 
   it("shows the current source while a presigned URL refresh is pending", async () => {
     const staleUrl =
-      "https://minio.example/master/source.mp4?X-Amz-Date=20200101T000000Z&X-Amz-Expires=60";
+      "https://storage.example/master/source.mp4?X-Amz-Date=20200101T000000Z&X-Amz-Expires=60";
     vi.stubGlobal(
       "fetch",
       vi.fn(() => new Promise(() => {})),
@@ -1798,12 +1800,12 @@ describe("FullScreenEditor", () => {
     );
   });
 
-  it("keeps a still-valid direct MinIO URL stable for browser caching", async () => {
+  it("keeps a still-valid direct object storage URL stable for browser caching", async () => {
     const expiresAt = new Date(Date.now() + 60 * 60 * 1000)
       .toISOString()
       .replace(/[-:]/g, "")
       .replace(/\.\d{3}Z$/, "Z");
-    const cachedUrl = `https://minio.example/master/source.mp4?X-Amz-Date=${expiresAt}&X-Amz-Expires=7200`;
+    const cachedUrl = `https://storage.example/master/source.mp4?X-Amz-Date=${expiresAt}&X-Amz-Expires=7200`;
     const fetchMock = vi.fn(async () => ({
       ok: false,
       status: 404,

@@ -17,13 +17,13 @@ describe("local editor Remotion rendering", () => {
   it("uses the master clip offset but not for an already-trimmed source clip", () => {
     expect(
       resolveProjectExportStartSeconds(
-        "https://minio.example/openshorts-media/job-1/master/source.mp4",
+        "https://storage.example/openshorts-media/job-1/master/source.mp4",
         1686,
       ),
     ).toBe(1686);
     expect(
       resolveProjectExportStartSeconds(
-        "https://minio.example/openshorts-media/job-1/clips/render-1/source_clip_4.mp4",
+        "https://storage.example/openshorts-media/job-1/clips/render-1/source_clip_4.mp4",
         1686,
       ),
     ).toBe(0);
@@ -32,7 +32,7 @@ describe("local editor Remotion rendering", () => {
   it("prefers the active editor trim over stale clip metadata", () => {
     expect(
       resolveProjectExportStartSeconds(
-        "https://minio.example/openshorts-media/job-1/master/source.mp4",
+        "https://storage.example/openshorts-media/job-1/master/source.mp4",
         1686,
         962,
       ),
@@ -457,7 +457,8 @@ describe("local editor Remotion rendering", () => {
       });
 
     const outputUrl = await renderLocalVideoOnBackend({
-      sourceUrl: "https://minio.example/openshorts-media/job-1/clips/clip.mp4",
+      sourceUrl:
+        "https://storage.example/openshorts-media/job-1/clips/clip.mp4",
       jobId: "job-1",
       clipIndex: 2,
       durationSeconds: 2,
@@ -476,16 +477,17 @@ describe("local editor Remotion rendering", () => {
       jobId: "job-1",
       clipIndex: 2,
       props: {
-        videoUrl: "https://minio.example/openshorts-media/job-1/clips/clip.mp4",
+        videoUrl:
+          "https://storage.example/openshorts-media/job-1/clips/clip.mp4",
         fps: 60,
         videoStartSeconds: 1686,
       },
     });
   });
 
-  it("keeps the published MinIO URL returned by the backend", async () => {
+  it("keeps the published object storage URL returned by the backend", async () => {
     const publishedUrl =
-      "http://minio.example/openshorts-media/job-1/clips/render-1/remotion.mp4";
+      "http://storage.example/openshorts-media/job-1/clips/render-1/remotion.mp4";
     const fetchImpl = vi
       .fn()
       .mockResolvedValueOnce({

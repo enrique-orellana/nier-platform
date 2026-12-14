@@ -22,7 +22,7 @@ class S3ClipUrlTests(unittest.TestCase):
                 "AWS_SECRET_ACCESS_KEY": "secret",
             },
             clear=False,
-        ), patch.object(s3_uploader, "_make_s3_client", return_value=fake_client):
+        ), patch.object(s3_uploader, "create_s3_client", return_value=fake_client):
             self.assertTrue(
                 s3_uploader.upload_file_to_s3(
                     "clip.mp4",
@@ -65,9 +65,9 @@ class S3ClipUrlTests(unittest.TestCase):
         with patch.dict(
             os.environ,
             {
-                "MINIO_DOWNLOAD_MAX_CONCURRENCY": "24",
-                "MINIO_DOWNLOAD_MULTIPART_THRESHOLD_MB": "32",
-                "MINIO_DOWNLOAD_MULTIPART_CHUNKSIZE_MB": "64",
+                "OBJECT_STORAGE_DOWNLOAD_MAX_CONCURRENCY": "24",
+                "OBJECT_STORAGE_DOWNLOAD_MULTIPART_THRESHOLD_MB": "32",
+                "OBJECT_STORAGE_DOWNLOAD_MULTIPART_CHUNKSIZE_MB": "64",
             },
             clear=False,
         ):
@@ -79,7 +79,7 @@ class S3ClipUrlTests(unittest.TestCase):
 
     def test_history_clip_url_is_refreshed_from_its_object_key(self):
         stored_url = (
-            "http://minio.example/media/job-1/clip-1.mp4?"
+            "http://storage.example/media/job-1/clip-1.mp4?"
             "X-Amz-Date=20260725T235351Z&X-Amz-Expires=7200"
         )
         clip = {"video_url": stored_url}
@@ -103,7 +103,7 @@ class S3ClipUrlTests(unittest.TestCase):
 
     def test_history_clip_url_uses_only_the_canonical_clip_object(self):
         clip = {
-            "video_url": "http://minio.example/media/job-1/source_clip_1.mp4?signature=old",
+            "video_url": "http://storage.example/media/job-1/source_clip_1.mp4?signature=old",
         }
 
         with patch.object(
