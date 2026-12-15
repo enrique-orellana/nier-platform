@@ -35,7 +35,10 @@ describe("renderer hook pixel positioning", () => {
   });
 
   it("preserves explicit line breaks in rendered hook text", () => {
-    expect(getHookBoxStyle({ fontSize: 48 }).whiteSpace).toBe("pre-wrap");
+    expect(getHookBoxStyle({ fontSize: 48 })).toMatchObject({
+      whiteSpace: "pre-wrap",
+      textWrap: "balance",
+    });
   });
 
   it("renders headline cards with the configured box colors and separate lines", () => {

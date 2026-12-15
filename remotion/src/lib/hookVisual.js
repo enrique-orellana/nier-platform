@@ -97,6 +97,7 @@ export const getHookBoxStyle = (hook = {}, renderWidth = HOOK_PREVIEW_WIDTH) => 
         fontWeight: 700,
         lineHeight: 1.5,
         whiteSpace: "pre-wrap",
+        textWrap: "balance",
         padding: `${(isHeadlineCards ? 4 : 8) * scale}px ${(isHeadlineCards ? 8 : 12) * scale}px`,
         borderRadius: isStreamer
             ? "0px"

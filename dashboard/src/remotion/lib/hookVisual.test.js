@@ -75,7 +75,10 @@ describe("hook pixel positioning", () => {
   });
 
   it("preserves explicit line breaks in hook text", () => {
-    expect(getHookBoxStyle({ fontSize: 48 }).whiteSpace).toBe("pre-wrap");
+    expect(getHookBoxStyle({ fontSize: 48 })).toMatchObject({
+      whiteSpace: "pre-wrap",
+      textWrap: "balance",
+    });
   });
 
   it("defaults missing and unknown box styles to rounded", () => {
