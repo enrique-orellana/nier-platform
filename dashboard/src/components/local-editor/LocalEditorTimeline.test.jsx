@@ -240,6 +240,11 @@ describe("LocalEditorTimeline", () => {
     expect(screen.getByTestId("local-editor-parent-cue-range")).toHaveClass(
       "border-dashed",
     );
+    expect(
+      Number.parseFloat(
+        screen.getByTestId("local-editor-parent-cue-range").style.width,
+      ),
+    ).toBeCloseTo(43.333, 3);
     const firstWord = screen.getByRole("button", { name: "Hi." });
     expect(screen.getByRole("button", { name: "Do" })).toBeInTheDocument();
 
@@ -258,6 +263,8 @@ describe("LocalEditorTimeline", () => {
     expect(onChange).toHaveBeenLastCalledWith(
       expect.objectContaining({
         id: "phrase-1",
+        startMs: 100,
+        endMs: 2700,
         captions: [
           { text: "Hi.", startMs: 100, endMs: 300 },
           { text: "Do", startMs: 2300, endMs: 2700 },
@@ -265,6 +272,79 @@ describe("LocalEditorTimeline", () => {
       }),
       "subtitle",
     );
+  });
+
+  it("moves the parent cue end with the last word when it is resized", () => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      width: 1200,
+      height: 100,
+      top: 0,
+      left: 0,
+      right: 1200,
+      bottom: 100,
+    });
+    const onChange = vi.fn();
+    const cue = {
+      id: "phrase-1",
+      text: "Hi. Do",
+      startMs: 100,
+      endMs: 4000,
+      captions: [
+        { text: "Hi.", startMs: 100, endMs: 400 },
+        { text: "Do", startMs: 2300, endMs: 2700 },
+      ],
+    };
+    const props = {
+      durationMs: 6000,
+      wordLevelTiming: true,
+      snapCues: false,
+      subtitleCues: [cue],
+      onChange,
+    };
+    const { rerender } = render(<LocalEditorTimeline {...props} />);
+
+    expect(
+      Number.parseFloat(
+        screen.getByTestId("local-editor-parent-cue-range").style.width,
+      ),
+    ).toBeCloseTo(43.333, 3);
+
+    screen
+      .getByRole("button", { name: "Do" })
+      .querySelector('[aria-label="Resize cue end"]')
+      .dispatchEvent(
+        new MouseEvent("pointerdown", { bubbles: true, clientX: 100 }),
+      );
+    window.dispatchEvent(
+      new MouseEvent("pointermove", { bubbles: true, clientX: 60 }),
+    );
+    window.dispatchEvent(
+      new MouseEvent("pointerup", { bubbles: true, clientX: 60 }),
+    );
+
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        startMs: 100,
+        endMs: 2500,
+        captions: [
+          { text: "Hi.", startMs: 100, endMs: 400 },
+          { text: "Do", startMs: 2300, endMs: 2500 },
+        ],
+      }),
+      "subtitle",
+    );
+
+    rerender(
+      <LocalEditorTimeline
+        {...props}
+        subtitleCues={[onChange.mock.lastCall[0]]}
+      />,
+    );
+    expect(
+      Number.parseFloat(
+        screen.getByTestId("local-editor-parent-cue-range").style.width,
+      ),
+    ).toBeCloseTo(40, 3);
   });
 
   it("moves a Shift-selected word range together without changing internal timing", () => {

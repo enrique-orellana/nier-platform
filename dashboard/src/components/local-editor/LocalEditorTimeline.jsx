@@ -32,6 +32,27 @@ const getCueBackground = (color) =>
 
 const clampPercent = (value) => Math.max(0, Math.min(100, value));
 
+const getSubtitleCueBounds = (captions, fallbackCue) => {
+  const timedCaptions = (Array.isArray(captions) ? captions : []).filter(
+    (caption) =>
+      Number.isFinite(Number(caption?.startMs)) &&
+      Number.isFinite(Number(caption?.endMs)) &&
+      Number(caption.endMs) > Number(caption.startMs),
+  );
+  if (!timedCaptions.length) {
+    return {
+      startMs: Number(fallbackCue?.startMs) || 0,
+      endMs: Number(fallbackCue?.endMs) || 0,
+    };
+  }
+  return {
+    startMs: Math.min(
+      ...timedCaptions.map((caption) => Number(caption.startMs)),
+    ),
+    endMs: Math.max(...timedCaptions.map((caption) => Number(caption.endMs))),
+  };
+};
+
 const getCueLaneLayout = (cues) => {
   const laneEndTimes = [];
   const laneByCueId = new Map();
@@ -413,19 +434,19 @@ function Track({
     const isMove = requestedStart !== startMs && requestedEnd !== endMs;
     if (isMove && captions.length === 1) {
       const delta = Math.max(
-        -Number(parentCue.startMs),
-        Math.min(
-          durationMs - Number(parentCue.endMs),
-          requestedStart - startMs,
-        ),
+        -startMs,
+        Math.min(durationMs - endMs, requestedStart - startMs),
       );
+      const nextCaption = {
+        ...previous,
+        startMs: startMs + delta,
+        endMs: endMs + delta,
+      };
+      const bounds = getSubtitleCueBounds([nextCaption], parentCue);
       onChange?.({
         ...parentCue,
-        startMs: Number(parentCue.startMs) + delta,
-        endMs: Number(parentCue.endMs) + delta,
-        captions: [
-          { ...previous, startMs: startMs + delta, endMs: endMs + delta },
-        ],
+        ...bounds,
+        captions: [nextCaption],
       });
       return;
     }
@@ -457,16 +478,10 @@ function Track({
         ? { ...caption, text: cue.text, startMs, endMs }
         : caption,
     );
+    const bounds = getSubtitleCueBounds(nextCaptions, parentCue);
     onChange?.({
       ...parentCue,
-      startMs: Math.min(
-        Number(parentCue.startMs),
-        ...nextCaptions.map((caption) => Number(caption.startMs)),
-      ),
-      endMs: Math.max(
-        Number(parentCue.endMs),
-        ...nextCaptions.map((caption) => Number(caption.endMs)),
-      ),
+      ...bounds,
       captions: nextCaptions,
       captionTimingSource: parentCue.captionTimingSource || "estimated",
     });
@@ -514,8 +529,9 @@ function Track({
     } of updatesByParent.values()) {
       const allIndicesSelected = selectedIndices.size === captions.length;
       if (allIndicesSelected) {
-        minDelta = Math.max(minDelta, -Number(parentCue.startMs));
-        maxDelta = Math.min(maxDelta, durationMs - Number(parentCue.endMs));
+        const bounds = getSubtitleCueBounds(captions, parentCue);
+        minDelta = Math.max(minDelta, -bounds.startMs);
+        maxDelta = Math.min(maxDelta, durationMs - bounds.endMs);
         continue;
       }
       for (const index of selectedIndices) {
@@ -552,19 +568,7 @@ function Track({
             }
           : caption,
       );
-      const allIndicesSelected = selectedIndices.size === captions.length;
-      const startMs = allIndicesSelected
-        ? Number(parentCue.startMs) + delta
-        : Math.min(
-            Number(parentCue.startMs),
-            ...nextCaptions.map((caption) => Number(caption.startMs)),
-          );
-      const endMs = allIndicesSelected
-        ? Number(parentCue.endMs) + delta
-        : Math.max(
-            Number(parentCue.endMs),
-            ...nextCaptions.map((caption) => Number(caption.endMs)),
-          );
+      const { startMs, endMs } = getSubtitleCueBounds(nextCaptions, parentCue);
       parentUpdates.push({
         ...parentCue,
         startMs,
@@ -620,13 +624,14 @@ function Track({
       >
         {wordLevelTiming &&
           sourceCues.map((cue) => {
-            const left = clampPercent((cue.startMs / durationMs) * 100);
+            const { startMs, endMs } = getSubtitleCueBounds(
+              cueCaptionsForRender(cue),
+              cue,
+            );
+            const left = clampPercent((startMs / durationMs) * 100);
             const width = Math.max(
               0,
-              Math.min(
-                100 - left,
-                ((cue.endMs - cue.startMs) / durationMs) * 100,
-              ),
+              Math.min(100 - left, ((endMs - startMs) / durationMs) * 100),
             );
             const laneIndex = laneByCueId.get(cue.id) || 0;
             return (
