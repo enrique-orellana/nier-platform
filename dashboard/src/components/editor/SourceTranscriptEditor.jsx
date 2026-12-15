@@ -12,7 +12,13 @@ import {
   applySourceEditorCues,
   transcriptToSourceEditorState,
 } from "./sourceTranscriptEditorState";
-import { syncSubtitleCue } from "../local-editor/localEditorRender";
+import {
+  cueHasWordTimedCaptions,
+  normalizeSubtitleTimingMode,
+  subtitleTimingModeUsesWordTimings,
+  SUBTITLE_TIMING_MODES,
+  syncSubtitleCue,
+} from "../local-editor/localEditorRender";
 import {
   readActiveSourceSubtitleTrackId,
   saveActiveSourceSubtitleTrackId,
@@ -141,7 +147,15 @@ const sourceTrackFromEditorState = (trackId, state, existingTrack = {}) => {
     reactions: state?.subtitleReactions || existingTrack.reactions || [],
     reactionStyle:
       state?.subtitleReactionStyle || existingTrack.reactionStyle || null,
-    use_word_level_subtitle_timing: state?.useWordLevelSubtitleTiming === true,
+    use_word_level_subtitle_timing:
+      normalizeSubtitleTimingMode(
+        state?.subtitleTimingMode,
+        state?.useWordLevelSubtitleTiming === true,
+      ) === SUBTITLE_TIMING_MODES.SINGLE_WORD,
+    subtitle_timing_mode: normalizeSubtitleTimingMode(
+      state?.subtitleTimingMode,
+      state?.useWordLevelSubtitleTiming === true,
+    ),
   };
 };
 
@@ -158,8 +172,21 @@ const upsertSourceTrack = (tracks, nextTrack) => {
 };
 
 const sourceEditorStateForTrack = (track, baseState) => {
+  const fallbackTimingMode =
+    track?.style?.animation === "karaoke" ||
+    track?.style?.animation === "clean-karaoke" ||
+    (Array.isArray(track?.cues) && track.cues.some(cueHasWordTimedCaptions))
+      ? SUBTITLE_TIMING_MODES.TIMED_PHRASE
+      : SUBTITLE_TIMING_MODES.PHRASE;
+  const subtitleTimingMode = normalizeSubtitleTimingMode(
+    track?.subtitle_timing_mode,
+    track?.use_word_level_subtitle_timing === true,
+    fallbackTimingMode,
+  );
+  const useSubtitleWordTimings =
+    subtitleTimingModeUsesWordTimings(subtitleTimingMode);
   const useWordLevelSubtitleTiming =
-    track?.use_word_level_subtitle_timing === true;
+    subtitleTimingMode === SUBTITLE_TIMING_MODES.SINGLE_WORD;
   const subtitleCues = (Array.isArray(track?.cues) ? track.cues : []).map(
     (cue, index) => {
       const text = String(cue?.text || cue?.label || "");
@@ -179,7 +206,7 @@ const sourceEditorStateForTrack = (track, baseState) => {
           ? { captionTimingSource: cue.captionTimingSource }
           : {}),
       };
-      return useWordLevelSubtitleTiming
+      return useSubtitleWordTimings
         ? syncSubtitleCue(editorCue, editorCue, { useWordLevelTiming: true })
         : editorCue;
     },
@@ -195,6 +222,7 @@ const sourceEditorStateForTrack = (track, baseState) => {
     subtitleReactions: track?.reactions || [],
     subtitleReactionStyle: track?.reactionStyle || null,
     useWordLevelSubtitleTiming,
+    subtitleTimingMode,
   };
 };
 
@@ -310,16 +338,29 @@ export default function SourceTranscriptEditor({ projectId, onClose }) {
           : [];
         const originalTrack =
           savedTracks.find((track) => track?.id === "original") || {};
-        const useWordLevelSubtitleTiming =
+        const fallbackTimingMode =
+          originalTrack.style?.animation === "karaoke" ||
+          originalTrack.style?.animation === "clean-karaoke" ||
+          (Array.isArray(originalTrack.cues) &&
+            originalTrack.cues.some(cueHasWordTimedCaptions))
+            ? SUBTITLE_TIMING_MODES.TIMED_PHRASE
+            : SUBTITLE_TIMING_MODES.PHRASE;
+        const subtitleTimingMode = normalizeSubtitleTimingMode(
+          originalTrack.subtitle_timing_mode,
           originalTrack.use_word_level_subtitle_timing ??
-          payload.use_word_timings === true;
-        if (useWordLevelSubtitleTiming)
+            payload.use_word_timings === true,
+          fallbackTimingMode,
+        );
+        const useWordLevelSubtitleTiming =
+          subtitleTimingMode === SUBTITLE_TIMING_MODES.SINGLE_WORD;
+        if (subtitleTimingModeUsesWordTimings(subtitleTimingMode))
           nextEditorState.subtitleCues = restoreTrackWordCaptions(
             nextEditorState.subtitleCues,
             originalTrack,
             payload.transcript,
           );
         nextEditorState.useWordLevelSubtitleTiming = useWordLevelSubtitleTiming;
+        nextEditorState.subtitleTimingMode = subtitleTimingMode;
         nextEditorState.subtitleStyle = {
           ...(originalTrack.style || subtitleStyle),
           displayMode: useWordLevelSubtitleTiming ? "single-word" : "phrase",
@@ -488,8 +529,24 @@ export default function SourceTranscriptEditor({ projectId, onClose }) {
     const originalTrack = currentSubtitleTracks.find(
       (track) => track.id === "original",
     );
+    const fallbackTimingMode =
+      originalTrack?.style?.animation === "karaoke" ||
+      originalTrack?.style?.animation === "clean-karaoke" ||
+      (Array.isArray(originalTrack?.cues) &&
+        originalTrack.cues.some(cueHasWordTimedCaptions))
+        ? SUBTITLE_TIMING_MODES.TIMED_PHRASE
+        : SUBTITLE_TIMING_MODES.PHRASE;
     const useWordLevelSubtitleTiming =
-      originalTrack?.use_word_level_subtitle_timing === true;
+      normalizeSubtitleTimingMode(
+        originalTrack?.subtitle_timing_mode,
+        originalTrack?.use_word_level_subtitle_timing === true,
+        fallbackTimingMode,
+      ) === SUBTITLE_TIMING_MODES.SINGLE_WORD;
+    const subtitleTimingMode = normalizeSubtitleTimingMode(
+      originalTrack?.subtitle_timing_mode,
+      originalTrack?.use_word_level_subtitle_timing === true,
+      fallbackTimingMode,
+    );
     const transcriptState = transcriptToSourceEditorState(source?.transcript);
     return {
       ...editorState,
@@ -503,6 +560,7 @@ export default function SourceTranscriptEditor({ projectId, onClose }) {
       subtitleReactions: originalTrack?.reactions || [],
       subtitleReactionStyle: originalTrack?.reactionStyle || null,
       useWordLevelSubtitleTiming,
+      subtitleTimingMode,
     };
   };
 

@@ -51,67 +51,30 @@ describe("LocalEditorSubtitleStyleInspector", () => {
     },
   );
 
-  it("toggles one-word-at-a-time display", () => {
+  it("offers all three subtitle timing modes and delegates changes", () => {
     const onChange = vi.fn();
+    const onSubtitleTimingModeChange = vi.fn();
     render(
       <LocalEditorSubtitleStyleInspector
         style={DEFAULT_SUBTITLE_STYLE}
+        subtitleTimingMode="timed-phrase"
+        onSubtitleTimingModeChange={onSubtitleTimingModeChange}
         onChange={onChange}
         onRemove={vi.fn()}
         hasCues
       />,
     );
 
-    const toggle = screen.getByRole("switch", { name: "One word at a time" });
-    expect(toggle).toHaveAttribute("aria-checked", "false");
-
-    fireEvent.click(toggle);
-
-    expect(onChange).toHaveBeenCalledWith({
-      ...DEFAULT_SUBTITLE_STYLE,
-      displayMode: "single-word",
+    const select = screen.getByRole("combobox", {
+      name: "Subtitle timing mode",
     });
-  });
+    expect(select).toHaveValue("timed-phrase");
+    expect(select.options).toHaveLength(3);
+    fireEvent.change(select, { target: { value: "single-word" } });
+    expect(onSubtitleTimingModeChange).toHaveBeenCalledWith("single-word");
+    fireEvent.change(select, { target: { value: "phrase" } });
+    expect(onSubtitleTimingModeChange).toHaveBeenCalledWith("phrase");
 
-  it("turns one-word-at-a-time display off", () => {
-    const onChange = vi.fn();
-    render(
-      <LocalEditorSubtitleStyleInspector
-        style={{ ...DEFAULT_SUBTITLE_STYLE, displayMode: "single-word" }}
-        onChange={onChange}
-        onRemove={vi.fn()}
-        hasCues
-      />,
-    );
-
-    const toggle = screen.getByRole("switch", { name: "One word at a time" });
-    expect(toggle).toHaveAttribute("aria-checked", "true");
-
-    fireEvent.click(toggle);
-
-    expect(onChange).toHaveBeenCalledWith({
-      ...DEFAULT_SUBTITLE_STYLE,
-      displayMode: "phrase",
-    });
-  });
-
-  it("delegates the combined one-word control to track timing conversion", () => {
-    const onChange = vi.fn();
-    const onOneWordAtATimeChange = vi.fn();
-    render(
-      <LocalEditorSubtitleStyleInspector
-        style={DEFAULT_SUBTITLE_STYLE}
-        oneWordAtATimeEnabled={false}
-        onOneWordAtATimeChange={onOneWordAtATimeChange}
-        onChange={onChange}
-        onRemove={vi.fn()}
-        hasCues
-      />,
-    );
-
-    fireEvent.click(screen.getByRole("switch", { name: "One word at a time" }));
-
-    expect(onOneWordAtATimeChange).toHaveBeenCalledWith(true);
     expect(onChange).not.toHaveBeenCalled();
   });
 

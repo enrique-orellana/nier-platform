@@ -10,6 +10,11 @@ import {
 } from "./subtitleReactions";
 import { normalizeAspectRatio } from "./localEditorAspectRatio";
 import { normalizeSubtitleCensors } from "./subtitleCensoring";
+import {
+  cueHasWordTimedCaptions,
+  normalizeSubtitleTimingMode,
+  SUBTITLE_TIMING_MODES,
+} from "./localEditorRender";
 
 export const EDITOR_HISTORY_STORAGE_KEY = "openshorts_local_editor_state_v1";
 export const EDITOR_VIDEO_DB_NAME = "openshorts-local-editor-v1";
@@ -30,6 +35,7 @@ export const createEmptyEditorHistory = (preferences = {}) => ({
     aspectRatio: normalizeAspectRatio(preferences?.aspectRatio || "9:16"),
     subtitleCues: [],
     useWordLevelSubtitleTiming: false,
+    subtitleTimingMode: "timed-phrase",
     subtitleStyle: normalizeSubtitleStyle(
       preferences?.subtitleStyle || DEFAULT_SUBTITLE_STYLE,
     ),
@@ -60,12 +66,23 @@ const normalizeSnapshot = (snapshot) => {
         Math.max(1, snapshotDurationMs(rawLayoutSegments)),
       )
     : [];
+  const subtitleTimingMode = normalizeSubtitleTimingMode(
+    snapshot?.subtitleTimingMode,
+    snapshot?.useWordLevelSubtitleTiming === true,
+    snapshot?.subtitleStyle?.animation === "karaoke" ||
+      snapshot?.subtitleStyle?.animation === "clean-karaoke" ||
+      (Array.isArray(snapshot?.subtitleCues) &&
+        snapshot.subtitleCues.some(cueHasWordTimedCaptions))
+      ? SUBTITLE_TIMING_MODES.TIMED_PHRASE
+      : SUBTITLE_TIMING_MODES.PHRASE,
+  );
   return {
     aspectRatio: normalizeAspectRatio(snapshot?.aspectRatio),
     subtitleCues: Array.isArray(snapshot?.subtitleCues)
       ? snapshot.subtitleCues
       : [],
-    useWordLevelSubtitleTiming: snapshot?.useWordLevelSubtitleTiming === true,
+    useWordLevelSubtitleTiming: subtitleTimingMode === "single-word",
+    subtitleTimingMode,
     subtitleStyle: normalizeSubtitleStyle(snapshot?.subtitleStyle),
     subtitleLanguage: String(snapshot?.subtitleLanguage || "en").toLowerCase(),
     subtitleReactions: normalizeSubtitleReactions(

@@ -17,6 +17,26 @@ const wait = (milliseconds) =>
 const generatedSourceClipPattern = /(?:^|\/)source_clip_[^/]+\.mp4(?:[?#]|$)/i;
 const HOOK_POSITIONS = new Set(["top", "center", "bottom", "custom"]);
 
+export const SUBTITLE_TIMING_MODES = Object.freeze({
+  SINGLE_WORD: "single-word",
+  TIMED_PHRASE: "timed-phrase",
+  PHRASE: "phrase",
+});
+
+export const normalizeSubtitleTimingMode = (
+  mode,
+  legacySingleWord = false,
+  fallback = SUBTITLE_TIMING_MODES.PHRASE,
+) =>
+  Object.values(SUBTITLE_TIMING_MODES).includes(mode)
+    ? mode
+    : legacySingleWord
+      ? SUBTITLE_TIMING_MODES.SINGLE_WORD
+      : fallback;
+
+export const subtitleTimingModeUsesWordTimings = (mode) =>
+  mode !== SUBTITLE_TIMING_MODES.PHRASE;
+
 const isGeneratedSourceClipUrl = (url) => {
   if (!url) return false;
   try {
@@ -356,6 +376,7 @@ export const buildRemotionRenderProps = ({
   videoFit = "cover",
   subtitleCues = [],
   useWordLevelSubtitleTiming = false,
+  subtitleTimingMode = null,
   subtitleStyle = null,
   subtitleReactions = [],
   subtitleReactionStyle = null,
@@ -363,6 +384,18 @@ export const buildRemotionRenderProps = ({
   hook = null,
   layout = null,
 }) => {
+  const fallbackTimingMode =
+    subtitleStyle?.animation === "karaoke" ||
+    subtitleStyle?.animation === "clean-karaoke" ||
+    subtitleCues.some(cueHasWordTimedCaptions)
+      ? SUBTITLE_TIMING_MODES.TIMED_PHRASE
+      : SUBTITLE_TIMING_MODES.PHRASE;
+  const timingMode = normalizeSubtitleTimingMode(
+    subtitleTimingMode,
+    useWordLevelSubtitleTiming,
+    fallbackTimingMode,
+  );
+  const useWordTimings = subtitleTimingModeUsesWordTimings(timingMode);
   const normalizedHook = hook
     ? (() => {
         const hookWithoutCoordinates = { ...hook };
@@ -423,13 +456,7 @@ export const buildRemotionRenderProps = ({
       subtitleCues.length || renderCensors.length
         ? {
             captions: subtitleCues.flatMap((cue) => {
-              if (
-                useWordLevelSubtitleTiming ||
-                subtitleStyle?.animation === "karaoke" ||
-                subtitleStyle?.animation === "clean-karaoke" ||
-                cueHasWordTimedCaptions(cue)
-              )
-                return cueCaptionsForRender(cue);
+              if (useWordTimings) return cueCaptionsForRender(cue);
               const text = cueText(cue);
               const startMs = Number(cue?.startMs);
               const endMs = Number(cue?.endMs);
@@ -440,9 +467,10 @@ export const buildRemotionRenderProps = ({
             position: subtitleStyle?.position || "bottom",
             style: normalizeSubtitleStyle({
               ...(subtitleStyle || {}),
-              displayMode: useWordLevelSubtitleTiming
-                ? "single-word"
-                : "phrase",
+              displayMode:
+                timingMode === SUBTITLE_TIMING_MODES.SINGLE_WORD
+                  ? "single-word"
+                  : "phrase",
             }),
             reactions: normalizeSubtitleReactions(
               subtitleReactions,
@@ -470,6 +498,7 @@ export async function renderLocalVideoOnBrowser({
   videoFit = "cover",
   subtitleCues = [],
   useWordLevelSubtitleTiming = false,
+  subtitleTimingMode = null,
   subtitleStyle = null,
   subtitleReactions = [],
   subtitleReactionStyle = null,
@@ -488,6 +517,7 @@ export async function renderLocalVideoOnBrowser({
     videoFit,
     subtitleCues,
     useWordLevelSubtitleTiming,
+    subtitleTimingMode,
     subtitleStyle,
     subtitleReactions,
     subtitleReactionStyle,
@@ -533,6 +563,7 @@ export async function renderLocalVideoOnBackend({
   videoFit = "cover",
   subtitleCues = [],
   useWordLevelSubtitleTiming = false,
+  subtitleTimingMode = null,
   subtitleStyle = null,
   subtitleReactions = [],
   subtitleReactionStyle = null,
@@ -554,6 +585,7 @@ export async function renderLocalVideoOnBackend({
     videoFit,
     subtitleCues,
     useWordLevelSubtitleTiming,
+    subtitleTimingMode,
     subtitleStyle,
     subtitleReactions,
     subtitleReactionStyle,
@@ -637,6 +669,7 @@ export async function burnLocalEditorSubtitles({
   videoFit = "cover",
   subtitleCues = [],
   useWordLevelSubtitleTiming = false,
+  subtitleTimingMode = null,
   subtitleStyle = null,
   subtitleReactions = [],
   subtitleReactionStyle = null,
@@ -660,6 +693,7 @@ export async function burnLocalEditorSubtitles({
     videoFit,
     subtitleCues,
     useWordLevelSubtitleTiming,
+    subtitleTimingMode,
     subtitleStyle,
     subtitleReactions,
     subtitleReactionStyle,

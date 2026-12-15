@@ -313,6 +313,49 @@ describe("local editor Remotion rendering", () => {
     ).toBe("phrase");
   });
 
+  it("renders each subtitle timing mode with matching caption shape and display", () => {
+    const cue = {
+      text: "Wait here please",
+      startMs: 100,
+      endMs: 1000,
+      captions: [
+        { text: "Wait", startMs: 100, endMs: 350 },
+        { text: "here", startMs: 450, endMs: 700 },
+        { text: "please", startMs: 800, endMs: 1000 },
+      ],
+    };
+    const shared = {
+      durationSeconds: 2,
+      width: 1080,
+      height: 1920,
+      subtitleCues: [cue],
+      subtitleStyle: { animation: "karaoke" },
+    };
+
+    const singleWord = buildRemotionRenderProps({
+      ...shared,
+      subtitleTimingMode: "single-word",
+    }).subtitles;
+    expect(singleWord.style.displayMode).toBe("single-word");
+    expect(singleWord.captions).toEqual(cue.captions);
+
+    const timedPhrase = buildRemotionRenderProps({
+      ...shared,
+      subtitleTimingMode: "timed-phrase",
+    }).subtitles;
+    expect(timedPhrase.style.displayMode).toBe("phrase");
+    expect(timedPhrase.captions).toEqual(cue.captions);
+
+    const phrase = buildRemotionRenderProps({
+      ...shared,
+      subtitleTimingMode: "phrase",
+    }).subtitles;
+    expect(phrase.style.displayMode).toBe("phrase");
+    expect(phrase.captions).toEqual([
+      { text: cue.text, startMs: cue.startMs, endMs: cue.endMs },
+    ]);
+  });
+
   it("uses edited cue text instead of stale generated words", () => {
     const props = buildRemotionRenderProps({
       durationSeconds: 2,

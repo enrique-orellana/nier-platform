@@ -39,8 +39,12 @@ import {
 import { resolveLocalEditorSourceUrl } from "./fullScreenEditorSource";
 import { manifestWithInheritedTranslationTracks } from "./subtitleTrackInheritance";
 import {
+  cueHasWordTimedCaptions,
   normalizeCueCaptions,
+  normalizeSubtitleTimingMode,
   regenerateWordTimedCues,
+  subtitleTimingModeUsesWordTimings,
+  SUBTITLE_TIMING_MODES,
   syncSubtitleCue,
 } from "../local-editor/localEditorRender";
 import {
@@ -456,9 +460,26 @@ export const manifestToLocalEditorState = (
     !activeTrack ||
     activeTrack.id === "original" ||
     activeTrack.origin === "original";
-  const useWordLevelSubtitleTiming =
+  const legacyUseWordLevelSubtitleTiming =
     activeTrack?.use_word_level_subtitle_timing ??
     (isOriginalTrack && source.use_word_level_subtitle_timing === true);
+  const fallbackTimingMode =
+    activeTrack?.style?.animation === "karaoke" ||
+    activeTrack?.style?.animation === "clean-karaoke" ||
+    (Array.isArray(activeTrack?.cues) &&
+      activeTrack.cues.some(cueHasWordTimedCaptions))
+      ? SUBTITLE_TIMING_MODES.TIMED_PHRASE
+      : SUBTITLE_TIMING_MODES.PHRASE;
+  const subtitleTimingMode = normalizeSubtitleTimingMode(
+    activeTrack?.subtitle_timing_mode ||
+      (isOriginalTrack ? source.subtitle_timing_mode : null),
+    legacyUseWordLevelSubtitleTiming === true,
+    fallbackTimingMode,
+  );
+  const useSubtitleWordTimings =
+    subtitleTimingModeUsesWordTimings(subtitleTimingMode);
+  const useWordLevelSubtitleTiming =
+    subtitleTimingMode === SUBTITLE_TIMING_MODES.SINGLE_WORD;
   const renderedAspectRatio = formatAspectRatio(
     source.render_spec?.width,
     source.render_spec?.height,
@@ -469,17 +490,16 @@ export const manifestToLocalEditorState = (
     ? renderedAspectRatio
     : null;
   const loadedSubtitleCues = localCuesFromTrack(
-    !useWordLevelSubtitleTiming &&
-      isWordSplitGeneratedTrack(activeTrack, source)
+    !useSubtitleWordTimings && isWordSplitGeneratedTrack(activeTrack, source)
       ? null
       : activeTrack,
     shouldUseTranscriptFallback ||
-      (!useWordLevelSubtitleTiming &&
+      (!useSubtitleWordTimings &&
         isWordSplitGeneratedTrack(activeTrack, source))
       ? transcriptCuesForEditor(source, { useWordLevelTiming: true })
       : [],
   );
-  const subtitleCues = useWordLevelSubtitleTiming
+  const subtitleCues = useSubtitleWordTimings
     ? loadedSubtitleCues.map((cue) =>
         syncSubtitleCue(cue, cue, { useWordLevelTiming: true }),
       )
@@ -507,6 +527,7 @@ export const manifestToLocalEditorState = (
     ...(aspectRatio ? { aspectRatio } : {}),
     subtitleCues,
     useWordLevelSubtitleTiming,
+    subtitleTimingMode,
     subtitleStyle: {
       ...(activeTrack?.style ||
         source.layers?.subtitles?.style ||
@@ -561,7 +582,16 @@ export const localEditorStateToManifest = (
   const nextTrackId = trackId || "original";
   if (nextTrackId === "original")
     source.use_word_level_subtitle_timing =
-      state.useWordLevelSubtitleTiming === true;
+      normalizeSubtitleTimingMode(
+        state.subtitleTimingMode,
+        state.useWordLevelSubtitleTiming === true,
+      ) === SUBTITLE_TIMING_MODES.SINGLE_WORD;
+  const subtitleTimingMode = normalizeSubtitleTimingMode(
+    state.subtitleTimingMode,
+    state.useWordLevelSubtitleTiming === true,
+  );
+  if (nextTrackId === "original")
+    source.subtitle_timing_mode = subtitleTimingMode;
   const existingTracks = Array.isArray(source.subtitle_tracks)
     ? source.subtitle_tracks
     : [];
@@ -619,7 +649,9 @@ export const localEditorStateToManifest = (
     reactions: subtitleReactions,
     reactionStyle: subtitleReactionStyle,
     censors: subtitleCensors,
-    use_word_level_subtitle_timing: state.useWordLevelSubtitleTiming === true,
+    use_word_level_subtitle_timing:
+      subtitleTimingMode === SUBTITLE_TIMING_MODES.SINGLE_WORD,
+    subtitle_timing_mode: subtitleTimingMode,
   };
   const keepAudioCensors = subtitleCensors.length > 0;
   source.subtitle_tracks =
@@ -737,6 +769,12 @@ export const mergeSavedSubtitleReactionFields = (
       : {}),
     ...(Object.prototype.hasOwnProperty.call(requestedTrack, "style")
       ? { style: requestedTrack.style }
+      : {}),
+    ...(Object.prototype.hasOwnProperty.call(
+      requestedTrack,
+      "subtitle_timing_mode",
+    )
+      ? { subtitle_timing_mode: requestedTrack.subtitle_timing_mode }
       : {}),
     ...(Object.prototype.hasOwnProperty.call(requestedTrack, "reactions")
       ? { reactions: requestedTrack.reactions }
@@ -1544,22 +1582,28 @@ export default function FullScreenEditor({
     [replaceManifest],
   );
 
-  const handleWordLevelSubtitleTimingChange = useCallback((enabled) => {
+  const handleSubtitleTimingModeChange = useCallback((mode) => {
+    const subtitleTimingMode = normalizeSubtitleTimingMode(mode);
     const baseManifest = currentManifestRef.current || {};
     const currentDraft = localDraftRef.current || {};
     const currentCues = Array.isArray(currentDraft.subtitleCues)
       ? currentDraft.subtitleCues
       : [];
-    const subtitleCues = enabled
+    const subtitleCues = subtitleTimingModeUsesWordTimings(subtitleTimingMode)
       ? regenerateWordTimedCues(currentCues)
       : currentCues;
     const nextDraft = {
       ...currentDraft,
-      useWordLevelSubtitleTiming: enabled,
+      subtitleTimingMode,
+      useWordLevelSubtitleTiming:
+        subtitleTimingMode === SUBTITLE_TIMING_MODES.SINGLE_WORD,
       subtitleCues,
       subtitleStyle: {
         ...(currentDraft.subtitleStyle || DEFAULT_SUBTITLE_STYLE),
-        displayMode: enabled ? "single-word" : "phrase",
+        displayMode:
+          subtitleTimingMode === SUBTITLE_TIMING_MODES.SINGLE_WORD
+            ? "single-word"
+            : "phrase",
       },
     };
     const activeTrackId = activeTrackIdRef.current;
@@ -2045,7 +2089,7 @@ export default function FullScreenEditor({
         onHashtagsChange={saveGeneratedHashtags}
         onClipInfoChange={saveGeneratedClipInfo}
         onStateChange={handleLocalDraftChange}
-        onWordLevelSubtitleTimingChange={handleWordLevelSubtitleTimingChange}
+        onSubtitleTimingModeChange={handleSubtitleTimingModeChange}
         onFaceTracking={requestProjectFaceTracking}
         faceTrackingReady={Boolean(projectSourceDimensions)}
         persistHistory={false}

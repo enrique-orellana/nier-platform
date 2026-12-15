@@ -194,6 +194,33 @@ describe("designcomboAdapter", () => {
       { text: "One two three", startMs: 100, endMs: 1000 },
     ]);
     expect(phraseProps.subtitles.style.displayMode).toBe("phrase");
+
+    const timedPhrase = manifestToRenderProps({
+      ...source,
+      subtitle_tracks: source.subtitle_tracks.map((track) => ({
+        ...track,
+        use_word_level_subtitle_timing: false,
+        subtitle_timing_mode: "timed-phrase",
+      })),
+    });
+    expect(timedPhrase.subtitles.captions).toEqual(
+      wordTimedProps.subtitles.captions,
+    );
+    expect(timedPhrase.subtitles.style.displayMode).toBe("phrase");
+
+    const fullCue = manifestToRenderProps({
+      ...source,
+      subtitle_tracks: source.subtitle_tracks.map((track) => ({
+        ...track,
+        use_word_level_subtitle_timing: false,
+        subtitle_timing_mode: "phrase",
+        style: { animation: "karaoke" },
+      })),
+    });
+    expect(fullCue.subtitles.captions).toEqual([
+      { text: "One two three", startMs: 100, endMs: 1000 },
+    ]);
+    expect(fullCue.subtitles.style.displayMode).toBe("phrase");
   });
 
   it("preserves saved word intervals and gaps in version render props", () => {

@@ -113,6 +113,22 @@ describe("local editor project persistence", () => {
     });
   });
 
+  it("persists all three subtitle timing modes and maps legacy word timing", () => {
+    expect(
+      ["single-word", "timed-phrase", "phrase"].map(
+        (subtitleTimingMode) =>
+          normalizeEditorHistory({
+            present: { subtitleTimingMode },
+          }).present.subtitleTimingMode,
+      ),
+    ).toEqual(["single-word", "timed-phrase", "phrase"]);
+    expect(
+      normalizeEditorHistory({
+        present: { useWordLevelSubtitleTiming: true },
+      }).present.subtitleTimingMode,
+    ).toBe("single-word");
+  });
+
   it("preserves custom subtitle coordinates in persisted history", () => {
     const normalized = normalizeEditorHistory({
       present: {

@@ -86,6 +86,7 @@ vi.mock("../RemotionPreview", () => ({
             ?.map((caption) => `${caption.startMs}:${caption.endMs}`)
             .join("|") || ""
         }
+        data-subtitle-display-mode={subtitles?.style?.displayMode || ""}
         data-subtitle-font-family={subtitles?.style?.fontFamily || ""}
         data-subtitle-font-size={subtitles?.style?.fontSize || ""}
         data-subtitle-border-width={subtitles?.style?.borderWidth || ""}
@@ -3231,7 +3232,7 @@ describe("LocalEditorTab", () => {
     );
   });
 
-  it("preserves saved word pauses when the switch is toggled off and on", async () => {
+  it("keeps preview timing consistent across all three subtitle modes", async () => {
     const onStateChange = vi.fn();
     render(
       <LocalEditorTab
@@ -3278,8 +3279,8 @@ describe("LocalEditorTab", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /toggle subtitles settings/i }),
     );
-    const wordTimingSwitch = screen.getByRole("switch", {
-      name: "One word at a time",
+    const timingMode = screen.getByRole("combobox", {
+      name: "Subtitle timing mode",
     });
 
     const savedCaptions = [
@@ -3295,29 +3296,43 @@ describe("LocalEditorTab", () => {
         .map(({ startMs, endMs }) => `${startMs}:${endMs}`)
         .join("|"),
     );
-    fireEvent.click(wordTimingSwitch);
+    expect(screen.getByTestId("local-editor-remotion-preview")).toHaveAttribute(
+      "data-subtitle-display-mode",
+      "phrase",
+    );
+    expect(onStateChange.mock.calls.at(-1)?.[0]).toMatchObject({
+      subtitleTimingMode: "timed-phrase",
+    });
+    fireEvent.change(timingMode, { target: { value: "single-word" } });
     await waitFor(() => {
       expect(onStateChange.mock.calls.at(-1)?.[0]).toMatchObject({
+        subtitleTimingMode: "single-word",
         useWordLevelSubtitleTiming: true,
         subtitleCues: [expect.objectContaining({ captions: savedCaptions })],
       });
     });
 
-    fireEvent.click(wordTimingSwitch);
+    fireEvent.change(timingMode, { target: { value: "timed-phrase" } });
     await waitFor(() => {
       expect(onStateChange.mock.calls.at(-1)?.[0]).toMatchObject({
+        subtitleTimingMode: "timed-phrase",
         useWordLevelSubtitleTiming: false,
         subtitleCues: [expect.objectContaining({ captions: savedCaptions })],
       });
     });
 
-    fireEvent.click(wordTimingSwitch);
+    fireEvent.change(timingMode, { target: { value: "phrase" } });
     await waitFor(() => {
       expect(onStateChange.mock.calls.at(-1)?.[0]).toMatchObject({
-        useWordLevelSubtitleTiming: true,
+        subtitleTimingMode: "phrase",
+        useWordLevelSubtitleTiming: false,
         subtitleCues: [expect.objectContaining({ captions: savedCaptions })],
       });
     });
+    expect(screen.getByTestId("local-editor-remotion-preview")).toHaveAttribute(
+      "data-subtitle-timing",
+      "100:4000",
+    );
   });
 
   it("does not expose master subtitle persistence controls", async () => {

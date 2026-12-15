@@ -656,6 +656,53 @@ describe("FullScreenEditor", () => {
     ).toEqual([{ text: "Oh,", startMs: 16678, endMs: 17078 }]);
   });
 
+  it("round-trips subtitle timing mode per track while keeping the legacy flag aligned", () => {
+    const source = {
+      ...manifest,
+      subtitle_tracks: [
+        {
+          id: "original",
+          language: "en",
+          cues: [
+            {
+              text: "Keep this pause",
+              startMs: 100,
+              endMs: 1000,
+              captions: [
+                { text: "Keep", startMs: 100, endMs: 350 },
+                { text: "this", startMs: 450, endMs: 700 },
+                { text: "pause", startMs: 800, endMs: 1000 },
+              ],
+            },
+          ],
+        },
+      ],
+      active_subtitle_track_id: "original",
+    };
+
+    for (const mode of ["single-word", "timed-phrase", "phrase"]) {
+      const state = manifestToLocalEditorState(
+        {
+          ...source,
+          subtitle_tracks: source.subtitle_tracks.map((track) => ({
+            ...track,
+            subtitle_timing_mode: mode,
+            use_word_level_subtitle_timing: mode === "single-word",
+          })),
+        },
+        "original",
+      );
+      expect(state.subtitleTimingMode).toBe(mode);
+      expect(state.useWordLevelSubtitleTiming).toBe(mode === "single-word");
+
+      const saved = localEditorStateToManifest(source, state, "original");
+      expect(saved.subtitle_tracks[0]).toMatchObject({
+        subtitle_timing_mode: mode,
+        use_word_level_subtitle_timing: mode === "single-word",
+      });
+    }
+  });
+
   it("marks the saved subtitle track as authoritative after a cue is deleted", () => {
     const source = {
       ...manifest,

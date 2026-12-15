@@ -74,6 +74,9 @@ import {
   resolveProjectExportStartSeconds,
   subtitleCuesForExport,
   syncSubtitleCue,
+  normalizeSubtitleTimingMode,
+  subtitleTimingModeUsesWordTimings,
+  SUBTITLE_TIMING_MODES,
 } from "./localEditorRender";
 import { detectEmbeddedSideBars } from "./localEditorVideo";
 import {
@@ -201,6 +204,17 @@ const DEFAULT_INSPECTOR_WIDTH = 300;
 const MIN_TIMELINE_ZOOM = 0.0001;
 const MAX_TIMELINE_ZOOM = 4;
 const TIMELINE_ZOOM_SLIDER_STEPS = 1000;
+const timingModeForEditorState = (state = {}) =>
+  normalizeSubtitleTimingMode(
+    state.subtitleTimingMode,
+    state.useWordLevelSubtitleTiming === true,
+    state.subtitleStyle?.animation === "karaoke" ||
+      state.subtitleStyle?.animation === "clean-karaoke" ||
+      (Array.isArray(state.subtitleCues) &&
+        state.subtitleCues.some(cueHasWordTimedCaptions))
+      ? SUBTITLE_TIMING_MODES.TIMED_PHRASE
+      : SUBTITLE_TIMING_MODES.PHRASE,
+  );
 const timelineZoomToSliderValue = (zoom) =>
   Math.round(
     (Math.log(
@@ -249,7 +263,7 @@ export default function LocalEditorTab({
   persistHistory = true,
   allowLocalUpload = true,
   allowFullSourceTranscription = false,
-  onWordLevelSubtitleTimingChange = null,
+  onSubtitleTimingModeChange = null,
   clipMetadata = null,
   masterDuration = null,
   onHashtagsChange = null,
@@ -348,6 +362,21 @@ export default function LocalEditorTab({
     const history = createEmptyEditorHistory(editorPreferencesRef.current);
     if (initialEditorState) {
       const initialPresent = { ...history.present, ...initialEditorState };
+      initialPresent.subtitleTimingMode = timingModeForEditorState({
+        ...initialPresent,
+        ...initialEditorState,
+        subtitleTimingMode: initialEditorState.subtitleTimingMode,
+      });
+      initialPresent.useWordLevelSubtitleTiming =
+        initialPresent.subtitleTimingMode === SUBTITLE_TIMING_MODES.SINGLE_WORD;
+      initialPresent.subtitleStyle = normalizeSubtitleStyle({
+        ...initialPresent.subtitleStyle,
+        displayMode:
+          initialPresent.subtitleTimingMode ===
+          SUBTITLE_TIMING_MODES.SINGLE_WORD
+            ? "single-word"
+            : "phrase",
+      });
       if (
         !Object.prototype.hasOwnProperty.call(
           initialEditorState,
@@ -634,7 +663,6 @@ export default function LocalEditorTab({
 
   const {
     subtitleCues,
-    subtitleStyle,
     subtitleLanguage,
     subtitleReactions = [],
     subtitleReactionStyle = DEFAULT_SUBTITLE_REACTION_STYLE,
@@ -642,6 +670,19 @@ export default function LocalEditorTab({
     markers = [],
     layoutSegments = [],
   } = editHistory.present;
+  const subtitleTimingMode = normalizeSubtitleTimingMode(
+    editHistory.present.subtitleTimingMode,
+    editHistory.present.useWordLevelSubtitleTiming === true,
+  );
+  const useSubtitleWordTimings =
+    subtitleTimingModeUsesWordTimings(subtitleTimingMode);
+  const subtitleStyle = normalizeSubtitleStyle({
+    ...editHistory.present.subtitleStyle,
+    displayMode:
+      subtitleTimingMode === SUBTITLE_TIMING_MODES.SINGLE_WORD
+        ? "single-word"
+        : "phrase",
+  });
   const aspectRatio = normalizeAspectRatio(editHistory.present.aspectRatio);
   const sourceWidth =
     Number(sourceDimensions?.width) ||
@@ -784,6 +825,21 @@ export default function LocalEditorTab({
     appliedInitialStateKeyRef.current = initialStateKey;
     setEditHistory((current) => {
       const initialPresent = { ...current.present, ...initialEditorState };
+      initialPresent.subtitleTimingMode = timingModeForEditorState({
+        ...initialPresent,
+        ...initialEditorState,
+        subtitleTimingMode: initialEditorState.subtitleTimingMode,
+      });
+      initialPresent.useWordLevelSubtitleTiming =
+        initialPresent.subtitleTimingMode === SUBTITLE_TIMING_MODES.SINGLE_WORD;
+      initialPresent.subtitleStyle = normalizeSubtitleStyle({
+        ...initialPresent.subtitleStyle,
+        displayMode:
+          initialPresent.subtitleTimingMode ===
+          SUBTITLE_TIMING_MODES.SINGLE_WORD
+            ? "single-word"
+            : "phrase",
+      });
       if (
         !Object.prototype.hasOwnProperty.call(
           initialEditorState,
@@ -1256,7 +1312,12 @@ export default function LocalEditorTab({
         subtitleCues: current.subtitleCues.map((item) =>
           item.id === cue.id
             ? syncSubtitleCue(item, clampCue(cue, durationMs), {
-                useWordLevelTiming: current.useWordLevelSubtitleTiming === true,
+                useWordLevelTiming: subtitleTimingModeUsesWordTimings(
+                  normalizeSubtitleTimingMode(
+                    current.subtitleTimingMode,
+                    current.useWordLevelSubtitleTiming === true,
+                  ),
+                ),
               })
             : item,
         ),
@@ -1274,7 +1335,12 @@ export default function LocalEditorTab({
           const update = updatesById.get(item.id);
           return update
             ? syncSubtitleCue(item, update, {
-                useWordLevelTiming: current.useWordLevelSubtitleTiming === true,
+                useWordLevelTiming: subtitleTimingModeUsesWordTimings(
+                  normalizeSubtitleTimingMode(
+                    current.subtitleTimingMode,
+                    current.useWordLevelSubtitleTiming === true,
+                  ),
+                ),
               })
             : item;
         }),
@@ -1298,25 +1364,29 @@ export default function LocalEditorTab({
     });
     commitEdit((current) => ({ ...current, subtitleStyle: nextStyle }));
   };
-  const applyWordTimingMode = (enabled) => {
-    if (onWordLevelSubtitleTimingChange) {
-      onWordLevelSubtitleTimingChange(enabled);
+  const applySubtitleTimingMode = (mode) => {
+    const nextMode = normalizeSubtitleTimingMode(mode);
+    if (onSubtitleTimingModeChange) {
+      onSubtitleTimingModeChange(nextMode);
       return;
     }
     commitEdit((current) => ({
       ...current,
-      useWordLevelSubtitleTiming: enabled,
+      subtitleTimingMode: nextMode,
+      useWordLevelSubtitleTiming:
+        nextMode === SUBTITLE_TIMING_MODES.SINGLE_WORD,
       subtitleStyle: {
         ...(current.subtitleStyle || DEFAULT_SUBTITLE_STYLE),
-        displayMode: enabled ? "single-word" : "phrase",
+        displayMode:
+          nextMode === SUBTITLE_TIMING_MODES.SINGLE_WORD
+            ? "single-word"
+            : "phrase",
       },
-      subtitleCues: enabled
+      subtitleCues: subtitleTimingModeUsesWordTimings(nextMode)
         ? regenerateWordTimedCues(current.subtitleCues || [])
         : current.subtitleCues,
     }));
   };
-
-  const handleOneWordAtATimeChange = applyWordTimingMode;
 
   const updateSubtitleLanguage = (nextLanguage) => {
     rememberEditorSettings({
@@ -2702,7 +2772,7 @@ export default function LocalEditorTab({
   const exportSubtitles = () => {
     const exportCues = subtitleCuesForExport(subtitleCues, {
       useWordLevelTiming:
-        editHistory.present.useWordLevelSubtitleTiming === true,
+        subtitleTimingMode === SUBTITLE_TIMING_MODES.SINGLE_WORD,
       timeOffsetMs: playbackStartMs,
     });
     downloadBlob(
@@ -2759,7 +2829,8 @@ export default function LocalEditorTab({
         videoFit: cropForExport ? "cover" : "contain",
         subtitleCues,
         useWordLevelSubtitleTiming:
-          editHistory.present.useWordLevelSubtitleTiming === true,
+          subtitleTimingMode === SUBTITLE_TIMING_MODES.SINGLE_WORD,
+        subtitleTimingMode,
         subtitleStyle,
         subtitleReactions,
         subtitleReactionStyle,
@@ -3026,13 +3097,7 @@ export default function LocalEditorTab({
   }
 
   const previewSubtitleCaptions = subtitleCues.flatMap((cue) => {
-    if (
-      editHistory.present.useWordLevelSubtitleTiming === true ||
-      subtitleStyle?.animation === "karaoke" ||
-      subtitleStyle?.animation === "clean-karaoke" ||
-      cueHasWordTimedCaptions(cue)
-    )
-      return cueCaptionsForRender(cue);
+    if (useSubtitleWordTimings) return cueCaptionsForRender(cue);
     const text = String(cue?.text || cue?.label || "").trim();
     const startMs = Number(cue?.startMs);
     const endMs = Number(cue?.endMs);
@@ -4330,9 +4395,7 @@ export default function LocalEditorTab({
                     durationMs={durationMs}
                     fps={remotionFps}
                     subtitleCues={subtitleCues}
-                    wordLevelTiming={
-                      editHistory.present.useWordLevelSubtitleTiming === true
-                    }
+                    wordLevelTiming={useSubtitleWordTimings}
                     waveformStartMs={
                       resolveProjectExportStartSeconds(
                         videoUrl,
@@ -4910,11 +4973,8 @@ export default function LocalEditorTab({
                         onChange={updateSubtitleStyle}
                         onRemove={removeSubtitles}
                         hasCues={subtitleCues.length > 0}
-                        oneWordAtATimeEnabled={
-                          editHistory.present.useWordLevelSubtitleTiming ===
-                          true
-                        }
-                        onOneWordAtATimeChange={handleOneWordAtATimeChange}
+                        subtitleTimingMode={subtitleTimingMode}
+                        onSubtitleTimingModeChange={applySubtitleTimingMode}
                       />
                     </div>
                   )}
@@ -5012,7 +5072,7 @@ export default function LocalEditorTab({
               subtitleTracks?.some(
                 (track) => track?.id === activeSubtitleTrackId,
               )) &&
-            editHistory.present.useWordLevelSubtitleTiming === true
+            useSubtitleWordTimings
           }
           onDelete={removeSubtitleCue}
           onSave={(cue) => {

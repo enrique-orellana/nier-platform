@@ -1,4 +1,9 @@
-import { cueCaptionsForRender } from "../components/local-editor/localEditorRender";
+import {
+  cueCaptionsForRender,
+  cueHasWordTimedCaptions,
+  normalizeSubtitleTimingMode,
+  SUBTITLE_TIMING_MODES,
+} from "../components/local-editor/localEditorRender";
 
 const clone = (value) => JSON.parse(JSON.stringify(value ?? {}));
 
@@ -8,19 +13,39 @@ const trackItems = (track) => {
   return cues.length ? cues : captions;
 };
 
-const trackCaptions = (track) =>
+const trackTimingMode = (track) => {
+  const cues = trackItems(track);
+  const hasLegacyWordTiming = track?.use_word_level_subtitle_timing === true;
+  const hasSavedWordCaptions = cues.some(cueHasWordTimedCaptions);
+  const fallbackMode =
+    track?.style?.animation === "karaoke" ||
+    track?.style?.animation === "clean-karaoke" ||
+    hasSavedWordCaptions
+      ? SUBTITLE_TIMING_MODES.TIMED_PHRASE
+      : SUBTITLE_TIMING_MODES.PHRASE;
+  return normalizeSubtitleTimingMode(
+    track?.subtitle_timing_mode,
+    hasLegacyWordTiming,
+    fallbackMode,
+  );
+};
+
+const trackCaptions = (track, timingMode = trackTimingMode(track)) =>
   trackItems(track).flatMap((cue) => {
     const cueText =
       cue.text ||
       cue.label ||
       cue.captions?.map((word) => word.text || word.word || "").join(" ") ||
       "";
-    const wordCaptions =
-      track?.use_word_level_subtitle_timing === true ||
-      track?.style?.animation === "karaoke" ||
-      track?.style?.animation === "clean-karaoke"
-        ? cueCaptionsForRender({ ...cue, text: cueText })
-        : null;
+    if (timingMode === SUBTITLE_TIMING_MODES.PHRASE)
+      return [
+        {
+          text: cueText,
+          startMs: Number(cue.startMs || 0),
+          endMs: Number(cue.endMs ?? cue.startMs ?? 0),
+        },
+      ];
+    const wordCaptions = cueCaptionsForRender({ ...cue, text: cueText });
     const captions = wordCaptions || [cue];
     return captions.map((caption) => ({
       text: caption.text || caption.word || cueText,
@@ -54,7 +79,10 @@ export function manifestToRenderProps(
     : [];
   const activeTrack =
     subtitleTracks.find((track) => track.id === activeSubtitleTrackId) || null;
-  const activeCaptions = activeTrack ? trackCaptions(activeTrack) : [];
+  const timingMode = activeTrack ? trackTimingMode(activeTrack) : null;
+  const activeCaptions = activeTrack
+    ? trackCaptions(activeTrack, timingMode)
+    : [];
   const reactionFields = activeTrack
     ? {
         ...(Array.isArray(activeTrack.reactions)
@@ -79,7 +107,7 @@ export function manifestToRenderProps(
           style: {
             ...(activeTrack.style || manifest.layers?.subtitles?.style || {}),
             displayMode:
-              activeTrack.use_word_level_subtitle_timing === true
+              timingMode === SUBTITLE_TIMING_MODES.SINGLE_WORD
                 ? "single-word"
                 : "phrase",
           },
