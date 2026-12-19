@@ -13,27 +13,34 @@ import (
 )
 
 func (s *Server) storageContent(w http.ResponseWriter, r *http.Request) {
+	if s.objectStorage == nil {
+		writeJSON(w, 503, map[string]string{"detail": "Storage is not configured"})
+		return
+	}
+	serveObject(w, r, s.objectStorage, s.objectStorage.ArtifactBucket())
+}
+func serveObject(w http.ResponseWriter, r *http.Request, store storage.Store, allowed string) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"detail": "Method not allowed"})
 		return
 	}
-	if s.objectStorage == nil || !s.objectStorage.Configured() {
+	if !store.Configured() {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"detail": "Storage is not configured"})
 		return
 	}
 	bucket := strings.TrimSpace(r.URL.Query().Get("bucket"))
 	key := r.URL.Query().Get("key")
-	if bucket != s.objectStorage.ArtifactBucket() || storage.ValidateObjectKey(key) != nil {
+	if bucket != allowed || storage.ValidateObjectKey(key) != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"detail": "Storage object identity is invalid"})
 		return
 	}
 
 	var content storage.ObjectContent
 	var err error
-	if rangeStore, ok := s.objectStorage.(storage.RangeObjectStore); ok {
+	if rangeStore, ok := store.(storage.RangeObjectStore); ok {
 		content, err = rangeStore.OpenObjectWithRange(r.Context(), bucket, key, r.Header.Get("Range"))
 	} else {
-		content.Body, content.Length, content.ContentType, err = s.objectStorage.OpenObject(r.Context(), bucket, key)
+		content.Body, content.Length, content.ContentType, err = store.OpenObject(r.Context(), bucket, key)
 		content.StatusCode = http.StatusOK
 	}
 	if err != nil {
@@ -58,6 +65,10 @@ func (s *Server) storageContent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	contentType := strings.TrimSpace(content.ContentType)
+	if r.URL.Path == "/api/discovery/preview" {
+		contentType = mime.TypeByExtension(path.Ext(key))
+		w.Header().Set("Accept-Ranges", "bytes")
+	}
 	if contentType == "" {
 		contentType = mime.TypeByExtension(path.Ext(key))
 	}

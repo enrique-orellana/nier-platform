@@ -3268,8 +3268,14 @@ if __name__ == '__main__':
         duration = float(source_media.duration_seconds)
         if duration <= 0:
             duration = source_analysis.total_frames / source_analysis.source_fps
+        approved_cut = json.loads(os.environ.get("OPENSHORTS_APPROVED_CUT") or "null")
         with analysis_job_lock():
-            if reused_transcript_bundle:
+            if approved_cut:
+                from openshorts.analysis.discovery import approved_plan
+
+                transcript, clips_data = approved_plan(approved_cut, duration)
+                source_context_record = {}
+            elif reused_transcript_bundle:
                 transcript = reused_transcript_bundle["transcript"]
                 source_context_record = reused_transcript_bundle.get("source_context_record") or {
                     "source_url": args.source_url,
@@ -3298,13 +3304,14 @@ if __name__ == '__main__':
                     analysis_transcript["language"] = analysis_language
             with job_metrics.timed("ai_planning"):
                 with get_audit_emitter().stage("ai.analysis"):
-                    clips_data = get_viral_clips(
-                        analysis_transcript,
-                        duration,
-                        target_clips=target_clips,
-                        source_context=source_context_record.get("source_context"),
-                        video_path=processing_video,
-                    )
+                    if not approved_cut:
+                        clips_data = get_viral_clips(
+                            analysis_transcript,
+                            duration,
+                            target_clips=target_clips,
+                            source_context=source_context_record.get("source_context"),
+                            video_path=processing_video,
+                        )
         
         if not clips_data or "shorts" not in clips_data:
             raise RuntimeError("Clip analysis completed without a clip plan")

@@ -1,3 +1,4 @@
+import Discovery from "./components/Discovery";
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
   FileVideo,
@@ -339,6 +340,7 @@ function App() {
     loading: false,
     error: "",
   });
+  const [cloudConfig, setCloudConfig] = useState(null);
   const [clipAnalysisBackend, setClipAnalysisBackend] = useState("configured");
   const ollamaDiscoveryRequest = useRef(0);
   const updateOllamaBaseUrl = useCallback((baseUrl) => {
@@ -701,6 +703,7 @@ function App() {
         try {
           const res = await fetch(getApiUrl("/api/config"));
           const data = await res.json();
+          if (!cancelled) setCloudConfig(data);
           const lmStudioConfig = data.lmStudioConfig;
 
           if (lmStudioConfig == null && attempt < 4) {
@@ -725,6 +728,12 @@ function App() {
           return;
         } catch (err) {
           console.error("Error fetching config:", err);
+          if (!cancelled)
+            setCloudConfig({
+              nextcloud: true,
+              discoveryError:
+                "No se pudo cargar la configuración. Recarga la página para volver a intentar.",
+            });
           if (!cancelled) {
             setLmStudioAvailable(false);
             setLmStudioModels({ textModels: [], visionModels: [] });
@@ -1353,11 +1362,15 @@ function App() {
   }, [clipRenderJobs, jobId]);
 
   const handleProcess = async (data) => {
-    if (requiresAiApiKey() && !apiKey) {
+    if (!data.discoveryId && requiresAiApiKey() && !apiKey) {
       setShowKeyModal(true);
       return;
     }
-    if (aiProvider === "openai-codex" && !codexStatus.connected) {
+    if (
+      !data.discoveryId &&
+      aiProvider === "openai-codex" &&
+      !codexStatus.connected
+    ) {
       navigateToTab("settings");
       setLogs([
         codexStatus.requiresReconnect
@@ -1367,7 +1380,7 @@ function App() {
       setStatus("error");
       return;
     }
-    if (aiProvider === "lmstudio" && !aiBaseUrl.trim()) {
+    if (!data.discoveryId && aiProvider === "lmstudio" && !aiBaseUrl.trim()) {
       navigateToTab("settings");
       setLogs(["LM Studio mode needs a Base URL. Set it in Settings first."]);
       setStatus("error");
@@ -1712,32 +1725,34 @@ function App() {
         )}
 
         {/* Persistent Missing Keys Banner — visible on every screen */}
-        {needsAiConnection && activeTab !== "settings" && (
-          <div className="mx-6 mt-3 p-3 bg-amber-500/10 border border-amber-500/30 rounded-xl flex items-center justify-between gap-4 shrink-0 animate-[fadeIn_0.3s_ease-out]">
-            <div className="flex items-center gap-3 text-sm text-amber-200">
-              <KeyRound size={16} className="shrink-0 text-amber-400" />
-              <div>
-                <span className="font-semibold">
-                  {aiProvider === "openai-codex" && !needsOpenRouterKey
-                    ? "ChatGPT connection required."
-                    : `${needsOpenRouterKey ? "OpenRouter" : "Gemini"} API key missing.`}
-                </span>{" "}
-                <span className="text-amber-200/80">
-                  {aiProvider === "openai-codex" && !needsOpenRouterKey
-                    ? "Connect your ChatGPT account in Settings to use OpenAI Codex. Upload-Post is optional and only needed for social publishing."
-                    : `Set your ${needsOpenRouterKey ? "OpenRouter" : "Gemini"} API key to use OpenShorts. Upload-Post is optional and only needed if you want social publishing.`}
-                </span>
+        {needsAiConnection &&
+          activeTab !== "settings" &&
+          !(cloudConfig?.nextcloud && activeTab === "dashboard") && (
+            <div className="mx-6 mt-3 p-3 bg-amber-500/10 border border-amber-500/30 rounded-xl flex items-center justify-between gap-4 shrink-0 animate-[fadeIn_0.3s_ease-out]">
+              <div className="flex items-center gap-3 text-sm text-amber-200">
+                <KeyRound size={16} className="shrink-0 text-amber-400" />
+                <div>
+                  <span className="font-semibold">
+                    {aiProvider === "openai-codex" && !needsOpenRouterKey
+                      ? "ChatGPT connection required."
+                      : `${needsOpenRouterKey ? "OpenRouter" : "Gemini"} API key missing.`}
+                  </span>{" "}
+                  <span className="text-amber-200/80">
+                    {aiProvider === "openai-codex" && !needsOpenRouterKey
+                      ? "Connect your ChatGPT account in Settings to use OpenAI Codex. Upload-Post is optional and only needed for social publishing."
+                      : `Set your ${needsOpenRouterKey ? "OpenRouter" : "Gemini"} API key to use OpenShorts. Upload-Post is optional and only needed if you want social publishing.`}
+                  </span>
+                </div>
               </div>
+              <Button
+                variant="ghost"
+                onClick={() => navigateToTab("settings")}
+                className="shrink-0 text-xs font-medium px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-black transition-colors"
+              >
+                Go to Settings
+              </Button>
             </div>
-            <Button
-              variant="ghost"
-              onClick={() => navigateToTab("settings")}
-              className="shrink-0 text-xs font-medium px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-black transition-colors"
-            >
-              Go to Settings
-            </Button>
-          </div>
-        )}
+          )}
 
         {/* Session Recovery Banner */}
         {sessionRecovered && (
@@ -2120,73 +2135,86 @@ function App() {
               data-testid="dashboard-scroll-container"
               className="h-full overflow-y-auto custom-scrollbar animate-[fadeIn_0.3s_ease-out]"
             >
-              <div className="mx-auto flex min-h-full w-full max-w-7xl flex-col gap-7 px-5 py-8 md:px-8 md:py-10 xl:px-10">
-                <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
-                  <div className="max-w-3xl space-y-3">
-                    <Badge
-                      variant="outline"
-                      className="gap-1.5 rounded-md border-primary/25 bg-primary/10 px-2 py-1 font-medium text-primary"
-                    >
-                      <Sparkles className="size-3.5" />
-                      AI clip workspace
-                    </Badge>
-                    <div className="space-y-2">
-                      <h1 className="text-3xl font-semibold tracking-tight text-foreground md:text-4xl">
-                        Turn long videos into share-ready shorts.
-                      </h1>
-                      <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground md:text-base">
-                        Choose a source and your preferred format. OpenShorts
-                        will find the moments worth sharing.
-                      </p>
+              {cloudConfig === null ? (
+                <div className="p-8">Loading workspace…</div>
+              ) : cloudConfig?.nextcloud ? (
+                <Discovery
+                  error={cloudConfig.discoveryError}
+                  getHeaders={getAiHeaders}
+                  onProcess={handleProcess}
+                  onSettings={() => navigateToTab("settings")}
+                  model={ollamaModel}
+                  origin={ollamaBaseUrl}
+                />
+              ) : (
+                <div className="mx-auto flex min-h-full w-full max-w-7xl flex-col gap-7 px-5 py-8 md:px-8 md:py-10 xl:px-10">
+                  <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+                    <div className="max-w-3xl space-y-3">
+                      <Badge
+                        variant="outline"
+                        className="gap-1.5 rounded-md border-primary/25 bg-primary/10 px-2 py-1 font-medium text-primary"
+                      >
+                        <Sparkles className="size-3.5" />
+                        AI clip workspace
+                      </Badge>
+                      <div className="space-y-2">
+                        <h1 className="text-3xl font-semibold tracking-tight text-foreground md:text-4xl">
+                          Turn long videos into share-ready shorts.
+                        </h1>
+                        <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground md:text-base">
+                          Choose a source and your preferred format. OpenShorts
+                          will find the moments worth sharing.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                      <span className="mr-1">Ready for</span>
+                      <Badge
+                        variant="secondary"
+                        className="gap-1.5 rounded-md border border-border bg-muted/40 px-2 py-1 font-medium text-muted-foreground"
+                      >
+                        <Youtube className="size-3.5 text-red-400" /> YouTube
+                      </Badge>
+                      <Badge
+                        variant="secondary"
+                        className="gap-1.5 rounded-md border border-border bg-muted/40 px-2 py-1 font-medium text-muted-foreground"
+                      >
+                        <Instagram className="size-3.5 text-pink-400" /> Reels
+                      </Badge>
+                      <Badge
+                        variant="secondary"
+                        className="gap-1.5 rounded-md border border-border bg-muted/40 px-2 py-1 font-medium text-muted-foreground"
+                      >
+                        <TikTokIcon /> TikTok
+                      </Badge>
                     </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                    <span className="mr-1">Ready for</span>
-                    <Badge
-                      variant="secondary"
-                      className="gap-1.5 rounded-md border border-border bg-muted/40 px-2 py-1 font-medium text-muted-foreground"
-                    >
-                      <Youtube className="size-3.5 text-red-400" /> YouTube
-                    </Badge>
-                    <Badge
-                      variant="secondary"
-                      className="gap-1.5 rounded-md border border-border bg-muted/40 px-2 py-1 font-medium text-muted-foreground"
-                    >
-                      <Instagram className="size-3.5 text-pink-400" /> Reels
-                    </Badge>
-                    <Badge
-                      variant="secondary"
-                      className="gap-1.5 rounded-md border border-border bg-muted/40 px-2 py-1 font-medium text-muted-foreground"
-                    >
-                      <TikTokIcon /> TikTok
-                    </Badge>
-                  </div>
-                </div>
 
-                <MediaInput
-                  onProcess={handleProcess}
-                  isProcessing={status === "processing"}
-                  targetClipCount={clipCount}
-                  onTargetClipCountChange={setClipCount}
-                  defaultTranscriptionLanguage={transcriptionLanguage}
-                  clipAnalysisBackend={clipAnalysisBackend}
-                  onClipAnalysisBackendChange={setClipAnalysisBackend}
-                  configuredProviderLabel={
-                    {
-                      gemini: "Gemini",
-                      openrouter: "OpenRouter",
-                      lmstudio: "LM Studio",
-                      "openai-codex": "OpenAI Codex (ChatGPT)",
-                    }[aiProvider] || aiProvider
-                  }
-                  ollamaBaseUrl={ollamaBaseUrl}
-                  ollamaModel={ollamaModel}
-                  ollamaAvailable={ollamaDiscovery.visionModels.some(
-                    (model) => model.id === ollamaModel,
-                  )}
-                  onOpenSettings={() => navigateToTab("settings")}
-                />
-              </div>
+                  <MediaInput
+                    onProcess={handleProcess}
+                    isProcessing={status === "processing"}
+                    targetClipCount={clipCount}
+                    onTargetClipCountChange={setClipCount}
+                    defaultTranscriptionLanguage={transcriptionLanguage}
+                    clipAnalysisBackend={clipAnalysisBackend}
+                    onClipAnalysisBackendChange={setClipAnalysisBackend}
+                    configuredProviderLabel={
+                      {
+                        gemini: "Gemini",
+                        openrouter: "OpenRouter",
+                        lmstudio: "LM Studio",
+                        "openai-codex": "OpenAI Codex (ChatGPT)",
+                      }[aiProvider] || aiProvider
+                    }
+                    ollamaBaseUrl={ollamaBaseUrl}
+                    ollamaModel={ollamaModel}
+                    ollamaAvailable={ollamaDiscovery.visionModels.some(
+                      (model) => model.id === ollamaModel,
+                    )}
+                    onOpenSettings={() => navigateToTab("settings")}
+                  />
+                </div>
+              )}
             </div>
           )}
 

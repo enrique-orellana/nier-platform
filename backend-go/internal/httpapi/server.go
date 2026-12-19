@@ -19,6 +19,8 @@ type OperationClient interface {
 }
 
 type Server struct {
+	discovery *discoveryQueue
+	discoveryError string
 	config              config.Config
 	mux                 *http.ServeMux
 	store               jobs.Store
@@ -72,6 +74,7 @@ func NewServerWithDependenciesAndSchedulerAndStorage(cfg config.Config, store jo
 		runner.RuntimeMetadata = server.runtimeMetadataForJob
 		runner.ReleaseRuntimeMetadata = server.releaseRuntimeMetadata
 	}
+	server.setupDiscovery()
 	server.mediaRunner = media.ExecCommandRunner{}
 	if cfg.CodexAuthFile != "" {
 		server.codexAuth = integrations.NewCodexAuth(integrations.CodexConfig{StorePath: cfg.CodexAuthFile}, nil)

@@ -232,6 +232,13 @@ def build_clip_generation_environment(request: Mapping[str, Any]) -> dict[str, s
     for key, value in (request.get("environment") or {}).items():
         if value is not None:
             environment[str(key)] = str(value)
+    if request.get("approved_cut"):
+        from openshorts.analysis.discovery import source_digest
+
+        source = request.get("source_path")
+        if not source or source_digest(source) != request["approved_cut"].get("source_digest"):
+            raise ValueError("Source changed after approval. Scan again.")
+        environment["OPENSHORTS_APPROVED_CUT"] = json.dumps(request["approved_cut"])
     return environment
 
 
@@ -523,6 +530,14 @@ def handle_request(request: Mapping[str, Any]) -> None:
     request_id = str(request["id"])
     operation = str(request["operation"])
     try:
+        if operation == "discovery":
+            from contextlib import redirect_stdout
+            from openshorts.analysis.discovery import discover
+
+            with redirect_stdout(sys.stderr):
+                result = discover(request["payload"], request.get("headers") or {})
+            _emit({"id": request_id, "type": "result", "result": result})
+            return
         if operation == "translation":
             from openshorts.subtitles.translation_worker import perform_translation
 

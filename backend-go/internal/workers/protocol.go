@@ -192,6 +192,9 @@ func (a PythonWorkerAdapter) RunResult(ctx context.Context, job domain.Job, outp
 		"output_dir": outputDir,
 		"clip_count": job.ClipCount,
 	}
+	if cut, ok := job.Metadata["approved_cut"]; ok && operation == "clip_generation" {
+		request["approved_cut"] = cut
+	}
 	if deferred, ok := job.Metadata["defer_render"].(bool); ok && deferred {
 		request["defer_render"] = true
 	}

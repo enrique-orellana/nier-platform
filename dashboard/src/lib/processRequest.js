@@ -16,6 +16,8 @@ export function buildProcessRequest({ data, headers }) {
       data.type === "object-storage"
         ? {
             source_object: data.payload,
+            discovery_id: data.discoveryId,
+            discovery_index: data.discoveryIndex,
             source_url: data.sourceUrl?.trim() || undefined,
             acknowledged: !!data.acknowledged,
             defer_render: true,

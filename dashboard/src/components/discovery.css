@@ -1,0 +1,247 @@
+.nc {
+  --line: hsl(var(--border));
+  --panel: hsl(var(--card));
+  --ink: hsl(var(--foreground));
+  --dim: hsl(var(--muted-foreground));
+  --mint: #78e6c1;
+  max-width: 1540px;
+  margin: auto;
+  padding: clamp(16px, 3vw, 44px);
+  color: var(--ink);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.nc h1 {
+  font-size: 1.55rem;
+  font-weight: 650;
+  letter-spacing: -0.04em;
+}
+.nc h2,
+.nc h3 {
+  font-size: 1.13rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.nc header {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 18px;
+  margin-bottom: 24px;
+}
+.nc nav,
+.nc-note button {
+  margin-left: auto;
+}
+.nc small,
+.nc p,
+.nc label,
+.nc details {
+  color: var(--dim);
+  font-size: 0.82rem;
+}
+.nc-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.nc-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.nc button,
+.nc input:not([type="checkbox"]),
+.nc textarea,
+.nc select {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 11px;
+  background: hsl(var(--background));
+  color: var(--ink);
+  line-height: 1.4;
+  font-size: 13px;
+}
+.nc button {
+  font-weight: 550;
+  transition: background 0.16s;
+}
+.nc button:hover:not(:disabled),
+.nc button[aria-pressed="true"] {
+  background: hsl(var(--secondary));
+  border-color: #78e6c18a;
+}
+.nc button:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+.nc button.nc-primary,
+.nc button.nc-primary:hover:not(:disabled) {
+  background: var(--mint);
+  color: #08261d;
+  border-color: transparent;
+  padding: 10px 15px;
+}
+.nc input[type="checkbox"] {
+  accent-color: var(--mint);
+}
+.nc label input[type="number"] {
+  display: block;
+  margin-top: 4px;
+  width: 78px;
+}
+.nc .nc-search {
+  flex: 1;
+  min-width: 170px;
+}
+.nc-accent,
+.nc nav b,
+.nc-folder svg {
+  color: var(--mint);
+}
+.nc-work {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 324px;
+  gap: 26px;
+  align-items: start;
+}
+.nc aside,
+.nc-review,
+.nc-note {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 19px;
+}
+.nc aside {
+  position: sticky;
+  top: 10px;
+}
+.nc-note {
+  padding: 12px 16px;
+  margin-bottom: 12px;
+}
+.nc-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(184px, 100%), 1fr));
+  gap: 14px;
+  align-items: start;
+}
+.nc button.nc-folder {
+  justify-content: flex-start;
+  background: var(--panel);
+  min-height: 54px;
+  text-align: left;
+}
+.nc-file {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--panel);
+}
+.nc-file[data-selected="true"] {
+  border-color: var(--mint);
+}
+.nc .nc-open,
+.nc .nc-select {
+  display: flex;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  width: 100%;
+  background: transparent;
+}
+.nc .nc-select {
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  padding: 12px;
+  gap: 3px;
+}
+.nc-thumb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16/10;
+  width: 100%;
+  background: #09090b;
+  overflow: hidden;
+}
+.nc-thumb video {
+  position: absolute;
+  height: 100%;
+  width: 100%;
+  object-fit: contain;
+}
+.nc-thumb svg,
+.nc-thumb small {
+  position: absolute;
+  color: white;
+  background: #000a;
+  border-radius: 6px;
+  padding: 3px 6px;
+}
+.nc-thumb svg {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+}
+.nc-thumb small {
+  bottom: 6px;
+  right: 6px;
+  font-size: 11px;
+}
+.nc-line {
+  display: flex;
+}
+.nc-line .nc-open {
+  width: 110px;
+}
+.nc-review {
+  display: grid;
+  grid-template-columns: minmax(200px, 32%) 1fr;
+  gap: 24px;
+  align-items: center;
+}
+.nc-review video {
+  width: 100%;
+  max-height: 420px;
+  background: #000;
+  border-radius: 10px;
+}
+.nc blockquote {
+  border-left: 2px solid var(--mint);
+  padding-left: 12px;
+}
+.nc-modal {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: end;
+  gap: 12px;
+  background: #000d;
+  z-index: 100;
+}
+.nc-modal video {
+  max-width: 90vw;
+  max-height: 80vh;
+}
+@media (max-width: 950px) {
+  .nc-work,
+  .nc-review {
+    grid-template-columns: 1fr;
+  }
+  .nc aside {
+    position: static;
+  }
+  .nc nav {
+    margin-left: 0;
+  }
+}

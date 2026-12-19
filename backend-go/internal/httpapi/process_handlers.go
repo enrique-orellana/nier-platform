@@ -19,6 +19,8 @@ import (
 
 func (s *Server) runtimeConfig(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
+		"nextcloud":           s.discovery != nil || s.discoveryError != "",
+		"discoveryError":      s.discoveryError,
 		"port":                s.config.Port,
 		"max_concurrent_jobs": s.config.MaxConcurrentJobs,
 		"render_service_url":  s.config.RenderServiceURL,
@@ -28,6 +30,8 @@ func (s *Server) runtimeConfig(w http.ResponseWriter, _ *http.Request) {
 }
 
 type processRequest struct {
+	DiscoveryID       string         `json:"discovery_id"`
+	DiscoveryIndex    int            `json:"discovery_index"`
 	URL               string         `json:"url"`
 	SourceURL         string         `json:"source_url"`
 	SourceObject      map[string]any `json:"source_object"`
@@ -129,7 +133,7 @@ func (s *Server) process(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"detail": err.Error()})
 		return
 	}
-	if strings.TrimSpace(r.Header.Get("X-AI-Api-Key")) == "" && strings.TrimSpace(r.Header.Get("X-Gemini-Key")) == "" {
+	if payload.DiscoveryID == "" && strings.TrimSpace(r.Header.Get("X-AI-Api-Key")) == "" && strings.TrimSpace(r.Header.Get("X-Gemini-Key")) == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{
 			"detail": "OpenRouter API key is required for remote transcription.",
 		})
@@ -154,6 +158,18 @@ func (s *Server) process(w http.ResponseWriter, r *http.Request) {
 	}
 
 	metadata := map[string]any{}
+	if payload.DiscoveryID != "" {
+		if s.discovery == nil || payload.SourceObject == nil {
+			writeJSON(w, 400, map[string]string{"detail": "Discovery unavailable"})
+			return
+		}
+		plan, err := s.discovery.approved(r.Context(), payload)
+		if err != nil {
+			writeJSON(w, 400, map[string]string{"detail": err.Error()})
+			return
+		}
+		metadata["approved_cut"] = plan
+	}
 	if payload.SourceURL != "" {
 		metadata["source_url"] = payload.SourceURL
 	}

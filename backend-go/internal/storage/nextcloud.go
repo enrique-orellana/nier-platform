@@ -23,7 +23,7 @@ const (
 	defaultNextcloudRoot      = "Apps"
 	maxNextcloudListedObjects = 20000
 	maxNextcloudFolderDepth   = 32
-	propFindBody              = "<?xml version=\"1.0\" encoding=\"utf-8\" ?><d:propfind xmlns:d=\"DAV:\"><d:prop><d:resourcetype/><d:getcontentlength/><d:getlastmodified/></d:prop></d:propfind>"
+	propFindBody              = "<?xml version=\"1.0\" encoding=\"utf-8\" ?><d:propfind xmlns:d=\"DAV:\"><d:prop><d:resourcetype/><d:getcontentlength/><d:getlastmodified/><d:getetag/></d:prop></d:propfind>"
 )
 
 type NextcloudConfig struct {
@@ -377,6 +377,7 @@ type davPropstat struct {
 		} `xml:"resourcetype"`
 		ContentLength int64  `xml:"getcontentlength"`
 		LastModified  string `xml:"getlastmodified"`
+		ETag          string `xml:"getetag"`
 	} `xml:"prop"`
 }
 
@@ -581,6 +582,9 @@ func (s *NextcloudStore) DeleteObjects(ctx context.Context, keys ...string) (int
 
 func (s *NextcloudStore) DownloadSourceObject(ctx context.Context, bucket, key, destination string, maxBytes int64) error {
 	if bucket != s.sourceBucket {
+		if view, err := s.Discovery(); err == nil && view.SourceBucketName() == bucket && VideoKey(key) {
+			return view.downloadObject(ctx, bucket, key, destination, maxBytes)
+		}
 		return fmt.Errorf("invalid Nextcloud source bucket")
 	}
 	return s.downloadObject(ctx, bucket, key, destination, maxBytes)
