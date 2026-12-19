@@ -93,4 +93,72 @@ func TestDiscoveryNextcloud(t *testing.T) {
 	if err = original.DownloadSourceObject(context.Background(), view.SourceBucketName(), "a b.mp4", filepath.Join(t.TempDir(), "source.mp4"), 100); err != nil {
 		t.Fatal(err)
 	}
+	submit := func(action, key string, want int) {
+		r := httptest.NewRequest("POST", "/api/discovery", strings.NewReader(strings.Replace(strings.Replace(scan, "transcript", "vision", 1), "scan", action, 1)))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-AI-Provider", "openrouter")
+		r.Header.Set("X-AI-Vision-Model", "chosen")
+		r.Header.Set("X-AI-Api-Key", key)
+		w := httptest.NewRecorder()
+		q.handle(w, r)
+		if w.Code != want {
+			t.Fatalf("unexpected status %d: %s", w.Code, w.Body.String())
+		}
+	}
+	submit("scan", "", 400)
+	submit("scan", "private-scan", 200)
+	submit("scan", "private-duplicate", 200)
+	submit("watch", "private-watch", 200)
+	submit("watch", "private-duplicate", 400)
+	job := q.Tasks[len(q.Tasks)-1]
+	watch := q.Watches[len(q.Watches)-1]
+	if q.secrets[job.credentialGroup()]["X-AI-Api-Key"] != "private-scan" || q.secrets[watch.credentialGroup()]["X-AI-Api-Key"] != "private-watch" {
+		t.Fatal("duplicate replaced credentials")
+	}
+	b, err = os.ReadFile(q.file)
+	if err != nil || strings.Contains(string(b), "private-") {
+		t.Fatal("vision key persisted")
+	}
+	q.secrets = map[string]map[string]string{}
+	q.step()
+	if job.State != "credentials" {
+		t.Fatal("missing vision key must pause the task")
+	}
+
+}
+
+func TestVisionProviders(t *testing.T) {
+	for _, tc := range []struct {
+		provider, model, origin, key string
+		valid                        bool
+	}{
+		{"openai-codex", "chosen", "", "", true},
+		{"gemini", "chosen", "", "X-Gemini-Key", true},
+		{"openrouter", "chosen", "", "X-AI-Api-Key", true},
+		{"lmstudio", "chosen", "http://host.docker.internal:1234", "", true},
+		{"lmstudio", "chosen", "http://user:pass@localhost:1234", "", false},
+		{"lmstudio", "chosen", "https://example.org", "", false},
+		{"unknown", "chosen", "", "", false},
+		{"openai-codex", "", "", "", false},
+	} {
+		t.Run(tc.provider, func(t *testing.T) {
+			r := httptest.NewRequest("POST", "/api/discovery", nil)
+			r.Header.Set("X-AI-Provider", tc.provider)
+			r.Header.Set("X-AI-Vision-Model", tc.model)
+			r.Header.Set("X-AI-Base-Url", tc.origin)
+			r.Header.Set("X-AI-Api-Key", "private")
+			spec := discoverySpec{Mode: "vision", Options: map[string]string{"injected": "private"}}
+			err := spec.configureVision(r)
+			if (err == nil) != tc.valid {
+				t.Fatalf("unexpected validation: %v", err)
+			}
+			if !tc.valid {
+				return
+			}
+			data, _ := json.Marshal(spec)
+			if strings.Contains(string(data), "private") || spec.visionKeyHeader() != tc.key || spec.Options["X-AI-Vision-Model"] != tc.model || spec.Options["X-AI-Provider"] != tc.provider {
+				t.Fatal("incorrect provider, credential or model")
+			}
+		})
+	}
 }

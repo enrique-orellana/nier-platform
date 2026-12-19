@@ -5,8 +5,9 @@ import Discovery from "./Discovery";
 afterEach(() => {
   vi.unstubAllGlobals();
   sessionStorage.clear();
+  localStorage.clear();
 });
-function mount(tasks = []) {
+function mount(tasks = [], props = {}) {
   vi.stubGlobal(
     "IntersectionObserver",
     class {
@@ -44,6 +45,7 @@ function mount(tasks = []) {
       model="local"
       origin="http://localhost:11434"
       onProcess={process}
+      {...props}
     />,
   );
   return { sent, process };
@@ -95,4 +97,49 @@ it("groups similar takes, keeps the higher score and passes an approved range by
       payload: { bucket: "discovery:arthouse", key: "todo/95.mp4" },
     }),
   );
+});
+
+it("sends the chosen ChatGPT model without forwarding unrelated credentials", async () => {
+  const { sent } = mount([], {
+    settingsProvider: "openrouter",
+    getHeaders: () => ({ "X-AI-Api-Key": "private" }),
+    codexConnected: true,
+    codexModels: { models: [{ id: "first" }, { id: "second" }] },
+  });
+  await screen.findByText("todo");
+  fireEvent.change(screen.getByLabelText("Proveedor visual"), {
+    target: { value: "openai-codex" },
+  });
+  fireEvent.change(screen.getByLabelText("Modelo visual"), {
+    target: { value: "second" },
+  });
+  fireEvent.click(screen.getByLabelText(/Tengo derechos/));
+  fireEvent.click(screen.getByText("Analizar carpeta"));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  const post = fetch.mock.calls.find(([, o]) => o?.body)[1];
+  expect(post.headers).toEqual({
+    "Content-Type": "application/json",
+    "X-AI-Provider": "openai-codex",
+    "X-AI-Vision-Model": "second",
+  });
+  expect(post.body).not.toContain("private");
+});
+it("requires a provider-specific key and clears consent when switching", async () => {
+  mount([], {
+    settingsProvider: "gemini",
+    getHeaders: () => ({ "X-Gemini-Key": "private" }),
+  });
+  await screen.findByText("todo");
+  fireEvent.click(screen.getByLabelText(/Tengo derechos/));
+  fireEvent.change(screen.getByLabelText("Proveedor visual"), {
+    target: { value: "gemini" },
+  });
+  expect(screen.getByLabelText(/Tengo derechos/)).not.toBeChecked();
+  fireEvent.click(screen.getByLabelText(/Tengo derechos/));
+  expect(screen.getByText("Analizar carpeta")).toBeDisabled();
+  fireEvent.change(screen.getByLabelText(/Clave de Gemini/), {
+    target: { value: "test-key" },
+  });
+  expect(screen.getByText("Analizar carpeta")).toBeEnabled();
+  expect(JSON.stringify(localStorage)).not.toContain("test-key");
 });

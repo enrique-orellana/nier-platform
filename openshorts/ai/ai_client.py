@@ -1283,17 +1283,22 @@ def _gemini_chat(
     return text
 
 
+def _image_data_url(image: Any) -> str:
+    encoded = _encode_image_source(image)
+    mime = "image/jpeg" if encoded.startswith("/9j/") else "image/png"
+    return f"data:{mime};base64,{encoded}"
+
+
 def _build_openai_message(prompt: str, images: Optional[Sequence[Any]] = None) -> dict[str, Any]:
     if not images:
         return {"role": "user", "content": prompt}
 
     content = [{"type": "text", "text": prompt}]
     for image in images:
-        encoded = _encode_image_source(image)
         content.append(
             {
                 "type": "image_url",
-                "image_url": {"url": f"data:image/png;base64,{encoded}"},
+                "image_url": {"url": _image_data_url(image)},
             }
         )
     return {"role": "user", "content": content}
@@ -1302,10 +1307,9 @@ def _build_openai_message(prompt: str, images: Optional[Sequence[Any]] = None) -
 def _build_codex_input(prompt: str, images: Optional[Sequence[Any]] = None) -> list[dict[str, Any]]:
     content: list[dict[str, Any]] = [{"type": "input_text", "text": prompt}]
     for image in images or []:
-        encoded = _encode_image_source(image)
         content.append({
             "type": "input_image",
-            "image_url": f"data:image/png;base64,{encoded}",
+            "image_url": _image_data_url(image),
         })
     return [{"role": "user", "content": content}]
 

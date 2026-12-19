@@ -628,7 +628,7 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (aiProvider !== "openai-codex" || !codexStatus.connected) {
+    if (!codexStatus.connected) {
       setCodexModels({
         models: [],
         defaultModel: "",
@@ -641,7 +641,7 @@ function App() {
 
     refreshCodexModels();
     return undefined;
-  }, [aiProvider, codexStatus.connected, refreshCodexModels]);
+  }, [codexStatus.connected, refreshCodexModels]);
 
   useEffect(() => {
     if (
@@ -2145,6 +2145,13 @@ function App() {
                   onSettings={() => navigateToTab("settings")}
                   model={ollamaModel}
                   origin={ollamaBaseUrl}
+                  codexConnected={codexStatus.connected}
+                  codexModels={codexModels}
+                  ollamaModels={ollamaDiscovery.visionModels}
+                  studioModels={lmStudioModels.visionModels}
+                  studioUrl={aiProvider === "lmstudio" ? aiBaseUrl : ""}
+                  settingsProvider={aiProvider}
+                  settingsModel={aiVisionModel}
                 />
               ) : (
                 <div className="mx-auto flex min-h-full w-full max-w-7xl flex-col gap-7 px-5 py-8 md:px-8 md:py-10 xl:px-10">

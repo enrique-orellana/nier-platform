@@ -19,6 +19,24 @@ import { getApiUrl } from "../config";
 import "./discovery.css";
 
 const base = "/api/discovery";
+const providers = {
+  ollama: "Ollama",
+  "openai-codex": "OpenAI Codex (ChatGPT)",
+  gemini: "Gemini",
+  openrouter: "OpenRouter",
+  lmstudio: "LM Studio",
+};
+const keyHeaders = { gemini: "X-Gemini-Key", openrouter: "X-AI-Api-Key" };
+function analysisLabel(spec) {
+  if (spec.mode !== "vision") return spec.mode;
+  const opts = spec.options || {};
+  return [
+    providers[opts["X-AI-Provider"] || "ollama"],
+    opts["X-AI-Vision-Model"] || opts["X-Clip-Ollama-Model"],
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
 const profiles = {
   "Art House BTS":
     "Busca reacciones espontáneas, errores divertidos, animales y momentos inesperados de rodaje. Evita preparativos repetitivos.",
@@ -214,6 +232,13 @@ export default function Discovery({
   getHeaders,
   model,
   origin,
+  codexConnected,
+  codexModels = {},
+  ollamaModels = [],
+  studioModels = [],
+  studioUrl,
+  settingsProvider,
+  settingsModel,
   error,
   onSettings,
   onProcess,
@@ -239,6 +264,48 @@ export default function Discovery({
     JSON.parse(localStorage.getItem("discovery-stars") || "[]"),
   );
   const [scope, setScope] = useState("folder");
+  const [provider, chooseProvider] = useState(() => {
+    const saved = localStorage.getItem("discovery-provider");
+    return Object.hasOwn(providers, saved) ? saved : "ollama";
+  });
+  const [models, setModels] = useState({});
+  const [keys, setKeys] = useState({});
+  const [studioOrigin, setStudioOrigin] = useState(
+    studioUrl || "http://host.docker.internal:1234",
+  );
+  const isCodex = provider === "openai-codex";
+  const suggestions =
+    (isCodex
+      ? codexModels.models
+      : provider === "ollama"
+        ? ollamaModels
+        : provider === "lmstudio"
+          ? studioModels
+          : []) || [];
+  const configured =
+    provider === settingsProvider && settingsModel !== "auto"
+      ? settingsModel
+      : "";
+  const defaults = {
+    ollama: model,
+    "openai-codex":
+      configured || codexModels.defaultModel || codexModels.models?.[0]?.id,
+    openrouter: configured || "openai/gpt-4o-mini",
+    gemini: configured || "gemini-2.5-flash",
+    lmstudio: configured || studioModels?.[0]?.id,
+  };
+  const visionModel =
+    models[provider] ??
+    localStorage.getItem("discovery-model-" + provider) ??
+    defaults[provider] ??
+    "";
+  function chooseModel(value) {
+    setModels({ ...models, [provider]: value });
+    if (value.trim())
+      localStorage.setItem("discovery-model-" + provider, value.trim());
+    else localStorage.removeItem("discovery-model-" + provider);
+  }
+  const visionKey = (name) => keys[name] ?? "";
   const [rights, confirm] = useState(false);
   const [spec, set] = useState({
     mode: "vision",
@@ -294,9 +361,34 @@ export default function Discovery({
     notify("");
     try {
       const headers = { "Content-Type": "application/json" };
-      if (data.spec?.mode === "vision") {
-        headers["X-Clip-Ollama-Base-Url"] = origin;
-        headers["X-Clip-Ollama-Model"] = model;
+      const retrySpec =
+        data.action === "retry"
+          ? tasks.find((t) => t.id === data.id)?.spec
+          : null;
+      if (retrySpec?.mode === "vision") {
+        const original = retrySpec.options?.["X-AI-Provider"];
+        if (keyHeaders[original]) {
+          if (!visionKey(original).trim())
+            throw new Error(
+              "Introduce la clave de " +
+                providers[original] +
+                " en Explorer y vuelve a intentarlo.",
+            );
+          headers["X-AI-Provider"] = original;
+          headers[keyHeaders[original]] = visionKey(original).trim();
+        }
+      } else if (data.spec?.mode === "vision") {
+        headers["X-AI-Provider"] = provider;
+        if (provider === "ollama") {
+          headers["X-Clip-Ollama-Base-Url"] = origin;
+          headers["X-Clip-Ollama-Model"] = visionModel.trim();
+        } else {
+          headers["X-AI-Vision-Model"] = visionModel.trim();
+          if (provider === "lmstudio")
+            headers["X-AI-Base-Url"] = studioOrigin.trim();
+          if (keyHeaders[provider])
+            headers[keyHeaders[provider]] = visionKey(provider).trim();
+        }
       } else if (data.spec || data.action === "retry")
         Object.assign(
           headers,
@@ -405,7 +497,14 @@ export default function Discovery({
     !bucket ||
     loading ||
     (scope === "selection" && !selected.length) ||
-    (spec.mode === "vision" && !model) ||
+    (spec.mode === "vision" &&
+      (!visionModel.trim() ||
+        (isCodex &&
+          (!codexConnected ||
+            (suggestions.length > 0 &&
+              !suggestions.some((m) => m.id === visionModel)))) ||
+        (keyHeaders[provider] && !visionKey(provider).trim()) ||
+        (provider === "lmstudio" && !studioOrigin.trim()))) ||
     spec.min < 1 ||
     spec.max < spec.min ||
     spec.max > 300 ||
@@ -667,11 +766,102 @@ export default function Discovery({
               </button>
             </div>
             {spec.mode === "vision" ? (
-              <button onClick={onSettings}>
-                {model
-                  ? "Ollama · " + model
-                  : "Elegir modelo visual en Ajustes"}
-              </button>
+              <div className="nc-vision">
+                <label>
+                  Proveedor visual
+                  <select
+                    value={provider}
+                    onChange={(e) => {
+                      chooseProvider(e.target.value);
+                      localStorage.setItem(
+                        "discovery-provider",
+                        e.target.value,
+                      );
+                      confirm(false);
+                    }}
+                  >
+                    {Object.entries(providers).map(([id, name]) => (
+                      <option key={id} value={id}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {provider === "lmstudio" && (
+                  <label>
+                    URL de LM Studio
+                    <input
+                      type="url"
+                      value={studioOrigin}
+                      onChange={(e) => setStudioOrigin(e.target.value)}
+                    />
+                  </label>
+                )}
+                <label>
+                  Modelo visual
+                  {isCodex && suggestions.length ? (
+                    <select
+                      value={visionModel}
+                      onChange={(e) => chooseModel(e.target.value)}
+                    >
+                      {!suggestions.some((m) => m.id === visionModel) && (
+                        <option value={visionModel} disabled>
+                          Selecciona un modelo
+                        </option>
+                      )}
+                      {suggestions.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.label || m.id}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      key={provider}
+                      list="nc-models"
+                      placeholder="ID del modelo con visión"
+                      value={visionModel}
+                      onChange={(e) => chooseModel(e.target.value)}
+                    />
+                  )}
+                </label>
+                <datalist id="nc-models">
+                  {suggestions.map((m) => (
+                    <option key={m.id || m} value={m.id || m}>
+                      {m.label || ""}
+                    </option>
+                  ))}
+                </datalist>
+                {keyHeaders[provider] && (
+                  <label>
+                    Clave de {providers[provider]} para Discovery
+                    <input
+                      key={provider}
+                      type="password"
+                      autoComplete="off"
+                      placeholder="No se guardará en disco"
+                      value={visionKey(provider)}
+                      onChange={(e) =>
+                        setKeys({ ...keys, [provider]: e.target.value })
+                      }
+                    />
+                  </label>
+                )}
+                {provider === "ollama" ? (
+                  <button onClick={onSettings}>Configurar Ollama</button>
+                ) : isCodex && !codexConnected ? (
+                  <button onClick={onSettings}>
+                    Conectar ChatGPT en Ajustes
+                  </button>
+                ) : (
+                  <small>
+                    Se enviarán fotogramas e instrucciones a{" "}
+                    {providers[provider]}. Elige un modelo que admita imágenes.{" "}
+                    {provider !== "lmstudio" &&
+                      "Puede consumir cuota o generar costes."}
+                  </small>
+                )}
+              </div>
             ) : (
               <small>
                 La transcripción usa el proveedor remoto configurado. Puede
@@ -807,8 +997,8 @@ export default function Discovery({
           </div>
           {watches.map((w) => (
             <div className="nc-row nc-note" key={w.id}>
-              Vigilando /{root}/{w.spec.dir} · {w.spec.profile} · {w.spec.mode}{" "}
-              {w.error}
+              Vigilando /{root}/{w.spec.dir} · {w.spec.profile} ·{" "}
+              {analysisLabel(w.spec)} {w.error}
               <button onClick={() => act({ action: "unwatch", id: w.id })}>
                 Dejar de vigilar
               </button>
@@ -819,7 +1009,7 @@ export default function Discovery({
             <div key={t.id} className="nc-row nc-note">
               <strong>{t.item.key}</strong>
               <small>
-                {t.spec.profile} · {t.spec.mode}
+                {t.spec.profile} · {analysisLabel(t.spec)}
               </small>
               {status[t.state]} {t.error}
               {t.state === "done" && (

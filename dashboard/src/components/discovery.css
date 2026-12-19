@@ -245,3 +245,17 @@
     margin-left: 0;
   }
 }
+
+.nc-vision,
+.nc-vision label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.nc-vision {
+  gap: 12px;
+}
+.nc-vision input,
+.nc-vision select {
+  width: 100%;
+}

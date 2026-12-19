@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -38,16 +39,17 @@ type moment struct {
 	State     string  `json:"state"`
 }
 type discoveryTask struct {
-	SourceDigest string            `json:"source_digest"`
-	Width        int               `json:"width"`
-	Height       int               `json:"height"`
-	ID           string            `json:"id"`
-	Item         storage.CloudItem `json:"item"`
-	Spec         discoverySpec     `json:"spec"`
-	State        string            `json:"state"`
-	Error        string            `json:"error,omitempty"`
-	Duration     float64           `json:"duration"`
-	Clips        []moment          `json:"clips"`
+	CredentialGroup string            `json:"credential_group,omitempty"`
+	SourceDigest    string            `json:"source_digest"`
+	Width           int               `json:"width"`
+	Height          int               `json:"height"`
+	ID              string            `json:"id"`
+	Item            storage.CloudItem `json:"item"`
+	Spec            discoverySpec     `json:"spec"`
+	State           string            `json:"state"`
+	Error           string            `json:"error,omitempty"`
+	Duration        float64           `json:"duration"`
+	Clips           []moment          `json:"clips"`
 }
 type watchFolder struct {
 	ID    string            `json:"id"`
@@ -166,7 +168,21 @@ func (q *discoveryQueue) scan(ctx context.Context, spec discoverySpec, keys []st
 	}
 	return files, nil
 }
-func (q *discoveryQueue) enqueue(spec discoverySpec, files []storage.CloudItem) int {
+func (watch *watchFolder) credentialGroup() string {
+	if watch.Spec.visionKeyHeader() != "" {
+		return "watch:" + watch.ID
+	}
+	return digest(watch.Spec.Options)
+}
+
+func (job *discoveryTask) credentialGroup() string {
+	if job.CredentialGroup != "" {
+		return job.CredentialGroup
+	}
+	return digest(job.Spec.Options)
+}
+
+func (q *discoveryQueue) enqueue(spec discoverySpec, files []storage.CloudItem, group string) int {
 	existing := map[string]bool{}
 	for _, t := range q.Tasks {
 		existing[t.ID] = true
@@ -175,13 +191,63 @@ func (q *discoveryQueue) enqueue(spec discoverySpec, files []storage.CloudItem) 
 	for _, f := range files {
 		id := digest([]any{f, spec.Mode, spec.Profile, spec.Prompt, spec.Min, spec.Max, spec.Limit, spec.Options})
 		if !existing[id] {
-			q.Tasks = append(q.Tasks, &discoveryTask{ID: id, Item: f, Spec: spec, State: "queued"})
+			if spec.visionKeyHeader() != "" && group == "" {
+				group = "scan:" + id
+			}
+			q.Tasks = append(q.Tasks, &discoveryTask{CredentialGroup: group, ID: id, Item: f, Spec: spec, State: "queued"})
 			existing[id] = true
 			n++
 		}
 	}
 	return n
 }
+func (s discoverySpec) visionKeyHeader() string {
+	if s.Mode != "vision" {
+		return ""
+	}
+	switch s.Options["X-AI-Provider"] {
+	case "gemini":
+		return "X-Gemini-Key"
+	case "openrouter":
+		return "X-AI-Api-Key"
+	}
+	return ""
+}
+
+func (s *discoverySpec) configureVision(r *http.Request) error {
+	provider := r.Header.Get("X-AI-Provider")
+	if provider == "" || provider == "ollama" {
+		r.Header.Set("X-Clip-Analysis-Provider", "ollama")
+		if err := validateClipAnalysisSelection(r); err != nil {
+			return err
+		}
+		s.Options = map[string]string{"X-Clip-Ollama-Base-Url": r.Header.Get("X-Clip-Ollama-Base-Url"), "X-Clip-Ollama-Model": r.Header.Get("X-Clip-Ollama-Model")}
+		return nil
+	}
+	model := strings.TrimSpace(r.Header.Get("X-AI-Vision-Model"))
+	if model == "" || len(model) > 200 || model == "auto" {
+		return fmt.Errorf("Choose a vision model")
+	}
+	s.Options = map[string]string{"X-AI-Provider": provider, "X-AI-Vision-Model": model}
+	switch provider {
+	case "openai-codex", "gemini", "openrouter":
+	case "lmstudio":
+		u, err := url.Parse(r.Header.Get("X-AI-Base-Url"))
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.Hostname() == "" || u.RawQuery != "" || u.Fragment != "" {
+			return fmt.Errorf("Invalid LM Studio URL")
+		}
+		switch strings.ToLower(u.Hostname()) {
+		case "localhost", "127.0.0.1", "::1", "host.docker.internal":
+		default:
+			return fmt.Errorf("Use a local LM Studio address")
+		}
+		s.Options["X-AI-Base-Url"] = u.Scheme + "://" + u.Host
+	default:
+		return fmt.Errorf("Unknown vision provider")
+	}
+	return nil
+}
+
 func (q *discoveryQueue) handle(w http.ResponseWriter, r *http.Request) {
 	fail := func(msg string) { writeJSON(w, 400, map[string]string{"detail": msg}) }
 	if r.Method == "GET" {
@@ -224,12 +290,17 @@ func (q *discoveryQueue) handle(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if spec.Mode == "vision" {
-			r.Header.Set("X-Clip-Analysis-Provider", "ollama")
-			if err := validateClipAnalysisSelection(r); err != nil {
+			if err := spec.configureVision(r); err != nil {
 				fail(err.Error())
 				return
 			}
-			spec.Options = map[string]string{"X-Clip-Ollama-Base-Url": r.Header.Get("X-Clip-Ollama-Base-Url"), "X-Clip-Ollama-Model": r.Header.Get("X-Clip-Ollama-Model")}
+			if key := spec.visionKeyHeader(); key != "" {
+				if strings.TrimSpace(r.Header.Get(key)) == "" {
+					fail("Missing vision API key")
+					return
+				}
+				secrets[key] = r.Header.Get(key)
+			}
 		} else if spec.Mode == "transcript" {
 			spec.Options = translationHeaders(r)
 			for _, k := range []string{"X-Gemini-Key", "X-AI-Api-Key"} {
@@ -262,9 +333,11 @@ func (q *discoveryQueue) handle(w http.ResponseWriter, r *http.Request) {
 	count := 0
 	switch input.Action {
 	case "scan", "watch":
-		q.secrets[digest(spec.Options)] = secrets
 		if input.Action == "scan" {
-			count = q.enqueue(spec, rows)
+			count = q.enqueue(spec, rows, "")
+			if count > 0 && len(secrets) > 0 {
+				q.secrets[q.Tasks[len(q.Tasks)-1].credentialGroup()] = secrets
+			}
 		} else {
 			id := digest(spec)
 			for _, watch := range q.Watches {
@@ -278,6 +351,9 @@ func (q *discoveryQueue) handle(w http.ResponseWriter, r *http.Request) {
 				watch.Seen[f.Key] = digest(f)
 			}
 			q.Watches = append(q.Watches, watch)
+			if len(secrets) > 0 {
+				q.secrets[watch.credentialGroup()] = secrets
+			}
 		}
 	case "unwatch":
 		for i, v := range q.Watches {
@@ -306,7 +382,13 @@ func (q *discoveryQueue) handle(w http.ResponseWriter, r *http.Request) {
 				c.End = input.End
 				c.State = input.State
 			} else if job.State == "failed" || job.State == "credentials" {
-				if job.Spec.Mode == "transcript" {
+				if key := job.Spec.visionKeyHeader(); key != "" {
+					if r.Header.Get("X-AI-Provider") != job.Spec.Options["X-AI-Provider"] || strings.TrimSpace(r.Header.Get(key)) == "" {
+						fail("Selecciona el proveedor original e introduce su clave en Explorer")
+						return
+					}
+					q.secrets[job.credentialGroup()] = map[string]string{key: r.Header.Get(key)}
+				} else if job.Spec.Mode == "transcript" {
 					headers := translationHeaders(r)
 					if headers["X-AI-Provider"] != job.Spec.Options["X-AI-Provider"] || headers["X-AI-Base-Url"] != job.Spec.Options["X-AI-Base-Url"] {
 						fail("Restore the original provider and base URL")
@@ -316,7 +398,7 @@ func (q *discoveryQueue) handle(w http.ResponseWriter, r *http.Request) {
 						fail("Missing API key")
 						return
 					}
-					q.secrets[digest(job.Spec.Options)] = map[string]string{"X-AI-Api-Key": headers["X-AI-Api-Key"], "X-Gemini-Key": headers["X-Gemini-Key"]}
+					q.secrets[job.credentialGroup()] = map[string]string{"X-AI-Api-Key": headers["X-AI-Api-Key"], "X-Gemini-Key": headers["X-Gemini-Key"]}
 				}
 				job.State = "queued"
 				job.Error = ""
@@ -382,7 +464,7 @@ func (q *discoveryQueue) step() bool {
 				stable = append(stable, row)
 			}
 		}
-		q.enqueue(watch.Spec, stable)
+		q.enqueue(watch.Spec, stable, watch.credentialGroup())
 		watch.Seen = current
 		q.save()
 		break
@@ -394,8 +476,8 @@ func (q *discoveryQueue) step() bool {
 		if job.State != "queued" && job.State != "credentials" {
 			continue
 		}
-		keys := q.secrets[digest(job.Spec.Options)]
-		if job.Spec.Mode == "transcript" && len(keys) == 0 {
+		keys := q.secrets[job.credentialGroup()]
+		if (job.Spec.Mode == "transcript" || job.Spec.visionKeyHeader() != "") && len(keys) == 0 {
 			job.State = "credentials"
 			continue
 		}

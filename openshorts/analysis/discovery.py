@@ -92,7 +92,17 @@ def motion(path):
 
 def visual(path, cache, spec, headers, duration):
     from openshorts.analysis.video_frames import sample_video_frames
-    from openshorts.ai.ai_client import ollama_chat_json
+    from openshorts.ai.ai_client import AIConfig, chat_json, ollama_chat_json
+
+    provider = headers.get("X-AI-Provider", "ollama")
+    if provider not in {"ollama", "openai-codex", "openrouter", "gemini", "lmstudio"}:
+        raise ValueError("Unsupported vision provider")
+    if provider != "ollama":
+        model = headers["X-AI-Vision-Model"]
+        key_header = {"gemini": "X-Gemini-Key", "openrouter": "X-AI-Api-Key"}.get(provider)
+        config = AIConfig(provider=provider, vision_model=model,
+                          api_key=headers[key_header] if key_header else "",
+                          base_url=headers["X-AI-Base-Url"] if provider == "lmstudio" else "")
 
     changes = cached(cache / "motion.json", lambda: motion(path))
 
@@ -108,9 +118,17 @@ def visual(path, cache, spec, headers, duration):
             "Use the ordered images alone. Do not invent speech. Image times: "
             + ", ".join(f"{t:.3f}" for t, _ in images) + ". " + hint
         )
-        result = ollama_chat_json(headers["X-Clip-Ollama-Base-Url"],
-                                  headers["X-Clip-Ollama-Model"], prompt,
-                                  images=[image for _, image in images])
+        if provider == "ollama":
+            result = ollama_chat_json(headers["X-Clip-Ollama-Base-Url"],
+                                      headers["X-Clip-Ollama-Model"], prompt,
+                                      images=[image for _, image in images])
+        else:
+            frames_data = [base64.b64decode(image) for _, image in images]
+            if provider == "gemini":
+                from google.genai import types
+                frames_data = [types.Part.from_bytes(data=data, mime_type="image/jpeg")
+                               for data in frames_data]
+            result = chat_json(config, prompt, model=model, images=frames_data)
         return list(candidates(result, a, b, spec))
 
     pool = []

@@ -57,3 +57,29 @@ def test_visual_silent_and_cached_transcript(tmp_path):
         asr.assert_called_once()
         cut["transcript"] = str(tmp_path / "transcript.json")
         assert approved_plan(cut, 6)[0] == transcript
+
+
+@pytest.mark.parametrize("provider", ["openai-codex", "openrouter", "lmstudio", "gemini"])
+def test_visual_provider_receives_ordered_jpegs_and_selected_model(tmp_path, provider):
+    from openshorts.analysis.discovery import visual
+    from openshorts.ai.ai_client import _build_codex_input, _build_openai_message
+
+    frames = [(1, b"\xff\xd8\xffone"), (2, b"\xff\xd8\xfftwo")]
+    headers = {"X-AI-Provider": provider, "X-AI-Vision-Model": "chosen",
+               "X-Gemini-Key": "gemini-key", "X-AI-Api-Key": "private", "X-AI-Base-Url": "http://localhost:1234"}
+    spec = dict(profile="BTS", prompt="", min=2, max=6, limit=3)
+    with patch("openshorts.analysis.discovery.motion", return_value=[]), \
+         patch("openshorts.analysis.video_frames.sample_video_frames", return_value=frames), \
+         patch("openshorts.ai.ai_client.chat_json", return_value={"clips": []}) as ai:
+        assert visual("file", tmp_path, spec, headers, 6) == []
+    config, prompt = ai.call_args.args
+    assert config.provider == provider
+    if provider == "gemini":
+        assert config.api_key == "gemini-key"
+        assert [img.inline_data.data for img in ai.call_args.kwargs["images"]] == [data for _, data in frames]
+        return
+    assert config.api_key == ("private" if provider == "openrouter" else "")
+    assert ai.call_args.kwargs == {"model": "chosen", "images": [data for _, data in frames]}
+    images = ai.call_args.kwargs["images"]
+    assert _build_codex_input(prompt, images)[0]["content"][1]["image_url"].startswith("data:image/jpeg;")
+    assert _build_openai_message(prompt, images)["content"][1]["image_url"]["url"].startswith("data:image/jpeg;")
