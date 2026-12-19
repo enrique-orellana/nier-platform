@@ -8,12 +8,33 @@ export const NOTO_SERIF_FONT_FAMILY = "NotoSerif-Bold";
 export const COLOR_EMOJI_FONT_FAMILY = "Noto Color Emoji";
 export const COLOR_EMOJI_FONT_STACK = `'Apple Color Emoji', 'Segoe UI Emoji', '${COLOR_EMOJI_FONT_FAMILY}'`;
 
+const addColorEmojiFallback = (fontStack: string): string => {
+  const missingEmojiFonts = [
+    "Apple Color Emoji",
+    "Segoe UI Emoji",
+    COLOR_EMOJI_FONT_FAMILY,
+  ].filter((family) => !fontStack.includes(family));
+  if (!missingEmojiFonts.length) return fontStack;
+
+  const emojiFallback = missingEmojiFonts
+    .map((family) => `'${family}'`)
+    .join(", ");
+  const genericFallback = /,\s*(sans-serif|serif|monospace)\s*$/;
+  if (genericFallback.test(fontStack)) {
+    return fontStack.replace(genericFallback, `, ${emojiFallback}, $1`);
+  }
+  return `${fontStack}, ${emojiFallback}`;
+};
+
 /**
- * Keep emoji fallback explicit because the renderer container does not use
- * the host operating system's font set.
+ * Preserve configured hook fonts and add color emoji fallbacks before a
+ * generic family, where the browser would otherwise resolve the glyph first.
  */
-export function getHookFontStack(): string {
-  return `'${NOTO_SERIF_FONT_FAMILY}', 'Noto Serif', ${COLOR_EMOJI_FONT_STACK}, Georgia, serif`;
+export function getHookFontStack(fontFamily = ""): string {
+  const baseStack = fontFamily.trim()
+    ? fontFamily
+    : `'${NOTO_SERIF_FONT_FAMILY}', 'Noto Serif', ${COLOR_EMOJI_FONT_STACK}, Georgia, serif`;
+  return addColorEmojiFallback(baseStack);
 }
 
 export const notoSerifFontFace = `

@@ -8,7 +8,6 @@ import {
 import type { HookConfig } from "../lib/types";
 import { getHookFontStack, notoSerifFontFace } from "../lib/fonts";
 import {
-  HOOK_FONT_FAMILY,
   getHookAnimationStyle,
   getHookBoxStyle,
   getHookCardBorderRadius,
@@ -115,7 +114,7 @@ const HookBox: React.FC<HookBoxProps> = ({
       ...config,
       color: config.color || "#000000",
       background: config.background || "rgba(255, 255, 255, 0.94)",
-      fontFamily: config.fontFamily || getHookFontStack() || HOOK_FONT_FAMILY,
+      fontFamily: getHookFontStack(config.fontFamily),
       fontSize: config.fontSize || 46.8,
     },
     width,

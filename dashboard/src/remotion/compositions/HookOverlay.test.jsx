@@ -155,7 +155,8 @@ describe("HookOverlay visual contract", () => {
     expect(box).toHaveStyle({
       color: "#ffffff",
       backgroundColor: "#111111",
-      fontFamily: "Arial, Helvetica, sans-serif",
+      fontFamily:
+        "Arial, Helvetica, 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif",
       fontSize: "18.46153846153846px",
     });
   });
@@ -258,7 +259,8 @@ describe("HookOverlay visual contract", () => {
     expect(first.parentElement).toHaveStyle({
       color: "#123456",
       backgroundColor: "#fedcba",
-      fontFamily: "Impact",
+      fontFamily:
+        "Impact, 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji'",
     });
     expect(parseFloat(first.parentElement.style.borderRadius)).toBe(4);
     expect(first.parentElement).toHaveStyle({

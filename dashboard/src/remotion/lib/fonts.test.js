@@ -10,6 +10,22 @@ describe("emoji font fallback", () => {
     }
   });
 
+  it("keeps configured hook fonts and adds emoji fonts before a generic fallback", () => {
+    expect(getHookFontStack("Arial, Helvetica, sans-serif")).toBe(
+      "Arial, Helvetica, 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif",
+    );
+  });
+
+  it("does not duplicate emoji fonts already present in the configured stack", () => {
+    const stack = getHookFontStack("Arial, 'Noto Color Emoji', sans-serif");
+    expect(stack.match(/Apple Color Emoji/g)).toHaveLength(1);
+    expect(stack.match(/Segoe UI Emoji/g)).toHaveLength(1);
+    expect(stack.match(/Noto Color Emoji/g)).toHaveLength(1);
+    expect(stack.indexOf("Noto Color Emoji")).toBeLessThan(
+      stack.indexOf("sans-serif"),
+    );
+  });
+
   it("uses bundled subtitle font families for stable preview and render output", () => {
     expect(getFontStack("Impact")).toContain("OpenShortsImpact");
     expect(getFontStack("Verdana")).toContain("OpenShortsSans");
