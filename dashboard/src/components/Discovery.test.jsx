@@ -28,7 +28,7 @@ afterEach(() => {
   sessionStorage.clear();
   localStorage.clear();
 });
-function mount(tasks = [], props = {}, speechDefaults = {}) {
+function mount(tasks = [], props = {}, speechDefaults = {}, projects = {}) {
   vi.stubGlobal(
     "IntersectionObserver",
     class {
@@ -57,7 +57,7 @@ function mount(tasks = [], props = {}, speechDefaults = {}) {
                       size: 2000,
                     })),
               }
-            : { tasks, added: 2 },
+            : { tasks, projects, added: 2 },
       };
     }),
   );
@@ -180,10 +180,11 @@ it("browses and submits only the checked Nextcloud videos", async () => {
     }),
   );
 });
-it("keeps identical signatures in separate sources and passes an approved range by identity", async () => {
+it("keeps identical signatures in separate sources and shows one project link per video", async () => {
   const { process } = mount(
     [60, 95].map((score) => ({
       id: String(score),
+      project_key: String(score),
       spec: { profile: "BTS" },
       duration: 10,
       fps: 25,
@@ -197,8 +198,15 @@ it("keeps identical signatures in separate sources and passes an approved range 
           score,
           signature: "a".repeat(48),
         },
+        { start: 8, end: 9, state: "approved", title: "Next", score: 45 },
       ],
     })),
+    {},
+    {},
+    {
+      95: { state: "ready", job_id: "project95", count: 2 },
+      60: { state: "pending", count: 2 },
+    },
   );
   await screen.findByText("todo");
   fireEvent.click(screen.getByText("Bandeja"));
@@ -208,14 +216,59 @@ it("keeps identical signatures in separate sources and passes an approved range 
   expect(screen.queryByText(/Ver tomas similares/)).not.toBeInTheDocument();
   expect(screen.getByText("95.mp4")).toBeInTheDocument();
   expect(screen.getByText("60.mp4")).toBeInTheDocument();
-  fireEvent.click(screen.getAllByText("Crear proyecto")[0]);
-  expect(process).toHaveBeenCalledWith(
-    expect.objectContaining({
-      discoveryId: "95",
-      discoveryIndex: 0,
-      payload: { bucket: "discovery:arthouse", key: "todo/95.mp4" },
-    }),
+  expect(screen.queryByText("Crear proyecto")).not.toBeInTheDocument();
+  expect(screen.getByText("2 cortes aprobados")).toBeInTheDocument();
+  expect(screen.getByText("Actualizando proyecto…")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Ver proyecto" })).toHaveAttribute(
+    "href",
+    "/projects/project95#app",
   );
+  expect(process).not.toHaveBeenCalled();
+});
+
+it("submits only the review on approval and offers a retry for an unavailable project", async () => {
+  const { sent, process } = mount(
+    [
+      {
+        id: "a",
+        project_key: "video",
+        item: { key: "video.mp4" },
+        duration: 10,
+        fps: 25,
+        spec: { profile: "BTS" },
+        clips: [{ start: 1, end: 3, title: "One", score: 90 }],
+      },
+    ],
+    {},
+    {},
+    { video: { state: "failed" } },
+  );
+  await screen.findByText("todo");
+  fireEvent.click(screen.getByText("Bandeja"));
+  fireEvent.click(screen.getByText("Reintentar"));
+  await waitFor(() => expect(screen.getByText("Aprobar corte")).toBeEnabled());
+  const pause = vi
+    .spyOn(HTMLMediaElement.prototype, "pause")
+    .mockImplementation(() => {});
+  try {
+    fireEvent.click(screen.getByText("Aprobar corte"));
+    await waitFor(() =>
+      expect(sent).toEqual([
+        { action: "retry-project", id: "video" },
+        {
+          action: "review",
+          id: "a",
+          index: 0,
+          start: 1,
+          end: 3,
+          state: "approved",
+        },
+      ]),
+    );
+    expect(process).not.toHaveBeenCalled();
+  } finally {
+    pause.mockRestore();
+  }
 });
 
 it("preserves source frames through editing, validation, collapse and saving", async () => {

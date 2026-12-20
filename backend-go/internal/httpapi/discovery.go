@@ -41,6 +41,7 @@ type moment struct {
 	State     string  `json:"state"`
 }
 type discoveryTask struct {
+	ProjectKey      string            `json:"project_key,omitempty"`
 	CredentialGroup string            `json:"credential_group,omitempty"`
 	SourceDigest    string            `json:"source_digest"`
 	Width           int               `json:"width"`
@@ -62,17 +63,18 @@ type watchFolder struct {
 	Error string            `json:"error,omitempty"`
 }
 type discoveryQueue struct {
-	mu      sync.Mutex
-	probeMu sync.Mutex
-	port    int
-	cloud   *storage.NextcloudStore
-	runner  OperationClient
-	file    string
-	secrets map[string]map[string]string
-	Tasks   []*discoveryTask `json:"tasks"`
-	Watches []*watchFolder   `json:"watches"`
-	Paused  bool             `json:"paused"`
-	Problem string           `json:"problem,omitempty"`
+	Projects map[string]*discoveryProject `json:"projects,omitempty"`
+	mu       sync.Mutex
+	probeMu  sync.Mutex
+	port     int
+	cloud    *storage.NextcloudStore
+	runner   OperationClient
+	file     string
+	secrets  map[string]map[string]string
+	Tasks    []*discoveryTask `json:"tasks"`
+	Watches  []*watchFolder   `json:"watches"`
+	Paused   bool             `json:"paused"`
+	Problem  string           `json:"problem,omitempty"`
 }
 
 func digest(v any) string { b, _ := json.Marshal(v); return fmt.Sprintf("%x", sha256.Sum256(b))[:32] }
@@ -97,7 +99,11 @@ func (s *Server) setupDiscovery() {
 			job.State = "queued"
 		}
 	}
+	q.prepareProjects()
 	s.discovery = q
+	if s.scheduler != nil || s.runner != nil {
+		go s.discoveryProjects()
+	}
 	q.port = s.config.Port
 	s.mux.HandleFunc("/api/discovery", q.handle)
 	s.mux.HandleFunc("/api/discovery/preview", func(w http.ResponseWriter, r *http.Request) {
@@ -578,6 +584,12 @@ func (q *discoveryQueue) handle(w http.ResponseWriter, r *http.Request) {
 	case "pause":
 		q.Paused = !q.Paused
 		q.Problem = ""
+	case "retry-project":
+		if p := q.Projects[input.ID]; p == nil || p.State != "failed" {
+			fail("Proyecto no disponible")
+			return
+		}
+		q.queueProject(input.ID)
 	case "retry", "review":
 		found := false
 		for _, job := range q.Tasks {
@@ -591,9 +603,26 @@ func (q *discoveryQueue) handle(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				c := &job.Clips[input.Index]
+				previous, project := *c, q.Projects[job.ProjectKey]
+				wasApproved := c.State == "approved"
 				c.Start = input.Start
 				c.End = input.End
 				c.State = input.State
+				if wasApproved || c.State == "approved" {
+					q.queueProject(job.ProjectKey)
+				}
+				if q.save() != nil {
+					*c = previous
+					if project != nil {
+						q.Projects[job.ProjectKey] = project
+					} else {
+						delete(q.Projects, job.ProjectKey)
+					}
+					fail(q.Problem)
+					return
+				}
+				writeJSON(w, 200, map[string]int{"added": 0})
+				return
 			} else if job.State == "failed" || job.State == "credentials" {
 				if !job.Spec.legacyTranscript() && len(job.Spec.keyHeaders()) > 0 {
 					if r.Header.Get("X-AI-Provider") != job.Spec.Options["X-AI-Provider"] || r.Header.Get(speechHeader) != job.Spec.Options[speechHeader] {
@@ -721,6 +750,7 @@ func (q *discoveryQueue) step() bool {
 			job.State = "done"
 			job.Clips = result.Clips
 			job.SourceDigest = result.SourceDigest
+			job.ProjectKey = job.projectKey()
 			job.Duration = result.Duration
 			job.FPS = result.FPS
 			job.Width, job.Height = result.Width, result.Height
@@ -796,14 +826,21 @@ func (q *discoveryQueue) approved(ctx context.Context, p processRequest) (map[st
 		return nil, fmt.Errorf("Source changed. Scan again.")
 	}
 	plan := map[string]any{"clip": selected, "source_digest": sourceDigest}
+	if file := q.projectTranscript(item, spec); file != "" {
+		plan["transcript"] = file
+	}
+	return plan, nil
+}
+
+func (q *discoveryQueue) projectTranscript(item storage.CloudItem, spec discoverySpec) string {
 	if spec.Mode == "transcript" {
 		name := "transcript.json"
 		if spec.Options[correctionHeader] != "" {
 			name = "corrected.json"
 		}
-		plan["transcript"] = filepath.Join(q.cache(item, spec), name)
+		return filepath.Join(q.cache(item, spec), name)
 	}
-	return plan, nil
+	return ""
 }
 func (q *discoveryQueue) cache(item storage.CloudItem, spec discoverySpec) string {
 	key := []any{q.cloud.DiscoveryScope(), item, spec.Mode, spec.Options}

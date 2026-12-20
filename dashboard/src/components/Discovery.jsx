@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import { getApiUrl } from "../config";
 import { DiscoveryDialog, FolderTile, ClipPreview } from "./DiscoveryLibrary";
-import SourceMoments from "./DiscoveryInbox";
+import SourceMoments, { ProjectStatus } from "./DiscoveryInbox";
 import DiscoveryActivity from "./DiscoveryActivity";
 import { frameKey, memoryCache, requestFrame } from "./discoveryCache";
 import "./discovery.css";
@@ -210,8 +210,8 @@ export default function Discovery({
   settingsModel,
   error,
   onSettings,
-  onProcess,
 }) {
+  const [lastReview, setLastReview] = useState("");
   const [only, setOnly] = useState("");
   const [tab, show] = useState("Explorer");
   const [dir, change] = useState(
@@ -529,6 +529,7 @@ export default function Discovery({
         headers,
         body: JSON.stringify(data),
       });
+      if (data.action === "review") setLastReview(data.id);
       if (data.spec) {
         setNotice(
           data.action === "watch"
@@ -682,6 +683,10 @@ export default function Discovery({
     }
   }
   const pending = inbox.filter((x) => !x.clip.state).length;
+  const reviewed = tasks.find((t) => t.id === lastReview);
+  const visibleProjects = new Set(
+    [...groups.values()].map((rows) => rows[0].task.project_key),
+  );
   const busyTasks = tasks.filter((t) =>
     ["running", "queued"].includes(t.state),
   ).length;
@@ -1642,10 +1647,16 @@ export default function Discovery({
         <div className="nc-stack">
           <div className="nc-row nc-inbox-title">
             <h2>Momentos por vídeo</h2>
+            <small>
+              Los cortes aprobados de cada vídeo se reúnen en un solo proyecto.
+            </small>
             <select
               value={state}
               aria-label="Estado"
-              onChange={(e) => filterState(e.target.value)}
+              onChange={(e) => {
+                setLastReview("");
+                filterState(e.target.value);
+              }}
             >
               <option value="">Por revisar</option>
               {["saved", "approved", "dismissed"].map((s) => (
@@ -1658,11 +1669,31 @@ export default function Discovery({
           {only && (
             <button onClick={() => setOnly("")}>Ver todos los archivos</button>
           )}
+          {reviewed && !visibleProjects.has(reviewed.project_key) && (
+            <ProjectStatus
+              task={reviewed}
+              project={queue.projects?.[reviewed.project_key]}
+              act={act}
+              busy={busy}
+              showName
+            />
+          )}
           {!groups.size && (
             <div className="nc-empty">
               <Inbox size={29} />
               <strong>No hay momentos en esta vista.</strong>
-              <p>Los cortes aparecerán aquí cuando termine el análisis.</p>
+              {state === "" &&
+              inbox.some(
+                (row) =>
+                  row.clip.state === "approved" &&
+                  (!only || row.task.id === only),
+              ) ? (
+                <button onClick={() => filterState("approved")}>
+                  Ver cortes aprobados
+                </button>
+              ) : (
+                <p>Los cortes aparecerán aquí cuando termine el análisis.</p>
+              )}
             </div>
           )}
           {[...groups].map(([id, rows]) => (
@@ -1674,9 +1705,8 @@ export default function Discovery({
               api={api}
               groupTakes={groupTakes}
               analysisLabel={analysisLabel}
-              bucket={bucket}
+              project={queue.projects?.[rows[0].task.project_key]}
               act={act}
-              onProcess={onProcess}
               busy={busy}
             />
           ))}

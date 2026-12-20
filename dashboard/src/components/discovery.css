@@ -1249,6 +1249,38 @@
 .nc .nc-boundary input[aria-invalid="true"] {
   color: #ffaba3;
 }
+.nc-inbox-title small,
+.nc-project-status {
+  font-size: 13px;
+  color: var(--dim);
+}
+.nc-project-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 10px 18px;
+  border-top: 1px solid var(--line);
+}
+.nc-project-status strong {
+  overflow-wrap: anywhere;
+}
+.nc-project-status a,
+.nc-approved {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 14px;
+}
+.nc-project-status a {
+  margin-left: auto;
+  text-decoration: none;
+}
+.nc-project-status a:hover {
+  text-decoration: underline;
+}
 .nc-cut-actions {
   margin-top: 6px;
   flex-wrap: wrap;

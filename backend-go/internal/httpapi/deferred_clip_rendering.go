@@ -1070,6 +1070,8 @@ func (s *Server) decorateDeferredClipResult(ctx context.Context, parent domain.J
 					"video_description_for_tiktok",
 					"video_description_for_instagram",
 					"viral_hook_text",
+					"discovery_hidden",
+					"discovery_cut",
 				} {
 					if value, exists := clip[key]; exists {
 						persistedMetadata[key] = value

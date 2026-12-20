@@ -133,7 +133,11 @@ func (s *Server) process(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"detail": err.Error()})
 		return
 	}
-	if payload.DiscoveryID == "" && strings.TrimSpace(r.Header.Get("X-AI-Api-Key")) == "" && strings.TrimSpace(r.Header.Get("X-Gemini-Key")) == "" {
+	if payload.DiscoveryID != "" {
+		writeJSON(w, http.StatusConflict, map[string]string{"detail": "Los cortes aprobados se agrupan automáticamente en Proyectos. Actualiza la página."})
+		return
+	}
+	if strings.TrimSpace(r.Header.Get("X-AI-Api-Key")) == "" && strings.TrimSpace(r.Header.Get("X-Gemini-Key")) == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{
 			"detail": "OpenRouter API key is required for remote transcription.",
 		})
@@ -158,18 +162,6 @@ func (s *Server) process(w http.ResponseWriter, r *http.Request) {
 	}
 
 	metadata := map[string]any{}
-	if payload.DiscoveryID != "" {
-		if s.discovery == nil || payload.SourceObject == nil {
-			writeJSON(w, 400, map[string]string{"detail": "Discovery unavailable"})
-			return
-		}
-		plan, err := s.discovery.approved(r.Context(), payload)
-		if err != nil {
-			writeJSON(w, 400, map[string]string{"detail": err.Error()})
-			return
-		}
-		metadata["approved_cut"] = plan
-	}
 	if payload.SourceURL != "" {
 		metadata["source_url"] = payload.SourceURL
 	}

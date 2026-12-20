@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { formatClock } from "./local-editor/localEditorExport";
+import { buildProjectPath } from "../routing";
 
 // Use the editor's non-drop timecode convention. Count frames at the
 // source rate, but use the nominal integer rate for the FF column.
@@ -83,18 +84,7 @@ function Boundary({ label, value, set, fps, low, high, seek }) {
   );
 }
 
-function Review({
-  task,
-  clip,
-  index,
-  src,
-  fps,
-  bucket,
-  act,
-  onProcess,
-  busy,
-  runLabel,
-}) {
+function Review({ task, clip, index, src, fps, act, busy, runLabel }) {
   const master = Math.round(task.duration * fps);
   const originalStart = Math.round(clip.start * fps);
   const originalEnd = Math.round(clip.end * fps);
@@ -301,22 +291,9 @@ function Review({
         {error && <p role="alert">{error}</p>}
         <div className="nc-cut-actions">
           {clip.state === "approved" && !changed ? (
-            <button
-              className="nc-primary"
-              disabled={busy || !valid}
-              onClick={() =>
-                onProcess({
-                  type: "object-storage",
-                  payload: { key: task.item.key, bucket },
-                  discoveryId: task.id,
-                  discoveryIndex: index,
-                  acknowledged: true,
-                  clipCount: 1,
-                })
-              }
-            >
-              Crear proyecto
-            </button>
+            <span className="nc-approved">
+              <Check size={16} /> Aprobado
+            </span>
           ) : (
             <button
               className="nc-primary"
@@ -324,13 +301,15 @@ function Review({
               onClick={() => review("approved")}
             >
               <Check size={16} />
-              Aprobar corte
+              {clip.state === "approved" ? "Actualizar corte" : "Aprobar corte"}
             </button>
           )}
-          <button disabled={!valid || busy} onClick={() => review("saved")}>
-            <Bookmark size={15} />
-            Guardar
-          </button>
+          {clip.state !== "approved" && (
+            <button disabled={!valid || busy} onClick={() => review("saved")}>
+              <Bookmark size={15} />
+              Guardar
+            </button>
+          )}
           <button
             disabled={!valid || busy}
             onClick={() =>
@@ -355,12 +334,47 @@ function Review({
   );
 }
 
+export function ProjectStatus({ task, project, busy, act, showName }) {
+  if (!project || project.state === "empty") return null;
+  const count = project.count;
+  return (
+    <div className="nc-project-status" role="status">
+      {showName && <strong>{task.item.key.split("/").pop()}</strong>}
+      {project.state === "failed" ? (
+        <>
+          <span>No se pudo sincronizar el proyecto.</span>
+          <button
+            disabled={busy}
+            onClick={() =>
+              act({ action: "retry-project", id: task.project_key })
+            }
+          >
+            Reintentar
+          </button>
+        </>
+      ) : project.state === "ready" ? (
+        <>
+          <span>
+            {count === 1 ? "1 corte aprobado" : count + " cortes aprobados"}
+          </span>
+          <a href={buildProjectPath(project.job_id) + "#app"}>
+            Ver proyecto <ChevronRight size={15} />
+          </a>
+        </>
+      ) : (
+        <span>Actualizando proyecto…</span>
+      )}
+    </div>
+  );
+}
+
 export default function SourceMoments({
   task,
   rows,
   api,
   groupTakes,
   analysisLabel,
+  project,
   ...props
 }) {
   const [open, setOpen] = useState(true);
@@ -414,6 +428,12 @@ export default function SourceMoments({
           {rows.length === 1 ? "1 momento" : rows.length + " momentos"}
         </span>
       </button>
+      <ProjectStatus
+        task={task}
+        project={project}
+        busy={props.busy}
+        act={props.act}
+      />
       <div hidden={!open}>
         {fps > 0 ? (
           groupTakes(rows).map(([best, ...others]) => (

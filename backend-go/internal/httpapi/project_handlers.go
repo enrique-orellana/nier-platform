@@ -409,13 +409,19 @@ func (s *Server) projectHistory(w http.ResponseWriter, r *http.Request) {
 	seenProjects := make(map[string]bool)
 	if jobs, listErr := s.store.ListByKind(r.Context(), "clip-generation"); listErr == nil {
 		for _, job := range jobs {
+			name, discovery := job.Metadata["discovery_title"].(string)
+			if discovery {
+				seenProjects[job.ID] = true
+			}
 			clips, createdAt, ok := s.readPersistedProjectClips(job)
-			if !ok {
+			if !ok || (discovery && len(clips) == 0) {
 				continue
 			}
 			seenProjects[job.ID] = true
 			title := ""
-			if len(clips) > 0 {
+			if discovery {
+				title = name
+			} else if len(clips) > 0 {
 				title = firstString(clips[0], "title", "video_title_for_youtube_short")
 			}
 			projects = append(projects, projectEntry{Project: map[string]any{"job_id": job.ID, "title": title, "description": "", "created_at": createdAt.Format(time.RFC3339Nano), "clips": clips, "source_metadata": sourceMetadataFromClips(clips)}, ModTime: createdAt})
@@ -515,7 +521,7 @@ func (s *Server) readPersistedProjectClips(job domain.Job) ([]map[string]any, ti
 	}
 	visibleClips := make([]map[string]any, 0, len(result.Clips))
 	for index, clip := range result.Clips {
-		if projectClipDeleted(clip) {
+		if projectClipDeleted(clip) || clip["discovery_hidden"] == true || (job.Metadata["discovery_source"] != nil && clip["discovery_cut"] == nil) {
 			continue
 		}
 		clip["index"] = index
@@ -675,7 +681,7 @@ func (s *Server) readProjectClips(jobID string) ([]map[string]any, time.Time, bo
 	}
 	visibleClips := make([]map[string]any, 0, len(data.Shorts))
 	for index, clip := range data.Shorts {
-		if projectClipDeleted(clip) {
+		if projectClipDeleted(clip) || clip["discovery_hidden"] == true {
 			continue
 		}
 		clip["index"] = index
@@ -1050,6 +1056,9 @@ func (s *Server) deleteProjectClip(w http.ResponseWriter, r *http.Request, jobID
 		writeProjectClipDeletionPending(w, jobID, clipIndex, fmt.Errorf("save completed deletion state: %w", err))
 		return
 	}
+	if id, _ := clip["discovery_cut"].(string); id != "" && s.discovery != nil {
+		s.discovery.forgetProject(jobID, id)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success":          true,
 		"job_id":           jobID,
@@ -1224,7 +1233,7 @@ func (s *Server) projectClipIsDeleted(ctx context.Context, jobID string, clipInd
 		if json.Unmarshal(job.Result, &result) == nil {
 			if clips, ok := result["clips"].([]any); ok && clipIndex < len(clips) {
 				if clip, ok := clips[clipIndex].(map[string]any); ok {
-					if projectClipDeleted(clip) || projectClipDeletionPending(clip) {
+					if projectClipDeleted(clip) || projectClipDeletionPending(clip) || clip["discovery_hidden"] == true {
 						return true, nil
 					}
 				}
@@ -1260,7 +1269,7 @@ func (s *Server) projectClipIsDeleted(ctx context.Context, jobID string, clipInd
 		return false, nil
 	}
 	clip, ok := clips[clipIndex].(map[string]any)
-	return ok && (projectClipDeleted(clip) || projectClipDeletionPending(clip)), nil
+	return ok && (projectClipDeleted(clip) || projectClipDeletionPending(clip) || clip["discovery_hidden"] == true), nil
 }
 
 func (s *Server) deleteProjectClipArtifacts(ctx context.Context, jobID string, clipIndex int, clip map[string]any, projectSourceFilename string, clipRenderIDs []string, clipVersions []versions.VersionRecord, outputDir string, pruneSharedProxyCache bool) error {
@@ -1570,6 +1579,9 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request, jobID str
 	if err := s.store.DeleteJob(r.Context(), jobID); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"detail": err.Error()})
 		return
+	}
+	if s.discovery != nil {
+		s.discovery.forgetProject(jobID, "")
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "job_id": jobID, "s3_deleted_count": s3Deleted})
 }
