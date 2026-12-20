@@ -20,15 +20,16 @@ import (
 )
 
 type discoverySpec struct {
-	Mode      string            `json:"mode"`
-	Profile   string            `json:"profile"`
-	Prompt    string            `json:"prompt"`
-	Min       int               `json:"min"`
-	Max       int               `json:"max"`
-	Limit     int               `json:"limit"`
-	Dir       string            `json:"dir"`
-	Recursive bool              `json:"recursive"`
-	Options   map[string]string `json:"options"`
+	OutputLanguage string            `json:"output_language,omitempty"`
+	Mode           string            `json:"mode"`
+	Profile        string            `json:"profile"`
+	Prompt         string            `json:"prompt"`
+	Min            int               `json:"min"`
+	Max            int               `json:"max"`
+	Limit          int               `json:"limit"`
+	Dir            string            `json:"dir"`
+	Recursive      bool              `json:"recursive"`
+	Options        map[string]string `json:"options"`
 }
 type moment struct {
 	Signature string  `json:"signature,omitempty"`
@@ -202,6 +203,9 @@ func (q *discoveryQueue) enqueue(spec discoverySpec, files []storage.CloudItem, 
 	n := 0
 	for _, f := range files {
 		id := digest([]any{f, spec.Mode, spec.Profile, spec.Prompt, spec.Min, spec.Max, spec.Limit, spec.Options})
+		if spec.OutputLanguage != "" {
+			id = digest([]string{id, spec.OutputLanguage})
+		}
 		if !existing[id] {
 			if !spec.legacyTranscript() && len(spec.keyHeaders()) > 0 && group == "" {
 				group = "scan:" + id
@@ -499,6 +503,10 @@ func (q *discoveryQueue) handle(w http.ResponseWriter, r *http.Request) {
 	var rows []storage.CloudItem
 	var secrets = map[string]string{}
 	if input.Action == "scan" || input.Action == "watch" {
+		if spec.OutputLanguage != "" && (len(spec.OutputLanguage) != 2 || !validRediscoveryLanguage(spec.OutputLanguage)) {
+			fail("Idioma de los textos no válido")
+			return
+		}
 		if !input.Acknowledged || q.runner == nil || spec.Min < 1 || spec.Max < spec.Min || spec.Max > 300 || spec.Limit < 1 || spec.Limit > 15 || len(spec.Prompt) > 2000 || len(spec.Profile) > 100 || len(input.Keys) > 2000 {
 			fail("Check permissions, worker and analysis settings")
 			return

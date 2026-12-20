@@ -440,13 +440,22 @@ export default function SourceTranscriptEditor({ projectId, onClose }) {
     );
     const originalCuesChanged =
       JSON.stringify(originalTrack?.cues || []) !==
-      JSON.stringify(originalBaseline?.cues || []);
+        JSON.stringify(originalBaseline?.cues || []) ||
+      (originalTrack?.cues?.length &&
+        originalTrack.language !== originalBaseline?.language);
     const transcript = originalCuesChanged
       ? applySourceEditorCues(
           source.transcript,
           sourceEditorStateForTrack(originalTrack, editorState).subtitleCues,
         )
       : null;
+    if (transcript) {
+      transcript.language =
+        originalTrack?.language || source.transcript.language;
+      transcript.text = transcript.segments
+        .map((segment) => segment.text)
+        .join(" ");
+    }
 
     try {
       const response = await fetch(

@@ -429,7 +429,7 @@ export default function LocalEditorTab({
   const [censorSoundId, setCensorSoundId] = useState("bleep");
   const [censorError, setCensorError] = useState("");
   const [translatingSubtitles, setTranslatingSubtitles] = useState(false);
-  const [translationTarget, setTranslationTarget] = useState("es");
+  const [translationTarget, setTranslationTarget] = useState("");
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -1841,13 +1841,17 @@ export default function LocalEditorTab({
     setGeneratingSubtitles(true);
     setError("");
     try {
+      const headers = {
+        ...getLocalAiHeaders(),
+        "X-AI-Transcription-Language": transcriptionLanguage,
+      };
       let response;
       if (videoFile) {
         const formData = new FormData();
         formData.append("file", videoFile, videoFile.name);
         response = await fetch(getApiUrl("/api/local-editor/transcribe"), {
           method: "POST",
-          headers: getLocalAiHeaders(),
+          headers,
           body: formData,
         });
       } else if (hasFullProjectSource) {
@@ -1859,7 +1863,7 @@ export default function LocalEditorTab({
             method: "POST",
             headers: {
               "Content-Type": "application/json",
-              ...getLocalAiHeaders(),
+              ...headers,
             },
             body: JSON.stringify({}),
           },
@@ -1873,7 +1877,7 @@ export default function LocalEditorTab({
             method: "POST",
             headers: {
               "Content-Type": "application/json",
-              ...getLocalAiHeaders(),
+              ...headers,
             },
             body: JSON.stringify({}),
           },
@@ -1894,7 +1898,10 @@ export default function LocalEditorTab({
       commitEdit((current) => ({
         ...current,
         subtitleCues: generatedCues,
-        subtitleLanguage: String(payload.language || "en").toLowerCase(),
+        subtitleLanguage:
+          transcriptionLanguage !== "auto"
+            ? transcriptionLanguage
+            : String(payload.language || "und").toLowerCase(),
         subtitleReactions: [],
         subtitleCensors: [],
       }));
@@ -4602,6 +4609,21 @@ export default function LocalEditorTab({
                           importSubtitleFile(file);
                         }}
                       />
+                      {!subtitleCues.length &&
+                        (hasFullProjectSource || hasProjectClipSource) && (
+                          <div className="mb-3 rounded-lg border border-border bg-muted/40 p-3 text-xs leading-relaxed">
+                            <p className="font-semibold">
+                              {hasFullProjectSource
+                                ? "No subtitles on this master"
+                                : "No subtitles in this clip"}
+                            </p>
+                            <p className="mt-1 text-muted-foreground">
+                              {hasFullProjectSource
+                                ? "Choose the spoken language and generate subtitles. Use Save subtitle tracks to update the original captions on all clips."
+                                : "Generate subtitles for this clip, or open Edit full video in Projects to transcribe the whole master."}
+                            </p>
+                          </div>
+                        )}
                       <label className="mb-3 block text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                         Audio language
                         <div className="relative mt-1.5">
@@ -4857,6 +4879,9 @@ export default function LocalEditorTab({
                                   style={{ colorScheme: "dark" }}
                                   className="w-full"
                                 >
+                                  <option value="" disabled>
+                                    Choose a language
+                                  </option>
                                   {Object.entries(SUBTITLE_LANGUAGES).map(
                                     ([code, name]) => (
                                       <option
@@ -4890,6 +4915,7 @@ export default function LocalEditorTab({
                             disabled={
                               translatingSubtitles ||
                               !subtitleCues.length ||
+                              !translationTarget ||
                               translationTarget === subtitleLanguage
                             }
                             className="flex w-full items-center justify-center gap-2 rounded-md border border-input bg-accent px-3 py-2 text-xs font-medium text-primary transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-45"

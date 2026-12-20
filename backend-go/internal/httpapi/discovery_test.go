@@ -16,6 +16,38 @@ import (
 
 type fakeDiscoveryRunner struct{}
 
+func TestDiscoveryLanguageAndEmptyMaster(t *testing.T) {
+	q := &discoveryQueue{}
+	items := []storage.CloudItem{{Key: "source.mov"}}
+	spec := discoverySpec{Mode: "vision", OutputLanguage: "it"}
+	if q.enqueue(spec, items, "") != 1 || q.enqueue(spec, items, "") != 0 {
+		t.Fatal("did not deduplicate same language")
+	}
+	spec.OutputLanguage = "de"
+	if q.enqueue(spec, items, "") != 1 {
+		t.Fatal("reused analysis in a different language")
+	}
+	s := &Server{}
+	s.config.OutputDir = t.TempDir()
+	dir := filepath.Join(s.config.OutputDir, "test")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "source_metadata.json"), []byte(`{"shorts":[{"start":10,"end":13}],"transcript":{"language":"und","segments":[]}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	s.clipTranscript(w, context.Background(), "test", 0)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"captions":[]`) || !strings.Contains(w.Body.String(), `"durationSec":3`) {
+		t.Fatalf("invalid empty track: %d %s", w.Code, w.Body.String())
+	}
+	w = httptest.NewRecorder()
+	s.clipTranscript(w, context.Background(), "test", 1)
+	if w.Code != 404 {
+		t.Fatal("accepted invalid index")
+	}
+}
+
 func (fakeDiscoveryRunner) Run(_ context.Context, id, op string, p map[string]any, h map[string]string) (json.RawMessage, error) {
 	b, err := os.ReadFile(p["source_path"].(string))
 	if err != nil || string(b) != "test" || op != "discovery" || h["X-AI-Api-Key"] != "private-value" {

@@ -51,6 +51,7 @@ def test_handle_request_generates_clip_info_with_source_context(monkeypatch, cap
             "operation": "clip_info",
             "payload": {
                 "title": "Selected clip title",
+                "output_language": "it",
                 "caption": "Selected clip caption",
                 "instagram_caption": "Selected Instagram caption",
                 "subtitle_text": "Texto editado del rango actual",
@@ -74,6 +75,7 @@ def test_handle_request_generates_clip_info_with_source_context(monkeypatch, cap
     assert event["result"]["video_title_for_youtube_short"].startswith("Rubius compra")
     assert "Texto editado del rango actual" in seen["prompt"]
     assert "Selected clip title" in seen["prompt"]
+    assert "language it (ISO 639-1)" in seen["prompt"]
     assert "Selected clip caption" in seen["prompt"]
     assert "Selected Instagram caption" in seen["prompt"]
     assert "Meltopia upgrade" in seen["prompt"]

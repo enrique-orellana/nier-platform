@@ -627,6 +627,7 @@ def handle_request(request: Mapping[str, Any]) -> None:
             return
         if operation == "clip_info":
             from openshorts.ai.ai_client import chat_json, load_ai_config
+            from openshorts.analysis.discovery import output_language_instruction
 
             payload = request.get("payload") or {}
             headers = request.get("headers") or {}
@@ -645,7 +646,8 @@ def handle_request(request: Mapping[str, Any]) -> None:
             source_context = payload.get("source_context") or {}
             prompt = (
                 "Create clip information for the selected video moment. "
-                "Write in the source language. Return JSON only with exactly these keys: "
+                f"{output_language_instruction(payload.get('output_language'))}"
+                "Return JSON only with exactly these keys: "
                 "video_title_for_youtube_short, video_description_for_tiktok, "
                 "video_description_for_instagram, viral_hook_text.\n\n"
                 f"TITLE: {str(payload.get('title') or '').strip()}\n"

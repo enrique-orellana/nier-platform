@@ -765,16 +765,21 @@ func (s *Server) clipTranscript(w http.ResponseWriter, ctx context.Context, jobI
 		writeJSON(w, http.StatusBadRequest, map[string]string{"detail": "Invalid metadata"})
 		return
 	}
-	segments, _ := data.Transcript["segments"].([]any)
-	if len(segments) == 0 {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"detail": "Transcript not found in metadata"})
-		return
-	}
 	if clipIndex < 0 || clipIndex >= len(data.Shorts) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"detail": "Clip not found"})
 		return
 	}
 	clipStart, clipEnd := data.Shorts[clipIndex].Start, data.Shorts[clipIndex].End
+	segments, _ := data.Transcript["segments"].([]any)
+	if len(segments) == 0 {
+		// Vision-only Discovery projects have a valid but empty master track.
+		if data.Transcript["language"] == "und" && segments != nil {
+			writeJSON(w, http.StatusOK, map[string]any{"captions": []any{}, "durationSec": clipEnd - clipStart, "language": "und", "sound_events": []any{}})
+			return
+		}
+		writeJSON(w, http.StatusBadRequest, map[string]string{"detail": "Transcript not found in metadata"})
+		return
+	}
 	useWordTimings := s.clipUsesWordLevelTimings(ctx, jobID, clipIndex)
 	captions := media.BuildSubtitleCuesWithWordTimings(data.Transcript, clipStart, clipEnd, useWordTimings)
 	soundEvents := make([]map[string]any, 0)

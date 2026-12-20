@@ -117,6 +117,29 @@ describe("ClipMetadataPanel", () => {
     );
   });
 
+  it("uses the chosen language and the current title for a vision clip without a transcript", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({ ok: true, json: async () => clip }),
+    );
+    render(<ClipMetadataPanel clip={{ ...clip, discovery_cut: "cut" }} />);
+    const generate = screen.getByRole("button", {
+      name: /regenerate clip information/i,
+    });
+    expect(generate).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Clip text language"), {
+      target: { value: "it" },
+    });
+    expect(fetch).not.toHaveBeenCalled();
+    fireEvent.click(generate);
+    await waitFor(() => expect(generate).toBeEnabled());
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({
+      output_language: "it",
+      title: clip.video_title_for_youtube_short,
+      caption: clip.video_description_for_tiktok,
+    });
+  });
+
   it("regenerates clip information with the live clip context", async () => {
     const onClipInfoChange = vi.fn();
     const nextInfo = {

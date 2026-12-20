@@ -4,7 +4,8 @@ import { getApiUrl } from "../../config";
 import { getLocalAiHeaders, subtitleTextFromCues } from "./localEditorAi";
 import { formatClock } from "./localEditorExport";
 import { formatAspectRatio } from "./localEditorAspectRatio";
-import { Badge, Button } from "../ui";
+import { Badge, Button, NativeSelect } from "../ui";
+import { SUBTITLE_LANGUAGES } from "../subtitleLanguages";
 
 const finiteNumber = (value) => {
   const parsed = Number(value);
@@ -69,6 +70,7 @@ export default function ClipMetadataPanel({
   const [clipInfo, setClipInfo] = useState(() => incomingClipInfo);
   const [regeneratingClipInfo, setRegeneratingClipInfo] = useState(false);
   const [clipInfoError, setClipInfoError] = useState("");
+  const [outputLanguage, setOutputLanguage] = useState("");
   const title = clipInfo.video_title_for_youtube_short;
   const caption =
     clipInfo.video_description_for_tiktok ||
@@ -180,6 +182,12 @@ export default function ClipMetadataPanel({
         method: "POST",
         headers: { "Content-Type": "application/json", ...getLocalAiHeaders() },
         body: JSON.stringify({
+          ...(outputLanguage && { output_language: outputLanguage }),
+          ...(!subtitleCues.length && {
+            title,
+            caption,
+            instagram_caption: clipInfo.video_description_for_instagram,
+          }),
           subtitle_text: subtitleTextFromCues(subtitleCues),
           trim_start_seconds: finiteNumber(trimStartSeconds),
           trim_end_seconds:
@@ -277,6 +285,29 @@ export default function ClipMetadataPanel({
           ))}
         </div>
       </div>
+      <label className="mt-3 block text-xs font-medium text-muted-foreground">
+        Title, descriptions and hook language
+        <NativeSelect
+          className="mt-1.5 w-full"
+          aria-label="Clip text language"
+          value={outputLanguage}
+          disabled={regeneratingClipInfo}
+          onChange={(e) => setOutputLanguage(e.target.value)}
+        >
+          <option value="" disabled={!!metadata.discovery_cut}>
+            {metadata.discovery_cut ? "Choose a language" : "Source language"}
+          </option>
+          {Object.entries(SUBTITLE_LANGUAGES).map(([code, name]) => (
+            <option key={code} value={code}>
+              {name}
+            </option>
+          ))}
+        </NativeSelect>
+      </label>
+      <p className="mt-1.5 text-xs text-muted-foreground">
+        Regenerating replaces these texts using your AI provider. Subtitles stay
+        unchanged.
+      </p>
       <div className="mt-3 flex flex-wrap gap-2">
         <Button
           type="button"
@@ -295,7 +326,10 @@ export default function ClipMetadataPanel({
         <Button
           type="button"
           onClick={generateClipInfo}
-          disabled={regeneratingClipInfo}
+          disabled={
+            regeneratingClipInfo ||
+            (!!metadata.discovery_cut && !outputLanguage)
+          }
           size="sm"
           variant="outline"
         >

@@ -3085,6 +3085,53 @@ describe("LocalEditorTab", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("lets the user choose the master audio language independently of a translation", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        language: "it",
+        segments: [{ start: 0.25, end: 1.4, text: "Ciao" }],
+      }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <LocalEditorTab
+        initialVideoUrl="/videos/job-1/source.mp4"
+        initialProjectId="job-1"
+        initialPlaybackDurationMs={4000}
+        initialFeature="subtitles"
+        initialSubtitleView="table"
+        allowFullSourceTranscription
+        allowLocalUpload={false}
+      />,
+    );
+    await screen.findByText("No subtitles on this master");
+    expect(screen.getByLabelText("Translation target language")).toHaveValue(
+      "",
+    );
+    fireEvent.change(screen.getByLabelText("Audio language"), {
+      target: { value: "it" },
+    });
+    expect(
+      fetchMock.mock.calls.some(([url]) => String(url).endsWith("/transcribe")),
+    ).toBe(false);
+    fireEvent.click(
+      screen.getByRole("button", { name: /generate subtitles/i }),
+    );
+    await screen.findByDisplayValue("Ciao");
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/projects/job-1/source-transcript/transcribe",
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          "X-AI-Transcription-Language": "it",
+        }),
+      }),
+    );
+    expect(screen.getByLabelText("Translation target language")).toHaveValue(
+      "",
+    );
+  });
+
   it("generates subtitles for a streamed project clip from the cached master", async () => {
     localStorage.setItem("ai_transcription_language_v1", "auto");
     const fetchMock = vi.fn().mockResolvedValue({

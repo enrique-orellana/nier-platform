@@ -20,6 +20,9 @@ beforeEach(() => {
 });
 function openAnalysis() {
   fireEvent.click(screen.getByRole("button", { name: "Configurar análisis" }));
+  fireEvent.change(screen.getByLabelText("Idioma de los textos"), {
+    target: { value: "it" },
+  });
 }
 afterEach(() => {
   cleanup();
@@ -95,6 +98,10 @@ it("keeps local speech, correction and analysis independent and resets consent",
   await screen.findByText(/a\.mp4/);
   openAnalysis();
   fireEvent.click(screen.getByText("Transcripción"));
+  fireEvent.change(screen.getByLabelText("Idioma del audio"), {
+    target: { value: "de" },
+  });
+  expect(screen.getByLabelText("Idioma de los textos")).toHaveValue("it");
   expect(screen.getByLabelText("Modelo de Whisper")).toHaveValue("large");
   expect(screen.getByLabelText("Esfuerzo de corrección")).toHaveValue("high");
   expect(screen.getByLabelText("Usar contexto visual")).toBeChecked();
@@ -108,6 +115,7 @@ it("keeps local speech, correction and analysis independent and resets consent",
     "X-AI-Correction-Effort": "high",
     "X-AI-Correction-Frames": "0",
     "X-AI-Transcription-Model": "large",
+    "X-AI-Transcription-Language": "de",
     "X-AI-Provider": "ollama",
   });
   await screen.findByText("Cola de análisis");
@@ -201,13 +209,21 @@ it("browses and submits only the checked Nextcloud videos", async () => {
   fireEvent.click(await screen.findByText("todo"));
   fireEvent.click(await screen.findByText(/a\.mp4/));
   fireEvent.click(screen.getByText(/b\.mp4/));
-  openAnalysis();
+  fireEvent.click(screen.getByRole("button", { name: "Configurar análisis" }));
+  expect(screen.getByLabelText("Idioma de los textos")).toHaveValue("");
+  fireEvent.click(screen.getByLabelText(/Tengo derechos/));
+  expect(
+    screen.getByRole("button", { name: "Analizar selección" }),
+  ).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("Idioma de los textos"), {
+    target: { value: "it" },
+  });
   fireEvent.click(screen.getByLabelText(/Tengo derechos/));
   fireEvent.click(screen.getByRole("button", { name: "Analizar selección" }));
   await waitFor(() =>
     expect(sent[0]).toMatchObject({
       keys: ["todo/a.mp4", "todo/b.mp4"],
-      spec: { mode: "vision", dir: "todo" },
+      spec: { mode: "vision", dir: "todo", output_language: "it" },
     }),
   );
 });

@@ -144,6 +144,37 @@ describe("SourceTranscriptEditor active subtitle track", () => {
     expect(screen.getByTestId("timing-source")).toHaveTextContent("manual");
   });
 
+  it("saves the original language and text when filling an empty visual master", async () => {
+    globalThis.fetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        ...sourcePayload,
+        transcript: { language: "und", segments: [], text: "" },
+        subtitle_tracks: [],
+      }),
+    });
+    render(<SourceTranscriptEditor projectId="empty" onClose={vi.fn()} />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Change source cue timing" }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save subtitle tracks" }),
+    );
+    await waitFor(() =>
+      expect(
+        globalThis.fetch.mock.calls.some(([, o]) => o?.method === "PATCH"),
+      ).toBe(true),
+    );
+    const [, request] = globalThis.fetch.mock.calls.find(
+      ([, o]) => o?.method === "PATCH",
+    );
+    expect(JSON.parse(request.body).transcript).toMatchObject({
+      language: "it",
+      text: "Ciao",
+      segments: [expect.objectContaining({ text: "Ciao" })],
+    });
+  });
+
   it("saves cue timing source metadata with source subtitle tracks", async () => {
     render(<SourceTranscriptEditor projectId="project-1" onClose={vi.fn()} />);
     fireEvent.click(

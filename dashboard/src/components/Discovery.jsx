@@ -27,6 +27,7 @@ import SourceMoments, { ProjectStatus } from "./DiscoveryInbox";
 import DiscoveryActivity from "./DiscoveryActivity";
 import { frameKey, memoryCache, requestFrame } from "./discoveryCache";
 import { useVisibleSync, readSignal } from "./useVisibleSync";
+import { SUBTITLE_LANGUAGES } from "./subtitleLanguages";
 import "./discovery.css";
 
 const base = "/api/discovery";
@@ -246,6 +247,7 @@ export default function Discovery({
   });
   const [spec, set] = useState({
     mode: "vision",
+    output_language: "",
     profile: "Art House BTS",
     prompt: profiles["Art House BTS"],
     min: 3,
@@ -254,6 +256,8 @@ export default function Discovery({
     recursive: false,
   });
   const spoken = spec.mode === "transcript";
+  const [audioOverride, setAudioLanguage] = useState("");
+  const audioLanguage = audioOverride || transcriptionLanguage || "auto";
   const [speech, chooseSpeech] = useState("local");
   const [whisper, chooseWhisper] = useState("");
   const localModel =
@@ -501,7 +505,7 @@ export default function Discovery({
         }
         if (data.spec) {
           if (spoken) {
-            headers["X-AI-Transcription-Language"] = transcriptionLanguage;
+            headers["X-AI-Transcription-Language"] = audioLanguage;
             if (!needsRouter && listing.discoveryWhisper)
               headers["X-AI-Transcription-Model"] = localModel;
             if (correct) {
@@ -738,6 +742,8 @@ export default function Discovery({
       spec.limit > 15
     )
       return "Usa segundos enteros de 1 a 300 en orden y de 1 a 15 cortes.";
+    if (!spec.output_language)
+      return "Elige el idioma de los títulos y las descripciones.";
     return "";
   }
   const issue = configuring ? analysisIssue() : "";
@@ -1246,6 +1252,28 @@ export default function Discovery({
                       {spoken && (
                         <>
                           <label>
+                            Idioma del audio
+                            <select
+                              aria-label="Idioma del audio"
+                              value={audioLanguage}
+                              onChange={(event) => {
+                                setAudioLanguage(event.target.value);
+                                confirm(false);
+                              }}
+                            >
+                              <option value="auto">
+                                Detectar automáticamente
+                              </option>
+                              {Object.entries(SUBTITLE_LANGUAGES).map(
+                                ([code, name]) => (
+                                  <option key={code} value={code}>
+                                    {name}
+                                  </option>
+                                ),
+                              )}
+                            </select>
+                          </label>
+                          <label>
                             Proveedor de transcripción
                             <select
                               value={speech}
@@ -1462,6 +1490,34 @@ export default function Discovery({
                     </div>
                   </div>
                   <div className="nc-fields">
+                    <label>
+                      Idioma de los textos
+                      <select
+                        aria-label="Idioma de los textos"
+                        value={spec.output_language}
+                        onChange={(event) => {
+                          patch({ output_language: event.target.value });
+                          confirm(false);
+                        }}
+                      >
+                        <option value="" disabled>
+                          Elige un idioma
+                        </option>
+                        {Object.entries(SUBTITLE_LANGUAGES).map(
+                          ([code, name]) => (
+                            <option key={code} value={code}>
+                              {name}
+                            </option>
+                          ),
+                        )}
+                      </select>
+                      <small>
+                        Títulos, descripciones y ganchos.{" "}
+                        {spoken
+                          ? "El audio se transcribe en el idioma hablado."
+                          : "El análisis visual no genera subtítulos."}
+                      </small>
+                    </label>
                     <label>
                       Perfil editorial
                       <select
