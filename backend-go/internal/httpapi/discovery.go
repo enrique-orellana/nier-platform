@@ -671,12 +671,28 @@ func (q *discoveryQueue) analyze(ctx context.Context, job *discoveryTask, header
 	}
 	raw, err := q.runner.Run(ctx, job.ID, "discovery", map[string]any{"source_path": file, "spec": job.Spec, "cache": q.cache(job.Item, job.Spec)}, headers)
 	if err != nil {
-		return result, fmt.Errorf("Analysis failed. Check media, model and provider settings.")
+		return result, discoveryWorkerError(err)
 	}
 	if json.Unmarshal(raw, &result) != nil || result.Duration <= 0 || result.SourceDigest == "" {
 		return result, fmt.Errorf("Invalid discovery result")
 	}
 	return result, nil
+}
+
+// Worker errors can contain private paths, URLs or provider responses.
+func discoveryWorkerError(err error) error {
+	switch err.Error() {
+	case "Ollama exhausted the output budget":
+		return fmt.Errorf("Ollama agotó el límite de salida. Prueba un modelo con menos razonamiento")
+	case "Ollama returned an empty clip analysis response":
+		return fmt.Errorf("Ollama no devolvió contenido. Comprueba el modelo y vuelve a intentarlo")
+	case "Ollama returned invalid JSON for clip analysis", "Ollama returned invalid clip structure":
+		return fmt.Errorf("Ollama devolvió un resultado con formato incorrecto. Reintenta o cambia de modelo")
+	case "No decodable frames", "Motion scan failed", "Invalid media duration":
+		return fmt.Errorf("No se pudo leer el vídeo. Comprueba el archivo y su formato")
+	default:
+		return fmt.Errorf("Analysis failed. Check media, model and provider settings.")
+	}
 }
 func (q *discoveryQueue) approved(ctx context.Context, p processRequest) (map[string]any, error) {
 	q.mu.Lock()

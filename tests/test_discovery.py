@@ -81,6 +81,30 @@ def test_filter_and_deduplicate():
     assert [(c["start"], c["end"]) for c in rank(items, 3)] == [(2, 8), (13, 16)]
 
 
+def test_ollama_retries_only_bad_window_and_reuses_completed_work(tmp_path):
+    from openshorts.analysis.discovery import visual
+    from openshorts.ai.ai_client import OllamaResponseError
+    headers = {"X-Clip-Ollama-Base-Url": "http://localhost:11434", "X-Clip-Ollama-Model": "qwen3.5"}
+    spec = dict(profile="BTS", prompt="", min=2, max=6, limit=1)
+    with patch("openshorts.analysis.discovery.motion", return_value=[]), \
+         patch("openshorts.analysis.video_frames.sample_video_frames", return_value=[(1, b"jpeg")]), \
+         patch("openshorts.ai.ai_client.ollama_chat_json") as ai:
+        ai.side_effect = [{"clips": []}, {}, OllamaResponseError("empty")]
+        with pytest.raises(OllamaResponseError):
+            visual("file", tmp_path, spec, headers, 30)
+        assert ai.call_count == 3
+        assert len(list(tmp_path.glob("ollama-*.json"))) == 1
+        ai.side_effect = [OllamaResponseError("empty"), {"clips": []}]
+        assert visual("file", tmp_path, spec, headers, 30) == []
+        assert ai.call_count == 5
+        assert visual("file", tmp_path, spec, headers, 30) == []
+        assert ai.call_count == 5
+        ai.side_effect = RuntimeError("offline")
+        with pytest.raises(RuntimeError, match="offline"):
+            visual("file", tmp_path, dict(spec, prompt="different"), headers, 30)
+        assert ai.call_count == 6
+
+
 def test_visual_silent_and_cached_transcript(tmp_path):
     path = tmp_path / "silent.mp4"
     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=160x96:r=10:d=6",

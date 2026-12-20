@@ -1912,6 +1912,10 @@ def _ollama_clip_analysis_context(prompt: str, image_count: int) -> int:
     return min(OLLAMA_CLIP_ANALYSIS_MAX_NUM_CTX, rounded_context)
 
 
+class OllamaResponseError(ValueError):
+    """Ollama accepted the request but returned no usable structured answer."""
+
+
 def ollama_chat_json(
     base_url: str,
     model: str,
@@ -1952,7 +1956,7 @@ def ollama_chat_json(
         },
     }
     # Qwen 3.5 can spend the entire output budget reasoning before emitting JSON.
-    if not encoded_images and model_id.lower().split(":")[0] == "qwen3.5":
+    if model_id.lower().split(":")[0] == "qwen3.5":
         payload["think"] = False
 
     with httpx.Client(
@@ -1975,13 +1979,16 @@ def ollama_chat_json(
                 f"{detail[:1000]}"
             ) from exc
         raise
-    content = (response.json().get("message") or {}).get("content") or ""
+    body = response.json()
+    content = (body.get("message") or {}).get("content") or ""
     if not isinstance(content, str) or not content.strip():
-        raise ValueError("Ollama returned an empty clip analysis response")
+        if body.get("done_reason") == "length":
+            raise OllamaResponseError("Ollama exhausted the output budget")
+        raise OllamaResponseError("Ollama returned an empty clip analysis response")
     try:
         return json.loads(extract_json_text(content))
     except json.JSONDecodeError as exc:
-        raise ValueError("Ollama returned invalid JSON for clip analysis") from exc
+        raise OllamaResponseError("Ollama returned invalid JSON for clip analysis") from exc
 
 
 def unload_ollama_model(

@@ -23,6 +23,15 @@ func (fakeDiscoveryRunner) Run(_ context.Context, id, op string, p map[string]an
 	}
 	return json.RawMessage(`{"source_digest":"original","duration":10,"clips":[{"start":2,"end":6,"title":"Cut","score":75}]}`), nil
 }
+func TestDiscoveryWorkerError(t *testing.T) {
+	if !strings.Contains(discoveryWorkerError(fmt.Errorf("Ollama exhausted the output budget")).Error(), "límite") {
+		t.Fatal("missing output budget explanation")
+	}
+	if strings.Contains(discoveryWorkerError(fmt.Errorf("Ollama exhausted the output budget: private")).Error(), "private") {
+		t.Fatal("leaked internal worker details")
+	}
+}
+
 func TestDiscoveryNextcloud(t *testing.T) {
 	t.Setenv("NEXTCLOUD_DISCOVERY_ROOT", "arthouse")
 	cloud := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

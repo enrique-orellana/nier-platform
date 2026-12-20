@@ -83,13 +83,22 @@ def test_ollama_chat_json_sends_transient_base64_images_and_keep_alive():
 
 @pytest.mark.parametrize(
     "model, images, expected",
-    [("qwen3.5:4b-q4_K_M", [], False), ("qwen3.5", [b"jpeg"], None), ("other", [], None)],
+    [("qwen3.5:4b-q4_K_M", [], False), ("qwen3.5:4b-q4_K_M", [b"jpeg"], False),
+     ("other", [], None), ("other", [b"jpeg"], None)],
 )
-def test_ollama_limits_thinking_only_for_qwen35_text(model, images, expected):
+def test_ollama_limits_thinking_for_qwen35_structured_answers(model, images, expected):
     Client.responses = [Response({"message": {"content": '{"clips": []}'}})]
     with patch("openshorts.ai.ai_client.httpx.Client", Client):
         ai_client.ollama_chat_json("http://127.0.0.1:11434", model, "Choose clips", images=images)
     assert Client.calls[0][1].get("think") is expected
+
+
+def test_ollama_reports_exhausted_budget_without_returning_private_content():
+    Client.responses = [Response({"done_reason": "length", "message": {"content": "", "thinking": "private"}})]
+    with patch("openshorts.ai.ai_client.httpx.Client", Client), pytest.raises(
+        ai_client.OllamaResponseError, match="^Ollama exhausted the output budget$"
+    ):
+        ai_client.ollama_chat_json("http://127.0.0.1:11434", "qwen3.5", "Choose clips", images=[b"jpeg"])
 
 
 def test_ollama_chat_json_rejects_dns_rebinding_to_a_public_address():

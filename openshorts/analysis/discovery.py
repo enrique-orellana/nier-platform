@@ -93,7 +93,7 @@ def motion(path):
 
 def visual(path, cache, spec, headers, duration):
     from openshorts.analysis.video_frames import sample_video_frames
-    from openshorts.ai.ai_client import AIConfig, chat_json, ollama_chat_json
+    from openshorts.ai.ai_client import AIConfig, OllamaResponseError, chat_json, ollama_chat_json
 
     provider = headers.get("X-AI-Provider", "ollama")
     if provider not in {"ollama", "openai-codex", "openrouter", "gemini", "lmstudio"}:
@@ -120,9 +120,25 @@ def visual(path, cache, spec, headers, duration):
             + ", ".join(f"{t:.3f}" for t, _ in images) + ". " + hint
         )
         if provider == "ollama":
-            result = ollama_chat_json(headers["X-Clip-Ollama-Base-Url"],
-                                      headers["X-Clip-Ollama-Model"], prompt,
-                                      images=[image for _, image in images])
+            origin = headers["X-Clip-Ollama-Base-Url"]
+            model_id = headers["X-Clip-Ollama-Model"]
+            # The frame cache is shared across editorial prompts. Only reuse
+            # analysis for the identical request, including refinement hints.
+            request_id = hashlib.sha256(json.dumps([origin, model_id, prompt, images]).encode()).hexdigest()
+
+            def local_candidates():
+                for attempt in range(2):
+                    try:
+                        result = ollama_chat_json(origin, model_id, prompt,
+                                                  images=[image for _, image in images])
+                        if not isinstance(result, dict) or not isinstance(result.get("clips"), list):
+                            raise OllamaResponseError("Ollama returned invalid clip structure")
+                        return list(candidates(result, a, b, spec))
+                    except OllamaResponseError:
+                        if attempt:
+                            raise
+
+            return cached(cache / f"ollama-{request_id}.json", local_candidates)
         else:
             frames_data = [base64.b64decode(image) for _, image in images]
             if provider == "gemini":
