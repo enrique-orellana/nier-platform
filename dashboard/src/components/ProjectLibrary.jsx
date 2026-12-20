@@ -13,7 +13,6 @@ import {
   Layers,
   Loader2,
   Play,
-  RefreshCw,
   Search,
   Sparkles,
   Trash2,
@@ -21,6 +20,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getApiUrl } from "../config";
+import { readSignal, useVisibleSync } from "./useVisibleSync";
 import { activeClipRenderJobs } from "../lib/clipRenderJobs";
 import { useRenewableMediaUrl } from "../lib/videoUrls";
 import { CLIP_WORKFLOW_STATUSES, INBOX_APPROVED } from "./clipWorkflowStatuses";
@@ -393,7 +393,7 @@ export default function ProjectLibrary({
   onVersionChange,
 }) {
   const [projects, setProjects] = useState([]);
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [projectStatuses, setProjectStatuses] = useState(
@@ -443,7 +443,8 @@ export default function ProjectLibrary({
   const [statusFilters, setStatusFilters] = useState(() =>
     readPersistedStatusFilters(projectId),
   );
-  const projectsRequestRef = useRef(null);
+  const [deletingProject, setDeletingProject] = useState(false);
+  const [syncError, setSyncError] = useState("");
   const sourceEditorOpen = fullVideoEditorOpen || localSourceEditorOpen;
 
   const openFullVideoEditor = () => {
@@ -456,51 +457,35 @@ export default function ProjectLibrary({
     onCloseFullVideoEditor?.();
   };
 
-  const loadProjects = useCallback(() => {
-    if (projectsRequestRef.current) return projectsRequestRef.current;
-
-    const request = (async () => {
-      setIsLoading(true);
+  const syncHistory = useCallback(async (signal) => {
+    try {
+      const res = await fetch(
+        getApiUrl("/api/projects/history?limit=48&refresh=true"),
+        { signal: readSignal(signal) },
+      );
+      if (!res.ok) throw new Error("Project history unavailable");
+      const data = await res.json();
+      if (signal.aborted) return;
+      if (!Array.isArray(data.projects))
+        throw new Error("Invalid project history");
+      setProjects((current) =>
+        areClipListsEqual(current, data.projects) ? current : data.projects,
+      );
       setError("");
-      try {
-        const res = await fetch(
-          getApiUrl("/api/projects/history?limit=48&refresh=true"),
-        );
-        if (!res.ok) {
-          throw new Error(await res.text());
-        }
-        const data = await res.json();
-        setProjects(Array.isArray(data.projects) ? data.projects : []);
-      } catch (e) {
-        setProjects([]);
-        setError(e.message || "Failed to load projects");
-      } finally {
-        setIsLoading(false);
-      }
-    })();
-
-    projectsRequestRef.current = request;
-    request.then(
-      () => {
-        if (projectsRequestRef.current === request) {
-          projectsRequestRef.current = null;
-        }
-      },
-      () => {
-        if (projectsRequestRef.current === request) {
-          projectsRequestRef.current = null;
-        }
-      },
-    );
-    return request;
+    } catch {
+      if (!signal.aborted)
+        setError("Could not update projects. Retrying automatically…");
+    } finally {
+      if (!signal.aborted) setIsLoading(false);
+    }
   }, []);
-
-  useEffect(() => {
-    loadProjects().catch(() => {});
-  }, [loadProjects]);
+  useVisibleSync(syncHistory, 15000, !selectedProject && !deletingProject);
 
   const loadProjectClips = useCallback(
-    async (project, { showLoading = true } = {}) => {
+    async (
+      project,
+      { showLoading = true, signal, background = false } = {},
+    ) => {
       const jobId = project?.job_id || project?.session_id || project?.id;
       if (!jobId) {
         setProjectClips([]);
@@ -509,13 +494,22 @@ export default function ProjectLibrary({
 
       if (showLoading) setIsLoadingClips(true);
       try {
+        const options = {
+          signal: readSignal(signal),
+        };
         const [clipsResult, statusResult] = await Promise.allSettled([
           fetch(
             getApiUrl(
               `/api/projects/clips/${encodeURIComponent(jobId)}?refresh=true`,
             ),
+            options,
           ),
-          fetch(getApiUrl(`/api/status/${encodeURIComponent(jobId)}`)),
+          background
+            ? null
+            : fetch(
+                getApiUrl(`/api/status/${encodeURIComponent(jobId)}`),
+                options,
+              ),
         ]);
         if (clipsResult.status === "rejected") throw clipsResult.reason;
         const res = clipsResult.value;
@@ -530,82 +524,110 @@ export default function ProjectLibrary({
           : Array.isArray(project.clips)
             ? project.clips
             : [];
-        if (statusRes?.ok) {
-          const statusPayload = await statusRes.json();
+        // Only fetch the full job (including transcript) to reconcile active renders.
+        const authoritative =
+          background &&
+          clips.some((clip) =>
+            ["rendering", "queued", "analyzing"].includes(clip.render_status),
+          )
+            ? await fetch(
+                getApiUrl(`/api/status/${encodeURIComponent(jobId)}`),
+                options,
+              )
+            : statusRes;
+        if (authoritative?.ok) {
+          const statusPayload = await authoritative.json();
+          if (signal?.aborted) return;
           setClipRenderJobs(activeClipRenderJobs(statusPayload?.clip_renders));
           clips = mergeAuthoritativeRenderStatuses(
             clips,
             statusPayload?.result?.clips,
           );
         }
+        if (signal?.aborted) return;
+        setSyncError("");
         setProjectClips((current) =>
           areClipListsEqual(current, clips) ? current : clips,
         );
       } catch (e) {
-        console.error("Error loading project clips:", e);
-        if (showLoading) setProjectClips([]);
+        if (!signal?.aborted)
+          setSyncError("Could not update clips. Retrying automatically…");
       } finally {
-        if (showLoading) setIsLoadingClips(false);
+        if (showLoading && !signal?.aborted) setIsLoadingClips(false);
       }
     },
     [],
   );
 
-  const loadProjectStatuses = useCallback(async (project) => {
-    const jobId = project?.job_id || project?.session_id || project?.id;
-    if (!jobId) {
-      setClipStatuses({});
-      return;
-    }
-
-    setStatusError("");
-    try {
-      const res = await fetch(
-        getApiUrl(`/api/projects/${encodeURIComponent(jobId)}/statuses`),
-      );
-      if (!res.ok) {
-        throw new Error(await res.text());
+  const statusRevision = useRef(0);
+  const [statusesStale, setStatusesStale] = useState(false);
+  const syncStatuses = useCallback(
+    async (signal) => {
+      const revision = statusRevision.current;
+      try {
+        const res = await fetch(
+          getApiUrl(
+            `/api/projects/${encodeURIComponent(projectIdentifier(selectedProject))}/statuses`,
+          ),
+          { signal: readSignal(signal) },
+        );
+        if (!res.ok) throw new Error("Status unavailable");
+        const payload = await res.json();
+        if (signal.aborted || revision !== statusRevision.current) return;
+        if (!payload.clips || typeof payload.clips !== "object")
+          throw new Error("Invalid statuses");
+        setClipStatuses((current) =>
+          JSON.stringify(current) === JSON.stringify(payload.clips)
+            ? current
+            : payload.clips,
+        );
+        setStatusesStale(false);
+      } catch {
+        if (!signal.aborted && revision === statusRevision.current)
+          setStatusesStale(true);
       }
-      const payload = await res.json();
-      setClipStatuses(
-        payload.clips && typeof payload.clips === "object" ? payload.clips : {},
-      );
-    } catch (e) {
-      console.error("Error loading project clip statuses:", e);
-      setClipStatuses({});
-      setStatusError(e.message || "Could not load clip statuses.");
-    }
-  }, []);
+    },
+    [selectedProject],
+  );
+  useVisibleSync(
+    syncStatuses,
+    15000,
+    !!selectedProject &&
+      savingStatusIndex === null &&
+      !editorOpen &&
+      !sourceEditorOpen,
+  );
 
-  const loadProjectAudit = useCallback(async (project) => {
-    const jobId = project?.job_id || project?.session_id || project?.id;
-    if (!jobId) {
-      setAuditEvents([]);
-      setAuditPolicy(null);
-      return;
-    }
-
-    setIsLoadingAudit(true);
-    setAuditError("");
-    try {
-      const res = await fetch(
-        getApiUrl(`/api/projects/${encodeURIComponent(jobId)}/audit`),
-      );
-      if (!res.ok) throw new Error(await res.text());
-      const payload = await res.json();
-      setAuditEvents(Array.isArray(payload.events) ? payload.events : []);
-      setAuditPolicy(payload.policy || null);
-    } catch (e) {
-      console.error("Error loading project audit timeline:", e);
-      setAuditEvents([]);
-      setAuditPolicy(null);
-      setAuditError(e.message || "Could not load the processing timeline.");
-    } finally {
-      setIsLoadingAudit(false);
-    }
-  }, []);
+  const syncAudit = useCallback(
+    async (signal, initial) => {
+      const jobId = projectIdentifier(selectedProject);
+      if (initial) setIsLoadingAudit(true);
+      try {
+        const res = await fetch(
+          getApiUrl(`/api/projects/${encodeURIComponent(jobId)}/audit`),
+          { signal: readSignal(signal) },
+        );
+        if (!res.ok) throw new Error("Timeline unavailable");
+        const payload = await res.json();
+        if (signal.aborted) return;
+        setAuditEvents(Array.isArray(payload.events) ? payload.events : []);
+        setAuditPolicy(payload.policy || null);
+        setAuditError("");
+      } catch {
+        if (!signal.aborted)
+          setAuditError(
+            "Could not update the timeline. Retrying automatically…",
+          );
+      } finally {
+        if (!signal.aborted) setIsLoadingAudit(false);
+      }
+    },
+    [selectedProject],
+  );
+  useVisibleSync(syncAudit, 10000, isAuditOpen && !!selectedProject);
 
   useEffect(() => {
+    setSyncError("");
     if (!projectId) {
       setSelectedProject(null);
       setProjectClips([]);
@@ -658,8 +680,7 @@ export default function ProjectLibrary({
     setGameplayZoomErrors({});
     setTrackingSavingIndex(null);
     setTrackingErrors({});
-    loadProjectClips(matchingProject);
-  }, [loadProjectClips, projectId, projects]);
+  }, [projectId, projects]);
 
   const selectedProjectId =
     selectedProject?.job_id ||
@@ -702,8 +723,38 @@ export default function ProjectLibrary({
       setClipStatuses({});
       return;
     }
-    loadProjectStatuses(selectedProject).catch(() => {});
-  }, [loadProjectStatuses, selectedProject]);
+    const controller = new AbortController();
+    loadProjectClips(selectedProject, { signal: controller.signal });
+    return () => controller.abort();
+  }, [loadProjectClips, selectedProject]);
+
+  // Update visible clips independently of workflow status availability.
+  const syncClips = useCallback(
+    (signal) =>
+      loadProjectClips(selectedProject, {
+        showLoading: false,
+        signal,
+        background: true,
+      }),
+    [selectedProject, loadProjectClips],
+  );
+  const canSyncClips =
+    !!selectedProjectId &&
+    !editorOpen &&
+    !sourceEditorOpen &&
+    !isLoadingClips &&
+    !deletingProject &&
+    !isRediscoveryDialogOpen &&
+    !Object.keys(clipRenderJobs).length &&
+    [
+      deletingClipIndex,
+      savingStatusIndex,
+      webcamRegionSavingIndex,
+      gameplayRegionSavingIndex,
+      gameplayZoomSavingIndex,
+      trackingSavingIndex,
+    ].every((index) => index === null);
+  useVisibleSync(syncClips, 15000, canSyncClips, false);
 
   const handleViewProject = (project) => {
     rediscoverySettingsRequestRef.current += 1;
@@ -735,7 +786,6 @@ export default function ProjectLibrary({
     setGameplayZoomErrors({});
     setTrackingSavingIndex(null);
     setTrackingErrors({});
-    loadProjectClips(project);
   };
 
   const openRediscoveryDialog = () => {
@@ -948,7 +998,6 @@ export default function ProjectLibrary({
 
   const handleOpenAudit = () => {
     setIsAuditOpen(true);
-    loadProjectAudit(selectedProject).catch(() => {});
   };
 
   const handleDeleteProject = async (e, project) => {
@@ -961,6 +1010,7 @@ export default function ProjectLibrary({
       return;
     }
 
+    setDeletingProject(true);
     try {
       const res = await fetch(
         getApiUrl(`/api/projects/${encodeURIComponent(project.job_id)}`),
@@ -979,6 +1029,8 @@ export default function ProjectLibrary({
     } catch (err) {
       console.error("Delete error:", err);
       alert("Failed to delete project: " + err.message);
+    } finally {
+      setDeletingProject(false);
     }
   };
 
@@ -1115,6 +1167,7 @@ export default function ProjectLibrary({
   const handleClipStatusChange = async (clipIndex, nextStatus) => {
     const key = String(clipIndex);
     const previous = clipStatuses[key];
+    statusRevision.current += 1;
     const jobId =
       selectedProject?.job_id ||
       selectedProject?.session_id ||
@@ -1996,12 +2049,6 @@ export default function ProjectLibrary({
                   <Info className="size-4" />
                 </Button>
               )}
-              <Button variant="outline" type="button" onClick={loadProjects}>
-                <RefreshCw
-                  className={`size-4 ${isLoading ? "animate-spin" : ""}`}
-                />
-                Refresh
-              </Button>
               <Button
                 variant="destructive"
                 type="button"
@@ -2113,6 +2160,16 @@ export default function ProjectLibrary({
                 </span>
               </section>
 
+              {statusesStale && (
+                <p role="status" className="text-sm text-muted-foreground">
+                  Could not update statuses. Retrying automatically…
+                </p>
+              )}
+              {syncError && (
+                <p role="status" className="text-sm text-muted-foreground">
+                  {syncError}
+                </p>
+              )}
               {statusError && (
                 <div
                   role="alert"
@@ -2535,18 +2592,6 @@ export default function ProjectLibrary({
                     variant="outline"
                     size="icon"
                     type="button"
-                    onClick={() => loadProjectAudit(selectedProject)}
-                    aria-label="Refresh processing timeline"
-                    title="Refresh timeline"
-                  >
-                    <RefreshCw
-                      className={`size-4 ${isLoadingAudit ? "animate-spin" : ""}`}
-                    />
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    type="button"
                     onClick={() => setIsAuditOpen(false)}
                     aria-label="Close processing timeline"
                   >
@@ -2578,6 +2623,9 @@ export default function ProjectLibrary({
                   </Card>
                 )}
 
+                {auditError && auditEvents.length > 0 && (
+                  <p role="status">{auditError}</p>
+                )}
                 {isLoadingAudit ? (
                   <Card>
                     <CardContent className="flex min-h-48 flex-col items-center justify-center gap-3 text-muted-foreground">
@@ -2585,7 +2633,7 @@ export default function ProjectLibrary({
                       <p>Loading audit events...</p>
                     </CardContent>
                   </Card>
-                ) : auditError ? (
+                ) : auditError && !auditEvents.length ? (
                   <Card
                     role="alert"
                     className="border-destructive/30 bg-destructive/5 shadow-none"
@@ -2765,18 +2813,10 @@ export default function ProjectLibrary({
                 Projects
               </h1>
               <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground md:text-base">
-                Historical clip-generation jobs rendered the same way as the
-                clip generator.
+                Review approved moments and edit clips from your videos.
               </p>
             </div>
           </div>
-
-          <Button variant="outline" onClick={loadProjects} type="button">
-            <RefreshCw
-              className={`size-4 ${isLoading ? "animate-spin" : ""}`}
-            />
-            Refresh
-          </Button>
         </header>
 
         <Card>

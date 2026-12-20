@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -145,7 +146,7 @@ it("keeps running work first, keeps pending jobs FIFO and links completed clips"
   expect(await screen.findByText("Test result")).toBeInTheDocument();
 });
 
-it("marks an interrupted queue update stale and recovers on refresh", async () => {
+it("keeps the queue current and recovers automatically after reconnecting", async () => {
   const task = {
     id: "work",
     state: "running",
@@ -157,12 +158,42 @@ it("marks an interrupted queue update stale and recovers on refresh", async () =
   fireEvent.click(screen.getByText("Actividad"));
   await screen.findByRole("progressbar");
   fetch.mockRejectedValueOnce(new Error("offline"));
-  fireEvent.click(screen.getByLabelText("Actualizar cola"));
+  expect(screen.queryByLabelText("Actualizar cola")).not.toBeInTheDocument();
+  fireEvent(window, new Event("focus"));
   await screen.findByText("Sin actualizar");
   expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
   expect(screen.getByText("Pausar después del actual")).toBeDisabled();
-  fireEvent.click(screen.getByLabelText("Actualizar cola"));
+  fireEvent(window, new Event("online"));
   expect(await screen.findByRole("progressbar")).toBeInTheDocument();
+});
+
+it("keeps the previous folder on failure and ignores late responses after navigation", async () => {
+  mount();
+  await screen.findByText("todo");
+  expect(screen.queryByLabelText("Actualizar")).not.toBeInTheDocument();
+  const normal = fetch.getMockImplementation();
+  let release;
+  fetch.mockImplementation((url, options) => {
+    if (!url.endsWith("?dir=")) return normal(url, options);
+    if (!release) return Promise.reject(new Error("offline"));
+    return new Promise((resolve) => {
+      release = resolve;
+    });
+  });
+  fireEvent(window, new Event("focus"));
+  await screen.findByText(/Sin conexión. Reintentando/);
+  release = true;
+  fireEvent(window, new Event("online"));
+  fireEvent.click(screen.getByText("todo"));
+  await screen.findByLabelText("Reproducir a.mp4");
+  await act(async () =>
+    release({
+      ok: true,
+      json: async () => ({ items: [{ key: "stale", folder: true }] }),
+    }),
+  );
+  expect(screen.queryByText("stale")).not.toBeInTheDocument();
+  expect(screen.getByLabelText("Reproducir a.mp4")).toBeInTheDocument();
 });
 
 it("browses and submits only the checked Nextcloud videos", async () => {

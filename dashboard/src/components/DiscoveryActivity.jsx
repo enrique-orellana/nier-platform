@@ -11,7 +11,6 @@ import {
   Loader2,
   Pause,
   Play,
-  RotateCw,
   SlidersHorizontal,
 } from "lucide-react";
 
@@ -152,7 +151,6 @@ export default function DiscoveryActivity({
   synced,
   stale,
   notice,
-  reload,
   root,
   explore,
   ...actions
@@ -199,13 +197,6 @@ export default function DiscoveryActivity({
           </div>
         </div>
         <div className="nc-row">
-          <button
-            aria-label="Actualizar cola"
-            title="Actualizar cola"
-            onClick={() => reload()}
-          >
-            <RotateCw size={16} />
-          </button>
           <button
             disabled={!synced || stale || actions.busy}
             onClick={() => actions.act({ action: "pause" })}

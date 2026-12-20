@@ -14,7 +14,6 @@ import {
   LayoutGrid,
   List,
   Play,
-  RotateCw,
   ChevronRight,
   Cloud,
   Star,
@@ -27,6 +26,7 @@ import { DiscoveryDialog, FolderTile, ClipPreview } from "./DiscoveryLibrary";
 import SourceMoments, { ProjectStatus } from "./DiscoveryInbox";
 import DiscoveryActivity from "./DiscoveryActivity";
 import { frameKey, memoryCache, requestFrame } from "./discoveryCache";
+import { useVisibleSync, readSignal } from "./useVisibleSync";
 import "./discovery.css";
 
 const base = "/api/discovery";
@@ -220,7 +220,6 @@ export default function Discovery({
   const [listing, list] = useState({ items: [] });
   const [foldersCache] = useState(() => memoryCache(20, 60000));
   const [queue, update] = useState({});
-  const [tick, refresh] = useState(0);
   const [loading, wait] = useState(false);
   const [message, notify] = useState("");
   const [busy, lock] = useState(false);
@@ -405,21 +404,14 @@ export default function Discovery({
       if (request.current === controller) request.current = null;
     }
   }, []);
+  const syncQueue = useCallback(() => load(true), [load]);
+  useVisibleSync(syncQueue, 5000, !error);
   useEffect(() => {
-    if (error) return;
-    load();
-    const refreshVisible = () => {
-      if (!document.hidden) load(true);
-    };
-    document.addEventListener("visibilitychange", refreshVisible);
-    const timer = setInterval(refreshVisible, 5000);
     return () => {
-      document.removeEventListener("visibilitychange", refreshVisible);
-      clearInterval(timer);
       request.current?.abort();
       request.current = null;
     };
-  }, [load, error]);
+  }, [error]);
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(""), 5000);
@@ -427,31 +419,43 @@ export default function Discovery({
   }, [notice]);
   useEffect(() => {
     if (error) return;
-    const c = new AbortController();
-    wait(true);
-    setFolderError("");
-    list((prev) => ({ ...prev, items: [] }));
     const cached = foldersCache.get(dir);
-    Promise.resolve()
-      .then(() => {
-        if (c.signal.aborted || cached) return cached;
-        return api("?dir=" + encodeURIComponent(dir), { signal: c.signal });
-      })
-      .then((data) => {
-        if (!c.signal.aborted) {
-          if (!cached) foldersCache.put(dir, data);
-          list({ ...data, items: data.items || [] });
-          sessionStorage.setItem("discovery-dir", dir);
+    wait(!cached);
+    setFolderError("");
+    list((prev) => cached?.listing || { ...prev, items: [], directory: null });
+    if (cached) sessionStorage.setItem("discovery-dir", dir);
+  }, [dir, error, foldersCache]);
+  const syncFolder = useCallback(
+    async (signal, initial) => {
+      const cached = foldersCache.get(dir);
+      if (initial && cached && Date.now() - cached.time < 5000) return;
+      try {
+        const data = await api("?dir=" + encodeURIComponent(dir), {
+          signal: readSignal(signal),
+        });
+        if (signal.aborted) return;
+        const next = { ...data, items: data.items || [], directory: dir };
+        foldersCache.put(dir, { time: Date.now(), listing: next });
+        list((prev) =>
+          JSON.stringify(prev) === JSON.stringify(next) ? prev : next,
+        );
+        sessionStorage.setItem("discovery-dir", dir);
+        setFolderError("");
+      } catch (e) {
+        if (!signal.aborted) {
+          setFolderError(e.message);
         }
-      })
-      .catch((e) => {
-        if (!c.signal.aborted) setFolderError(e.message);
-      })
-      .finally(() => {
-        if (!c.signal.aborted) wait(false);
-      });
-    return () => c.abort();
-  }, [dir, tick, error, foldersCache]);
+      } finally {
+        if (!signal.aborted) wait(false);
+      }
+    },
+    [dir, foldersCache],
+  );
+  useVisibleSync(
+    syncFolder,
+    30000,
+    !error && (!bucket || (tab === "Explorer" && !configuring && !playing)),
+  );
   if (error) return <p className="p-8">{error}</p>;
   async function act(data) {
     if (busy) return;
@@ -942,17 +946,9 @@ export default function Discovery({
                 fill={favorites.includes(dir) ? "currentColor" : "none"}
               />
             </button>
-            <button
-              className="nc-icon"
-              aria-label="Actualizar"
-              title="Actualizar"
-              onClick={() => {
-                foldersCache.clear();
-                refresh(tick + 1);
-              }}
-            >
-              <RotateCw size={15} />
-            </button>
+            {folderError && listing.directory === dir && (
+              <small role="status">Sin conexión. Reintentando…</small>
+            )}
             <span className="nc-count">
               {!loading &&
                 !folderError &&
@@ -971,10 +967,10 @@ export default function Discovery({
             <p role="status" className="nc-empty">
               Cargando carpeta…
             </p>
-          ) : folderError ? (
+          ) : folderError && listing.directory !== dir ? (
             <div role="alert" className="nc-empty">
               <p>{folderError}</p>
-              <button onClick={() => refresh(tick + 1)}>Reintentar</button>
+              <span>Reintentando automáticamente…</span>
             </div>
           ) : (
             <>
@@ -1718,7 +1714,6 @@ export default function Discovery({
           synced={synced}
           stale={stale}
           notice={notice}
-          reload={load}
           root={root}
           busy={busy}
           act={act}

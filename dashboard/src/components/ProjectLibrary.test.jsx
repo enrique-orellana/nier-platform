@@ -24,6 +24,67 @@ describe("ProjectLibrary", () => {
     );
   });
 
+  it("updates projects on return without clearing search or the last good results", async () => {
+    let rows = [{ job_id: "a", title: "Take one", clips: [] }];
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ projects: rows }),
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(<ProjectLibrary />);
+    await screen.findByText("Take one");
+    const search = screen.getByPlaceholderText("Search projects...");
+    fireEvent.change(search, { target: { value: "Take" } });
+    expect(
+      screen.queryByRole("button", { name: "Refresh" }),
+    ).not.toBeInTheDocument();
+    fetchMock.mockRejectedValueOnce(new Error("offline"));
+    fireEvent(window, new Event("focus"));
+    await screen.findByText(/Could not update projects/);
+    expect(screen.getByText("Take one")).toBeInTheDocument();
+    rows = [...rows, { job_id: "b", title: "Take two", clips: [] }];
+    fireEvent(window, new Event("online"));
+    expect(await screen.findByText("Take two")).toBeInTheDocument();
+    expect(search).toHaveValue("Take");
+    expect(
+      screen.queryByText(/Could not update projects/),
+    ).not.toBeInTheDocument();
+  });
+
+  it("syncs clip membership and statuses inside an open project", async () => {
+    let statusUnavailable = false;
+    let clips = [{ index: 0, start: 1, end: 3, title: "First shot" }];
+    const project = { job_id: "sync", title: "Master", clips };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url) => ({
+        ok: !(statusUnavailable && url.includes("/statuses")),
+        json: async () =>
+          url.includes("/history")
+            ? { projects: [project] }
+            : url.includes("/statuses")
+              ? { clips: { 2: { status: "editing" } } }
+              : { clips },
+      })),
+    );
+    render(<ProjectLibrary projectId="sync" />);
+    await screen.findByText("First shot");
+    statusUnavailable = true;
+    clips = [{ index: 2, start: 20, end: 24, title: "New shot" }];
+    fireEvent(window, new Event("focus"));
+    expect(await screen.findByText("New shot")).toBeInTheDocument();
+    expect(screen.queryByText("First shot")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Clip status")).toHaveTextContent("Editing");
+    await screen.findByText(/Could not update statuses/);
+    statusUnavailable = false;
+    fireEvent(window, new Event("online"));
+    await waitFor(() =>
+      expect(
+        screen.queryByText(/Could not update statuses/),
+      ).not.toBeInTheDocument(),
+    );
+  });
+
   it("shows Inbox approvals and master duration while keeping explicit editing statuses", async () => {
     const clips = [0, 2].map((index) => ({
       index,
@@ -157,7 +218,13 @@ describe("ProjectLibrary", () => {
     );
     expect(auditBodies).toContain('{\n  "prompt": "hello"\n}');
     expect(auditBodies).toContain('{\n  "result": "ok"\n}');
-    expect(fetchMock).toHaveBeenCalledWith("/api/projects/job-audit/audit");
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/projects/job-audit/audit",
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+    expect(
+      screen.queryByLabelText("Refresh processing timeline"),
+    ).not.toBeInTheDocument();
   });
 
   it("opens all source metadata from the project header button", async () => {
@@ -1100,7 +1167,10 @@ describe("ProjectLibrary", () => {
       await screen.findByRole("button", { name: "Retry" }),
     ).toBeInTheDocument();
     expect(screen.getByText("Database connection lost.")).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledWith("/api/status/job-stale");
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/status/job-stale",
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
   });
 
   it("saves a webcam region per Streamer Stack clip before enabling render", async () => {
