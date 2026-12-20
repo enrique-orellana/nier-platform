@@ -99,6 +99,10 @@ describe("publishable MP4 normalization", () => {
     expect(args).toEqual(expect.arrayContaining([
       "-map", "0:v:0",
       "-c:v", "copy",
+      "-colorspace", "bt709",
+      "-color_range", "tv",
+      "-color_trc", "bt709",
+      "-color_primaries", "bt709",
       "-map", "0:a:0",
       "-c:a", "aac",
       "-ar", "48000",
@@ -150,6 +154,46 @@ describe("publishable MP4 normalization", () => {
 
     expect(outputNeedsNormalization(probe, expected, policy, true)).toBe(false);
     expect(outputNeedsNormalization(probe, expected, policy, false)).toBe(true);
+  });
+
+  it("normalizes outputs that are missing BT.709 SDR color metadata", () => {
+    const policy = loadMasterPolicy();
+    const probe = {
+      streams: [
+        {
+          codec_type: "video",
+          codec_name: policy.codec,
+          profile: policy.profile,
+          pix_fmt: policy.pixel_format,
+          width: 1080,
+          height: 1920,
+          avg_frame_rate: "30/1",
+          sample_aspect_ratio: "1:1",
+          color_range: policy.color_range,
+          color_space: policy.color_space,
+          color_transfer: "unknown",
+          color_primaries: policy.color_primaries,
+          duration: "4",
+        },
+        {
+          codec_type: "audio",
+          codec_name: policy.audio_codec,
+          sample_rate: String(policy.audio_sample_rate),
+          channels: policy.audio_channels,
+          bit_rate: "192000",
+        },
+      ],
+      format: { duration: "4" },
+    };
+
+    expect(outputNeedsNormalization(probe, {
+      width: 1080,
+      height: 1920,
+      fps: 30,
+      durationSeconds: 4,
+      requireAudio: true,
+      toneMappedToSdr: true,
+    }, policy, true)).toBe(true);
   });
 
   it("checks fast-start metadata with a bounded file read", () => {

@@ -60,13 +60,19 @@ export function buildNormalizationArgs(
       "-keyint_min", String(gopSize),
       "-sc_threshold", "0",
       "-flags:v", "+cgop",
-      "-colorspace", policy.color_space,
-      "-color_range", policy.color_range,
-      "-color_trc", policy.color_transfer,
-      "-color_primaries", policy.color_primaries,
-      "-video_track_timescale", "90000",
     );
   }
+
+  // Keep the BT.709 SDR tags explicit in both paths. The hardware-encoded
+  // path remuxes video without re-encoding, so it cannot rely on encoder
+  // defaults to populate the MP4 color metadata.
+  args.push(
+    "-colorspace", policy.color_space,
+    "-color_range", policy.color_range,
+    "-color_trc", policy.color_transfer,
+    "-color_primaries", policy.color_primaries,
+    "-video_track_timescale", "90000",
+  );
 
   if (options.hasAudio) {
     args.push(
