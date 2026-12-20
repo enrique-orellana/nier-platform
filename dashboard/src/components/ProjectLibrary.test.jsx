@@ -24,6 +24,38 @@ describe("ProjectLibrary", () => {
     );
   });
 
+  it("shows Inbox approvals and master duration while keeping explicit editing statuses", async () => {
+    const clips = [0, 2].map((index) => ({
+      index,
+      discovery_cut: "cut" + index,
+      title: "Cut " + index,
+      start: 1,
+      end: 3,
+      master_duration: 525.64,
+    }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url) => ({
+        ok: true,
+        json: async () =>
+          String(url).includes("/history")
+            ? { projects: [{ job_id: "fromInbox", title: "Master", clips }] }
+            : String(url).includes("/statuses")
+              ? { clips: { 2: { status: "editing" } } }
+              : { clips },
+      })),
+    );
+    render(<ProjectLibrary projectId="fromInbox" />);
+    expect(await screen.findByText("Approved clips")).toBeInTheDocument();
+    expect(await screen.findByText("8m 46s")).toBeInTheDocument();
+    expect(
+      await screen.findByText("1 inbox approved · 1 editing"),
+    ).toBeInTheDocument();
+    const controls = await screen.findAllByLabelText("Clip status");
+    expect(controls[0]).toHaveTextContent("Inbox approved");
+    expect(controls[1]).toHaveTextContent("Editing");
+  });
+
   it("shows an editor loading screen while opening a direct editor link", () => {
     vi.stubGlobal(
       "fetch",

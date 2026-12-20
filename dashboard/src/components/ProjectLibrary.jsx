@@ -23,7 +23,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { getApiUrl } from "../config";
 import { activeClipRenderJobs } from "../lib/clipRenderJobs";
 import { useRenewableMediaUrl } from "../lib/videoUrls";
-import { CLIP_WORKFLOW_STATUSES } from "./clipWorkflowStatuses";
+import { CLIP_WORKFLOW_STATUSES, INBOX_APPROVED } from "./clipWorkflowStatuses";
 import { SUBTITLE_LANGUAGES } from "./subtitleLanguages";
 import ResultCard from "./ResultCard";
 import SourceTranscriptEditor from "./editor/SourceTranscriptEditor";
@@ -169,8 +169,9 @@ const PROJECT_STATUS_STORAGE_KEY =
   "openshorts.project-library.project-statuses";
 const PROJECT_STATUS_FILTERS_STORAGE_KEY =
   "openshorts.project-library.project-status-filters";
+const DISCOVERY_STATUSES = [INBOX_APPROVED, ...CLIP_WORKFLOW_STATUSES];
 const PROJECT_WORKFLOW_STATUSES = [
-  ...CLIP_WORKFLOW_STATUSES,
+  ...DISCOVERY_STATUSES,
   {
     value: "paused",
     label: "Paused",
@@ -265,9 +266,7 @@ function readPersistedStatusFilters(projectId) {
     const parsed = JSON.parse(stored);
     if (!Array.isArray(parsed)) return [];
 
-    const validStatuses = new Set(
-      CLIP_WORKFLOW_STATUSES.map(({ value }) => value),
-    );
+    const validStatuses = new Set(DISCOVERY_STATUSES.map(({ value }) => value));
     return [...new Set(parsed.filter((value) => validStatuses.has(value)))];
   } catch {
     return [];
@@ -1107,7 +1106,10 @@ export default function ProjectLibrary({
 
   const statusForClip = (clip, index) => {
     const clipIndex = clip.index ?? index;
-    return clipStatuses[String(clipIndex)]?.status || "not_reviewed";
+    return (
+      clipStatuses[String(clipIndex)]?.status ||
+      (clip.discovery_cut ? INBOX_APPROVED.value : "not_reviewed")
+    );
   };
 
   const handleClipStatusChange = async (clipIndex, nextStatus) => {
@@ -1623,12 +1625,18 @@ export default function ProjectLibrary({
     };
   }, [clipRenderJobs, loadProjectClips, selectedProject]);
 
-  const statusSummary = CLIP_WORKFLOW_STATUSES.map(({ value, label }) => {
-    const count = normalizedProjectClips.filter(
-      (clip, index) => statusForClip(clip, index) === value,
-    ).length;
-    return count ? `${count} ${label.toLowerCase()}` : null;
-  })
+  const fromInbox = normalizedProjectClips.some((clip) => clip.discovery_cut);
+  const clipFilters =
+    fromInbox || statusFilters.includes(INBOX_APPROVED.value)
+      ? DISCOVERY_STATUSES
+      : CLIP_WORKFLOW_STATUSES;
+  const statusSummary = clipFilters
+    .map(({ value, label }) => {
+      const count = normalizedProjectClips.filter(
+        (clip, index) => statusForClip(clip, index) === value,
+      ).length;
+      return count ? `${count} ${label.toLowerCase()}` : null;
+    })
     .filter(Boolean)
     .join(" · ");
 
@@ -1651,21 +1659,23 @@ export default function ProjectLibrary({
     return haystack.includes(search.trim().toLowerCase());
   });
 
+  const statusForProject = (project) =>
+    projectStatuses[projectIdentifier(project)] ||
+    (project.clips?.some((clip) => clip.discovery_cut)
+      ? INBOX_APPROVED.value
+      : "not_reviewed");
   const projectStatusCounts = Object.fromEntries(
     PROJECT_WORKFLOW_STATUSES.map(({ value }) => [
       value,
       searchMatchedProjects.filter(
-        (project) =>
-          (projectStatuses[projectIdentifier(project)] || "not_reviewed") ===
-          value,
+        (project) => statusForProject(project) === value,
       ).length,
     ]),
   );
 
   const filteredProjects = searchMatchedProjects.filter((project) => {
     if (projectStatusFilters.length === 0) return true;
-    const status =
-      projectStatuses[projectIdentifier(project)] || "not_reviewed";
+    const status = statusForProject(project);
     return projectStatusFilters.includes(status);
   });
 
@@ -2052,16 +2062,17 @@ export default function ProjectLibrary({
                   <dd className="flex items-center gap-2 text-sm font-medium">
                     <Clock className="size-4 text-muted-foreground" />
                     {formatDuration(
-                      selectedProject.source_duration_seconds ||
-                        selectedProject.total_duration,
+                      fullSourceDuration || selectedProject.total_duration,
                     ) || "N/A"}
                   </dd>
                 </div>
                 <div className="space-y-1">
-                  <dt className="text-sm text-muted-foreground">Storage</dt>
+                  <dt className="text-sm text-muted-foreground">
+                    {fromInbox ? "Source" : "Storage"}
+                  </dt>
                   <dd className="flex items-center gap-2 text-sm font-medium">
                     <HardDrive className="size-4 text-muted-foreground" />
-                    S3 History
+                    {fromInbox ? "Nextcloud" : "S3 History"}
                   </dd>
                 </div>
               </dl>
@@ -2079,7 +2090,7 @@ export default function ProjectLibrary({
                   Processing status
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
-                  {CLIP_WORKFLOW_STATUSES.map(({ value, label }) => {
+                  {clipFilters.map(({ value, label }) => {
                     const count = normalizedProjectClips.filter(
                       (clip, index) => statusForClip(clip, index) === value,
                     ).length;
@@ -2121,10 +2132,12 @@ export default function ProjectLibrary({
             <header className="flex flex-wrap items-center justify-between gap-3">
               <div className="space-y-1">
                 <CardTitle id="generated-clips-heading" className="text-xl">
-                  Generated Clips
+                  {fromInbox ? "Approved clips" : "Generated Clips"}
                 </CardTitle>
                 <CardDescription>
-                  Review status and edit the clips from this project.
+                  {fromInbox
+                    ? "Approve or discard moments in the Inbox to update this project."
+                    : "Review status and edit the clips from this project."}
                 </CardDescription>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -2190,7 +2203,7 @@ export default function ProjectLibrary({
                         All statuses ({normalizedProjectClips.length})
                       </DropdownMenuCheckboxItem>
                       <DropdownMenuSeparator />
-                      {CLIP_WORKFLOW_STATUSES.map(({ value, label }) => {
+                      {clipFilters.map(({ value, label }) => {
                         const count = normalizedProjectClips.filter(
                           (clip, idx) => statusForClip(clip, idx) === value,
                         ).length;
@@ -2876,8 +2889,8 @@ export default function ProjectLibrary({
           >
             {filteredProjects.map((project) => {
               const id = projectIdentifier(project);
-              const projectStatus = projectStatuses[id] || "not_reviewed";
-              const statusDefinition = CLIP_WORKFLOW_STATUSES.find(
+              const projectStatus = statusForProject(project);
+              const statusDefinition = PROJECT_WORKFLOW_STATUSES.find(
                 ({ value }) => value === projectStatus,
               );
               const statusSelectId = `project-status-${id}`;
@@ -2942,8 +2955,16 @@ export default function ProjectLibrary({
                           <SelectValue>{statusDefinition?.label}</SelectValue>
                         </SelectTrigger>
                         <SelectContent>
-                          {PROJECT_WORKFLOW_STATUSES.map(({ value, label }) => (
-                            <SelectItem key={value} value={value}>
+                          {PROJECT_WORKFLOW_STATUSES.filter(
+                            (item) =>
+                              item !== INBOX_APPROVED ||
+                              projectStatus === item.value,
+                          ).map(({ value, label }) => (
+                            <SelectItem
+                              key={value}
+                              value={value}
+                              disabled={value === INBOX_APPROVED.value}
+                            >
                               {label}
                             </SelectItem>
                           ))}

@@ -1,3 +1,9 @@
+// Derived from Discovery membership until an explicit editing status is set.
+export const INBOX_APPROVED = {
+  value: "inbox_approved",
+  label: "Inbox approved",
+};
+
 export const CLIP_WORKFLOW_STATUSES = [
   {
     value: "not_reviewed",
