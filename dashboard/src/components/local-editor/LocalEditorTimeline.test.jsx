@@ -416,6 +416,37 @@ describe("LocalEditorTimeline", () => {
     );
   });
 
+  it("waits for the master duration to cover the opening cue before choosing zoom", () => {
+    const props = {
+      frameOpeningCues: true,
+      subtitleCues: [
+        { id: "opening", text: "Hello", startMs: 44000, endMs: 46000 },
+      ],
+      onTimelineZoomChange: vi.fn(),
+    };
+    const { rerender } = render(<LocalEditorTimeline durationMs={10000} />);
+    Object.defineProperty(
+      screen.getByTestId("local-editor-timeline-scroll"),
+      "clientWidth",
+      { value: 1200 },
+    );
+    rerender(<LocalEditorTimeline {...props} durationMs={10000} />);
+    expect(props.onTimelineZoomChange).not.toHaveBeenCalled();
+    rerender(<LocalEditorTimeline {...props} durationMs={120000} />);
+    expect(props.onTimelineZoomChange).toHaveBeenCalledTimes(1);
+    expect(props.onTimelineZoomChange.mock.calls[0][0] * 80 * 46).toBeLessThan(
+      1200 - 144,
+    );
+  });
+
+  it("keeps time labels in view on a long zoomed master", () => {
+    render(<LocalEditorTimeline durationMs={1410560} timelineZoom={0.5} />);
+    const ruler = screen.getByLabelText("Timeline seek");
+    const width = parseFloat(ruler.style.width);
+    const nextMark = ruler.querySelectorAll("span")[1];
+    expect((parseFloat(nextMark.style.left) * width) / 100).toBeLessThan(400);
+  });
+
   it("allows high zoom levels for uninterrupted cue inspection", () => {
     render(<LocalEditorTimeline durationMs={10000} timelineZoom={4} />);
 

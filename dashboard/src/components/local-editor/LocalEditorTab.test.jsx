@@ -3085,6 +3085,53 @@ describe("LocalEditorTab", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("frames delayed master cues once and keeps manual zoom across view changes", () => {
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+    const width = vi
+      .spyOn(Element.prototype, "clientWidth", "get")
+      .mockReturnValue(1200);
+    try {
+      const { unmount } = render(
+        <LocalEditorTab
+          initialVideoUrl="/videos/job-1/source.mp4"
+          initialProjectId="job-1"
+          initialClipIndex={null}
+          initialPlaybackDurationMs={1410560}
+          initialFeature="subtitles"
+          initialSubtitleView="table"
+          initialEditorState={{
+            subtitleCues: [
+              { id: "late", text: "Later", startMs: 590000, endMs: 592000 },
+              { id: "early", text: "Opening", startMs: 16400, endMs: 18480 },
+            ],
+          }}
+          allowFullSourceTranscription
+          allowLocalUpload={false}
+        />,
+      );
+      const open = () =>
+        fireEvent.click(screen.getByLabelText("Timeline view"));
+      open();
+      const laneWidth = () =>
+        parseFloat(
+          screen.getByTestId("local-editor-timeline-canvas").style.width,
+        ) - 144;
+      expect(144 + (laneWidth() * 18480) / 1410560).toBeLessThan(1200);
+      expect((laneWidth() * 2080) / 1410560).toBeGreaterThan(50);
+      expect(screen.getByLabelText("Timeline seek")).toHaveAttribute(
+        "aria-valuenow",
+        "0",
+      );
+      fireEvent.click(screen.getByLabelText("Reset timeline zoom"));
+      fireEvent.click(screen.getByLabelText("Subtitle table view"));
+      open();
+      expect(laneWidth()).toBe(112845);
+      unmount();
+    } finally {
+      width.mockRestore();
+    }
+  });
+
   it("lets the user choose the master audio language independently of a translation", async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,

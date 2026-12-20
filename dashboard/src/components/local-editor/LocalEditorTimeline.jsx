@@ -3,6 +3,7 @@ import React, {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -725,6 +726,7 @@ const LocalEditorTimeline = forwardRef(function LocalEditorTimeline(
     playheadMs = 0,
     onSeek,
     timelineZoom = 1,
+    frameOpeningCues = false,
     onTimelineZoomChange,
     snapCues = true,
     markers = [],
@@ -750,10 +752,38 @@ const LocalEditorTimeline = forwardRef(function LocalEditorTimeline(
   );
   const canvasWidth = TRACK_LABEL_WIDTH + timelineWidth;
   const durationSeconds = safeDuration / 1000;
-  const tickCount = Math.min(
-    12,
-    Math.max(2, Math.ceil(durationSeconds / 5) + 1),
+  // Keep the opening subtitles in view without seeking past the introduction.
+  useLayoutEffect(() => {
+    if (!frameOpeningCues || !subtitleCues.length || playheadMs > 0) return;
+    const available = timelineRef.current.clientWidth - TRACK_LABEL_WIDTH - 16;
+    if (available <= 0) return;
+    const first = subtitleCues.reduce((earliest, cue) =>
+      cue.startMs < earliest.startMs ? cue : earliest,
+    );
+    // The player can still be reporting a placeholder duration before metadata.
+    const firstEnd = first.endMs / 1000;
+    if (!Number.isFinite(firstEnd) || firstEnd > durationSeconds) return;
+    const openingSeconds = Math.min(durationSeconds, firstEnd + 8);
+    onTimelineZoomChange?.(
+      Math.max(
+        MIN_TIMELINE_ZOOM,
+        Math.min(1, available / (openingSeconds * BASE_PIXELS_PER_SECOND)),
+      ),
+    );
+  }, [
+    frameOpeningCues,
+    subtitleCues,
+    playheadMs,
+    durationSeconds,
+    onTimelineZoomChange,
+  ]);
+
+  const tickSeconds = Math.max(
+    5,
+    Math.ceil((120 * durationSeconds) / timelineWidth / 5) * 5,
+    Math.ceil(durationSeconds / 500),
   );
+  const tickCount = Math.ceil(durationSeconds / tickSeconds);
   const hookCues = hook ? [hook] : [];
   const timelineSubtitleCues = wordLevelTiming
     ? subtitleCues.flatMap((cue) =>
@@ -802,12 +832,14 @@ const LocalEditorTimeline = forwardRef(function LocalEditorTimeline(
   };
   const rulerMarks = Array.from(
     { length: tickCount },
-    (_, index) => (index / (tickCount - 1)) * 100,
+    (_, index) => ((index * tickSeconds) / durationSeconds) * 100,
   );
+  if (((100 - rulerMarks.at(-1)) * timelineWidth) / 100 < 100) rulerMarks.pop();
+  rulerMarks.push(100);
   const gridStyle = {
     backgroundImage:
       "linear-gradient(to right, hsl(var(--border) / 0.45) 1px, transparent 1px)",
-    backgroundSize: `${timelineWidth / (tickCount - 1)}px 100%`,
+    backgroundSize: `${(timelineWidth * tickSeconds) / durationSeconds}px 100%`,
   };
 
   const zoomToFit = useCallback(() => {

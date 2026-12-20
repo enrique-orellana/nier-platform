@@ -455,7 +455,10 @@ export default function LocalEditorTab({
   const [hookOpen, setHookOpen] = useState(true);
   const [activeFeature, setActiveFeature] = useState(initialFeature);
   const [subtitleView, setSubtitleView] = useState(initialSubtitleView);
-  const [timelineZoom, setTimelineZoom] = useState(1);
+  const [chosenZoom, setTimelineZoom] = useState(
+    hasFullProjectSource ? null : 1,
+  );
+  const timelineZoom = chosenZoom ?? 1;
   const [timelineHeight, setTimelineHeight] = useState(() => {
     const savedHeight = readEditorLayout().timelineHeight;
     return savedHeight >= MIN_TIMELINE_HEIGHT ? savedHeight : null;
@@ -4257,7 +4260,7 @@ export default function LocalEditorTab({
                             Number(
                               Math.max(
                                 MIN_TIMELINE_ZOOM,
-                                current / 2,
+                                (current ?? 1) / 2,
                               ).toPrecision(6),
                             ),
                           )
@@ -4293,7 +4296,7 @@ export default function LocalEditorTab({
                             Number(
                               Math.min(
                                 MAX_TIMELINE_ZOOM,
-                                current * 2,
+                                (current ?? 1) * 2,
                               ).toPrecision(6),
                             ),
                           )
@@ -4447,6 +4450,7 @@ export default function LocalEditorTab({
                     onSeek={handleSeek}
                     ref={timelineApiRef}
                     timelineZoom={timelineZoom}
+                    frameOpeningCues={chosenZoom === null}
                     onTimelineZoomChange={setTimelineZoom}
                     snapCues={snapCues}
                     markers={markers}
