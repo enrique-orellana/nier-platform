@@ -300,6 +300,16 @@ func (s *discoverySpec) configureAnalysis(r *http.Request) error {
 		return fmt.Errorf("Elige un modelo de análisis")
 	}
 	s.Options = map[string]string{"X-AI-Provider": provider, modelHeader: model}
+	if provider == "openai-codex" && s.Mode == "transcript" {
+		const header = "X-AI-Analyze-Reasoning-Effort"
+		switch effort := r.Header.Get(header); effort {
+		case "":
+		case "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra":
+			s.Options[header] = effort
+		default:
+			return fmt.Errorf("Esfuerzo de razonamiento desconocido")
+		}
+	}
 	switch provider {
 	case "openai-codex", "gemini", "openrouter":
 	case "lmstudio":

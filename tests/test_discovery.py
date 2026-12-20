@@ -92,6 +92,7 @@ def test_local_transcript_only_sends_text_to_codex(tmp_path, monkeypatch):
     monkeypatch.setenv("AI_TRANSCRIPTION_MODEL", "whisper-test")
     headers = {"X-AI-Transcription-Provider": "local", "X-AI-Transcription-Model": "whisper-test",
                "X-AI-Provider": "openai-codex", "X-AI-Analyze-Model": "test-text",
+               "X-AI-Analyze-Reasoning-Effort": "xhigh",
                "X-AI-Api-Key": "unrelated"}
     spec = dict(profile="BTS", prompt="", min=2, max=6, limit=3)
     with patch("openshorts.subtitles.transcription.ChunkedTranscriptionService.transcribe",
@@ -101,6 +102,7 @@ def test_local_transcript_only_sends_text_to_codex(tmp_path, monkeypatch):
         asr.assert_called_once()
         config, prompt = ai.call_args.args
         assert config.provider == "openai-codex" and not config.api_key
+        assert config.reasoning_effort == "xhigh"
         assert ai.call_args.kwargs == {"model": "test-text"}
         assert "hello" in prompt and "secret-path" not in prompt and "private-data" not in prompt
 

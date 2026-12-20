@@ -363,6 +363,15 @@ export default function Discovery({
     localStorage.getItem(modelKey) ??
     defaults[provider] ??
     "";
+  const effortModel =
+    spoken && isCodex && suggestions.find((m) => m.id === analysisModel);
+  const efforts = effortModel?.efforts || [];
+  const effortKey = "discovery-text-effort-" + analysisModel;
+  const savedEffort = models[effortKey] ?? localStorage.getItem(effortKey);
+  const effort =
+    efforts.find((e) => e.id === savedEffort)?.id ||
+    efforts.find((e) => e.id === effortModel.defaultEffort)?.id ||
+    "";
   function chooseModel(value) {
     setModels({ ...models, [modelKey]: value });
     if (value.trim()) localStorage.setItem(modelKey, value.trim());
@@ -485,6 +494,7 @@ export default function Discovery({
           } else {
             headers[spoken ? "X-AI-Analyze-Model" : "X-AI-Vision-Model"] =
               analysisModel.trim();
+            if (effort) headers["X-AI-Analyze-Reasoning-Effort"] = effort;
             if (provider === "lmstudio")
               headers["X-AI-Base-Url"] = studioOrigin.trim();
           }
@@ -1295,6 +1305,33 @@ export default function Discovery({
                           />
                         )}
                       </label>
+                      {efforts.length > 0 && (
+                        <label>
+                          Esfuerzo de razonamiento
+                          <select
+                            value={effort}
+                            onChange={(event) => {
+                              const value = event.target.value;
+                              confirm(false);
+                              setModels({ ...models, [effortKey]: value });
+                              localStorage.setItem(effortKey, value);
+                            }}
+                          >
+                            {!effort && (
+                              <option value="">Predeterminado</option>
+                            )}
+                            {efforts.map((e) => (
+                              <option
+                                key={e.id}
+                                value={e.id}
+                                title={e.description}
+                              >
+                                {e.label || e.id}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
                       <datalist id="nc-models">
                         {suggestions.map((m) => (
                           <option key={m.id || m} value={m.id || m}>

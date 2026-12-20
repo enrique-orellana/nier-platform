@@ -211,6 +211,7 @@ def spoken(path, cache, spec, headers, duration):
     elif provider != "ollama":
         key_header = {"gemini": "X-Gemini-Key", "openrouter": "X-AI-Api-Key"}.get(provider)
         config = AIConfig(provider=provider, analyze_model=headers["X-AI-Analyze-Model"],
+                          reasoning_effort=headers.get("X-AI-Analyze-Reasoning-Effort", "") if provider == "openai-codex" else "",
                           api_key=headers[key_header] if key_header else "",
                           base_url=headers["X-AI-Base-Url"] if provider == "lmstudio" else "")
     pool = []

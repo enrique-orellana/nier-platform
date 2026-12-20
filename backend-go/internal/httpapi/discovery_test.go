@@ -190,6 +190,26 @@ func (localSpeechRunner) Run(_ context.Context, id, op string, p map[string]any,
 	return json.RawMessage(`{"source_digest":"local","duration":10,"clips":[]}`), nil
 }
 
+func TestDiscoveryTextEffort(t *testing.T) {
+	const header = "X-AI-Analyze-Reasoning-Effort"
+	r := httptest.NewRequest("POST", "/api/discovery", nil)
+	r.Header.Set("X-AI-Provider", "openai-codex")
+	r.Header.Set("X-AI-Analyze-Model", "astra")
+	spec := discoverySpec{Mode: "transcript"}
+	r.Header.Set(header, "unknown")
+	if spec.configureAnalysis(r) == nil {
+		t.Fatal("accepted invalid effort")
+	}
+	r.Header.Set(header, "ultra")
+	if spec.configureAnalysis(r) != nil || spec.Options[header] != "ultra" {
+		t.Fatal("lost effort")
+	}
+	r.Header.Set("X-AI-Provider", "gemini")
+	if spec.configureAnalysis(r) != nil || spec.Options[header] != "" {
+		t.Fatal("leaked effort")
+	}
+}
+
 func TestDiscoverySpeechBoundaries(t *testing.T) {
 	t.Setenv("AI_TRANSCRIPTION_PROVIDER", "openai-compatible")
 	t.Setenv("AI_TRANSCRIPTION_MODEL", "local-test")

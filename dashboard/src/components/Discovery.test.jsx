@@ -122,6 +122,47 @@ it("groups similar takes, keeps the higher score and passes an approved range by
   );
 });
 
+it("uses the current Codex text model's efforts and ignores stale choices", async () => {
+  localStorage.setItem("discovery-text-effort-astra", "stale");
+  mount([], {
+    codexConnected: true,
+    codexModels: {
+      models: [
+        {
+          id: "astra",
+          defaultEffort: "medium",
+          efforts: [{ id: "medium" }, { id: "ultra" }],
+        },
+        { id: "other" },
+      ],
+    },
+  });
+  fireEvent.click(await screen.findByText("todo"));
+  await screen.findByText(/a\.mp4/);
+  openAnalysis();
+  fireEvent.click(screen.getByText("Transcripción"));
+  fireEvent.change(screen.getByLabelText("Análisis del texto"), {
+    target: { value: "openai-codex" },
+  });
+  const label = "Esfuerzo de razonamiento";
+  expect(screen.getByLabelText(label)).toHaveValue("medium");
+  fireEvent.change(screen.getByLabelText(label), {
+    target: { value: "ultra" },
+  });
+  const model = screen.getByLabelText("Modelo de texto");
+  fireEvent.change(model, { target: { value: "other" } });
+  expect(screen.queryByLabelText(label)).toBeNull();
+  fireEvent.change(model, { target: { value: "astra" } });
+  fireEvent.click(screen.getByLabelText(/Tengo derechos/));
+  fireEvent.click(screen.getByText("Analizar carpeta"));
+  expect(
+    fetch.mock.calls.find(([, o]) => o?.body)[1].headers[
+      "X-AI-Analyze-Reasoning-Effort"
+    ],
+  ).toBe("ultra");
+  await screen.findByText("Cola de análisis");
+});
+
 it("sends the chosen ChatGPT model without forwarding unrelated credentials", async () => {
   const { sent } = mount([], {
     settingsProvider: "openrouter",
