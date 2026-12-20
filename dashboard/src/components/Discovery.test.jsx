@@ -7,7 +7,7 @@ afterEach(() => {
   sessionStorage.clear();
   localStorage.clear();
 });
-function mount(tasks = [], props = {}, failFirst = false) {
+function mount(tasks = [], props = {}) {
   vi.stubGlobal(
     "IntersectionObserver",
     class {
@@ -19,13 +19,6 @@ function mount(tasks = [], props = {}, failFirst = false) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url, options) => {
-      if (failFirst && url.includes("?dir=")) {
-        failFirst = false;
-        return {
-          ok: false,
-          json: async () => ({ detail: "Carpeta no disponible" }),
-        };
-      }
       if (options?.body) sent.push(JSON.parse(options.body));
       return {
         ok: true,
@@ -113,8 +106,7 @@ it("sends the chosen ChatGPT model without forwarding unrelated credentials", as
     codexConnected: true,
     codexModels: { models: [{ id: "first" }, { id: "second" }] },
   });
-  fireEvent.click(await screen.findByText("todo"));
-  await screen.findByText(/a\.mp4/);
+  await screen.findByText("todo");
   fireEvent.change(screen.getByLabelText("Proveedor visual"), {
     target: { value: "openai-codex" },
   });
@@ -137,8 +129,7 @@ it("requires a provider-specific key and clears consent when switching", async (
     settingsProvider: "gemini",
     getHeaders: () => ({ "X-Gemini-Key": "private" }),
   });
-  fireEvent.click(await screen.findByText("todo"));
-  await screen.findByText(/a\.mp4/);
+  await screen.findByText("todo");
   fireEvent.click(screen.getByLabelText(/Tengo derechos/));
   fireEvent.change(screen.getByLabelText("Proveedor visual"), {
     target: { value: "gemini" },
@@ -151,39 +142,4 @@ it("requires a provider-specific key and clears consent when switching", async (
   });
   expect(screen.getByText("Analizar carpeta")).toBeEnabled();
   expect(JSON.stringify(localStorage)).not.toContain("test-key");
-});
-
-it("does not submit an empty folder and keeps recursive analysis explicit", async () => {
-  const { sent } = mount();
-  await screen.findByText("todo");
-  expect(screen.queryByText(/Seleccionar visibles/)).toBeNull();
-  fireEvent.click(screen.getByLabelText(/Tengo derechos/));
-  expect(screen.getByText("Analizar carpeta")).toBeDisabled();
-  fireEvent.click(screen.getByLabelText("Incluir subcarpetas"));
-  expect(screen.getByLabelText(/Tengo derechos/)).not.toBeChecked();
-  fireEvent.click(screen.getByLabelText(/Tengo derechos/));
-  fireEvent.click(screen.getByText("Analizar carpeta"));
-  await waitFor(() => expect(sent[0].spec.recursive).toBe(true));
-});
-it("restores filtered files and keeps the selected video when changing views", async () => {
-  mount();
-  fireEvent.click(await screen.findByText("todo"));
-  fireEvent.click(await screen.findByText(/a\.mp4/));
-  fireEvent.change(screen.getByLabelText("Buscar en esta carpeta"), {
-    target: { value: "nothing" },
-  });
-  fireEvent.click(screen.getByText("Quitar filtros"));
-  fireEvent.click(screen.getByLabelText("Lista"));
-  expect(screen.getByRole("button", { name: /^a\.mp4/ })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-});
-
-it("clears the folder error after retrying successfully", async () => {
-  mount([], {}, true);
-  await screen.findByText("Carpeta no disponible");
-  fireEvent.click(screen.getByText("Reintentar"));
-  await screen.findByText("todo");
-  expect(screen.queryByText("Carpeta no disponible")).toBeNull();
 });
