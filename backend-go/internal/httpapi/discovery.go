@@ -8,8 +8,10 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -49,6 +51,7 @@ type discoveryTask struct {
 	State           string            `json:"state"`
 	Error           string            `json:"error,omitempty"`
 	Duration        float64           `json:"duration"`
+	FPS             float64           `json:"fps,omitempty"`
 	Clips           []moment          `json:"clips"`
 }
 type watchFolder struct {
@@ -60,6 +63,8 @@ type watchFolder struct {
 }
 type discoveryQueue struct {
 	mu      sync.Mutex
+	probeMu sync.Mutex
+	port    int
 	cloud   *storage.NextcloudStore
 	runner  OperationClient
 	file    string
@@ -93,6 +98,7 @@ func (s *Server) setupDiscovery() {
 		}
 	}
 	s.discovery = q
+	q.port = s.config.Port
 	s.mux.HandleFunc("/api/discovery", q.handle)
 	s.mux.HandleFunc("/api/discovery/preview", func(w http.ResponseWriter, r *http.Request) {
 		if !storage.VideoKey(r.URL.Query().Get("key")) || r.URL.Query().Get("bucket") != view.SourceBucketName() {
@@ -353,9 +359,80 @@ func (s *discoverySpec) configureAnalysis(r *http.Request) error {
 	return nil
 }
 
+// Older analyses lack FPS. Read just the stream metadata over the existing
+// range proxy, without rerunning inference or holding the queue lock during I/O.
+func (q *discoveryQueue) sourceFPS(ctx context.Context, id string) float64 {
+	q.probeMu.Lock()
+	defer q.probeMu.Unlock()
+	q.mu.Lock()
+	var item storage.CloudItem
+	var fps float64
+	for _, job := range q.Tasks {
+		if job.ID == id && job.State == "done" {
+			item, fps = job.Item, job.FPS
+			break
+		}
+	}
+	q.mu.Unlock()
+	if fps > 0 || item.Key == "" || ctx.Err() != nil {
+		return fps
+	}
+	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
+	defer cancel()
+	rows, err := q.scan(ctx, discoverySpec{}, []string{item.Key})
+	if err != nil || len(rows) != 1 || rows[0] != item {
+		return 0
+	}
+	params := url.Values{"bucket": {q.cloud.SourceBucketName()}, "key": {item.Key}}
+	src := fmt.Sprintf("http://127.0.0.1:%d/api/discovery/preview?%s", q.port, params.Encode())
+	raw, err := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-protocol_whitelist", "http,tcp",
+		"-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate,r_frame_rate", "-of", "json", src).Output()
+	if err != nil {
+		return 0
+	}
+	var result struct {
+		Streams []struct {
+			Average string `json:"avg_frame_rate"`
+			Rate    string `json:"r_frame_rate"`
+		} `json:"streams"`
+	}
+	if json.Unmarshal(raw, &result) != nil || len(result.Streams) == 0 {
+		return 0
+	}
+	for _, rate := range []string{result.Streams[0].Average, result.Streams[0].Rate} {
+		n, d, _ := strings.Cut(rate, "/")
+		num, e1 := strconv.Atoi(n)
+		den, e2 := strconv.Atoi(d)
+		if e1 == nil && e2 == nil && num > 0 && den > 0 {
+			fps = float64(num) / float64(den)
+			break
+		}
+	}
+	if fps > 0 {
+		q.mu.Lock()
+		defer q.mu.Unlock()
+		for _, job := range q.Tasks {
+			if job.Item == item && job.State == "done" {
+				job.FPS = fps
+			}
+		}
+		q.save()
+	}
+	return fps
+}
+
 func (q *discoveryQueue) handle(w http.ResponseWriter, r *http.Request) {
 	fail := func(msg string) { writeJSON(w, 400, map[string]string{"detail": msg}) }
 	if r.Method == "GET" {
+		if id := r.URL.Query().Get("timing"); id != "" {
+			fps := q.sourceFPS(r.Context(), id)
+			if fps <= 0 {
+				fail("No se pudo leer la frecuencia de fotogramas del original")
+				return
+			}
+			writeJSON(w, 200, map[string]float64{"fps": fps})
+			return
+		}
 		if r.URL.Query().Has("dir") {
 			rows, err := q.cloud.Browse(r.Context(), r.URL.Query().Get("dir"))
 			if err != nil {
@@ -645,6 +722,7 @@ func (q *discoveryQueue) step() bool {
 			job.Clips = result.Clips
 			job.SourceDigest = result.SourceDigest
 			job.Duration = result.Duration
+			job.FPS = result.FPS
 			job.Width, job.Height = result.Width, result.Height
 		}
 		q.save()

@@ -125,6 +125,8 @@ it("keeps running work first, keeps pending jobs FIFO and links completed clips"
     task("three", "queued"),
     {
       ...task("four", "done"),
+      fps: 25,
+      duration: 5,
       clips: [{ start: 0, end: 1, score: 80, title: "Test result" }],
     },
     task("five", "failed"),
@@ -178,12 +180,13 @@ it("browses and submits only the checked Nextcloud videos", async () => {
     }),
   );
 });
-it("groups similar takes, keeps the higher score and passes an approved range by identity", async () => {
+it("keeps identical signatures in separate sources and passes an approved range by identity", async () => {
   const { process } = mount(
     [60, 95].map((score) => ({
       id: String(score),
       spec: { profile: "BTS" },
       duration: 10,
+      fps: 25,
       item: { key: "todo/" + score + ".mp4" },
       clips: [
         {
@@ -202,7 +205,9 @@ it("groups similar takes, keeps the higher score and passes an approved range by
   fireEvent.change(screen.getByLabelText("Estado"), {
     target: { value: "approved" },
   });
-  expect(screen.getByText(/Ver tomas similares/)).toBeInTheDocument();
+  expect(screen.queryByText(/Ver tomas similares/)).not.toBeInTheDocument();
+  expect(screen.getByText("95.mp4")).toBeInTheDocument();
+  expect(screen.getByText("60.mp4")).toBeInTheDocument();
   fireEvent.click(screen.getAllByText("Crear proyecto")[0]);
   expect(process).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -211,6 +216,120 @@ it("groups similar takes, keeps the higher score and passes an approved range by
       payload: { bucket: "discovery:arthouse", key: "todo/95.mp4" },
     }),
   );
+});
+
+it("preserves source frames through editing, validation, collapse and saving", async () => {
+  const { sent } = mount([
+    {
+      id: "source",
+      item: { key: "folder/master.mov" },
+      spec: { profile: "BTS" },
+      duration: 101.36,
+      fps: 25,
+      clips: [
+        {
+          title: "Lower",
+          start: 0,
+          end: 7,
+          score: 30,
+          signature: "a".repeat(48),
+        },
+        {
+          title: "Higher",
+          start: 81.28,
+          end: 98.28,
+          score: 92,
+          signature: "a".repeat(48),
+        },
+      ],
+    },
+  ]);
+  await screen.findByText("todo");
+  fireEvent.click(screen.getByText("Bandeja"));
+  expect(screen.getByText("00:01:41:09")).toBeInTheDocument();
+  expect(screen.getByText(/Ver tomas similares/)).toBeInTheDocument();
+  const start = screen.getAllByLabelText("Inicio")[0];
+  const end = screen.getAllByLabelText("Fin")[0];
+  expect(start).toHaveValue("00:01:21:07");
+  expect(end).toHaveValue("00:01:38:07");
+  const pause = vi
+    .spyOn(HTMLMediaElement.prototype, "pause")
+    .mockImplementation(() => {});
+  try {
+    fireEvent.change(start, { target: { value: "00:01:21:25" } });
+    expect(screen.getAllByText("Aprobar corte")[0]).toBeDisabled();
+    fireEvent.change(start, { target: { value: "00:01:38:07" } });
+    expect(screen.getAllByText("Probar corte")[0]).toBeDisabled();
+    fireEvent.change(start, { target: { value: "00:01:20:24" } });
+    fireEvent.click(screen.getAllByLabelText("Inicio más un fotograma")[0]);
+    fireEvent.click(screen.getByText("master.mov"));
+    fireEvent.click(screen.getByText("master.mov"));
+    expect(start).toHaveValue("00:01:21:00");
+    fireEvent.keyDown(end, { key: "ArrowDown" });
+    expect(end).toHaveValue("00:01:38:06");
+    fireEvent.click(screen.getAllByText("Guardar")[0]);
+    await waitFor(() =>
+      expect(sent[0]).toMatchObject({
+        index: 1,
+        id: "source",
+        start: 81,
+        end: 98.24,
+        state: "saved",
+      }),
+    );
+  } finally {
+    pause.mockRestore();
+  }
+});
+
+it("combines runs of the same version and keeps low-rate frames editable", async () => {
+  mount(
+    ["one", "two", "three"].map((id, i) => ({
+      id,
+      item: { key: "timelapse.mov", etag: i === 2 ? "v2" : "v1" },
+      spec: { profile: id },
+      duration: 80,
+      fps: 0.25,
+      clips: [{ title: id, start: 4, end: 20, score: 90 - i }],
+    })),
+  );
+  await screen.findByText("todo");
+  fireEvent.click(screen.getByText("Bandeja"));
+  expect(screen.getAllByText("timelapse.mov")).toHaveLength(2);
+  expect(screen.getByText("2 análisis")).toBeInTheDocument();
+  expect(screen.getAllByLabelText("Inicio")[0]).toHaveValue("00:00:04:00");
+  expect(screen.getAllByText("Guardar")[0]).toBeEnabled();
+});
+
+it("uses the original fractional frame rate for legacy jobs", async () => {
+  mount([
+    {
+      id: "old",
+      item: { key: "old.mov" },
+      spec: { profile: "Test" },
+      duration: 120,
+      clips: [{ title: "Shot", start: 60.06, end: 90.09, score: 60 }],
+    },
+  ]);
+  await screen.findByText("todo");
+  fetch.mockResolvedValueOnce({
+    ok: true,
+    json: async () => ({ fps: 30000 / 1001 }),
+  });
+  fireEvent.click(screen.getByText("Bandeja"));
+  expect(await screen.findByLabelText("Inicio")).toHaveValue("00:01:00:00");
+  expect(screen.getByLabelText("Fin")).toHaveValue("00:01:30:00");
+  const pause = vi
+    .spyOn(HTMLMediaElement.prototype, "pause")
+    .mockImplementation(() => {});
+  try {
+    fireEvent.click(screen.getByLabelText("Inicio menos un fotograma"));
+    expect(screen.getByLabelText("Inicio")).toHaveValue("00:00:59:29");
+    fireEvent.click(screen.getByLabelText("Inicio más un fotograma"));
+    expect(screen.getByLabelText("Inicio")).toHaveValue("00:01:00:00");
+  } finally {
+    pause.mockRestore();
+  }
 });
 
 it("uses the current Codex text model's efforts and ignores stale choices", async () => {

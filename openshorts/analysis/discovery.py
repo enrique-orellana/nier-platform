@@ -337,7 +337,8 @@ def discover(payload, headers):
         raise ValueError("Invalid media duration")
     analyze = {"vision": visual, "transcript": spoken}[spec["mode"]]
     return {"source_digest": source_digest(path),
-            "duration": duration, "width": media.display_width, "height": media.display_height,
+            "duration": duration, "fps": media.fps,
+            "width": media.display_width, "height": media.display_height,
             "clips": analyze(path, cache, spec, headers, duration)}
 
 

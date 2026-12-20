@@ -21,7 +21,7 @@ func (fakeDiscoveryRunner) Run(_ context.Context, id, op string, p map[string]an
 	if err != nil || string(b) != "test" || op != "discovery" || h["X-AI-Api-Key"] != "private-value" {
 		return nil, fmt.Errorf("bad worker request")
 	}
-	return json.RawMessage(`{"source_digest":"original","duration":10,"clips":[{"start":2,"end":6,"title":"Cut","score":75}]}`), nil
+	return json.RawMessage(`{"source_digest":"original","duration":10,"fps":25,"clips":[{"start":2,"end":6,"title":"Cut","score":75}]}`), nil
 }
 func TestDiscoveryWorkerError(t *testing.T) {
 	if !strings.Contains(discoveryWorkerError(fmt.Errorf("Ollama exhausted the output budget")).Error(), "límite") {
@@ -85,12 +85,15 @@ func TestDiscoveryNextcloud(t *testing.T) {
 		t.Fatal("credentials persisted or missing state")
 	}
 	p := processRequest{DiscoveryID: q.Tasks[0].ID, SourceObject: map[string]any{"key": "a b.mp4", "bucket": view.SourceBucketName()}}
+	if q.sourceFPS(context.Background(), p.DiscoveryID) != 25 || q.sourceFPS(context.Background(), "unknown") != 0 {
+		t.Fatal("wrong cached timing")
+	}
 	if _, err = q.approved(context.Background(), p); err == nil {
 		t.Fatal("allowed unapproved cut")
 	}
-	post(fmt.Sprintf(`{"action":"review","id":"%s","start":1,"end":7,"state":"approved"}`, p.DiscoveryID))
+	post(fmt.Sprintf(`{"action":"review","id":"%s","start":1.28,"end":7.28,"state":"approved"}`, p.DiscoveryID))
 	plan, err := q.approved(context.Background(), p)
-	if err != nil || plan["clip"].(moment).End != 7 || plan["source_digest"] != "original" {
+	if err != nil || plan["clip"].(moment).Start != 1.28 || plan["clip"].(moment).End != 7.28 || plan["source_digest"] != "original" {
 		t.Fatal("approval lost", err)
 	}
 	post(strings.Replace(scan, "scan", "watch", 1))

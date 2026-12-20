@@ -117,7 +117,7 @@ def test_visual_silent_and_cached_transcript(tmp_path):
                                     "X-Clip-Ollama-Model": "vision"})
         assert ai.call_count >= 2
         assert len(ai.call_args.kwargs["images"]) == 8
-        assert result["duration"] == 6 and len(result["clips"]) == 1
+        assert result["duration"] == 6 and result["fps"] == 10 and len(result["clips"]) == 1
         assert len(result["clips"][0]["signature"]) == 48
         cut = {"clip": result["clips"][0]}
         transcript, plan = approved_plan(cut, 6)

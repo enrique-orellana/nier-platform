@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { getApiUrl } from "../config";
 import { DiscoveryDialog, FolderTile, ClipPreview } from "./DiscoveryLibrary";
+import SourceMoments from "./DiscoveryInbox";
 import DiscoveryActivity from "./DiscoveryActivity";
 import { frameKey, memoryCache, requestFrame } from "./discoveryCache";
 import "./discovery.css";
@@ -190,112 +191,6 @@ function CorrectionReport({ id, onClose }) {
   );
 }
 
-function Review({ task, clip, index, bucket, act, onProcess }) {
-  const [a, start] = useState(clip.start),
-    [b, end] = useState(clip.end);
-  const video = useRef(null);
-  const valid =
-    a !== "" && b !== "" && +a >= 0 && +a < +b && +b <= task.duration;
-  const review = (state) =>
-    act({ action: "review", id: task.id, index, state, start: +a, end: +b });
-  return (
-    <article className="nc-review">
-      <video
-        ref={video}
-        controls
-        playsInline
-        preload="metadata"
-        src={preview(bucket, task.item.key) + "#t=" + clip.start}
-        onPlay={(e) => {
-          if (e.target.currentTime >= +b - 0.05 || e.target.currentTime < +a)
-            e.target.currentTime = +a;
-        }}
-        onTimeUpdate={(e) => {
-          if (!e.target.paused && e.target.currentTime >= +b) e.target.pause();
-        }}
-      />
-      <div className="nc-stack">
-        <div className="nc-row">
-          <strong className="nc-accent">{clip.score}/100</strong>
-          <small>
-            {task.spec.profile} · {status[clip.state] || "Por revisar"}
-          </small>
-        </div>
-        <h3>{clip.title}</h3>
-        <p>{clip.reason}</p>
-        {clip.hook && <blockquote>{clip.hook}</blockquote>}
-        <small>
-          {task.item.key} · {clock(task.duration)}
-        </small>
-        <div className="nc-row">
-          {[
-            [a, start, "Inicio"],
-            [b, end, "Fin"],
-          ].map(([value, set, label]) => (
-            <label key={label}>
-              {label} (s)
-              <input
-                type="number"
-                step=".1"
-                min="0"
-                max={task.duration}
-                value={value}
-                onChange={(e) => set(e.target.value)}
-              />
-            </label>
-          ))}
-          <button
-            disabled={!valid}
-            onClick={() => {
-              video.current.currentTime = +a;
-              video.current.play();
-            }}
-          >
-            Probar corte
-          </button>
-        </div>
-        <div className="nc-row">
-          {clip.state === "approved" && +a === clip.start && +b === clip.end ? (
-            <button
-              className="nc-primary"
-              onClick={() =>
-                onProcess({
-                  type: "object-storage",
-                  payload: { key: task.item.key, bucket },
-                  discoveryId: task.id,
-                  discoveryIndex: index,
-                  acknowledged: true,
-                  clipCount: 1,
-                })
-              }
-            >
-              Crear proyecto
-            </button>
-          ) : (
-            <button
-              className="nc-primary"
-              disabled={!valid}
-              onClick={() => review("approved")}
-            >
-              Aprobar corte
-            </button>
-          )}
-          <button disabled={!valid} onClick={() => review("saved")}>
-            Guardar
-          </button>
-          <button
-            disabled={!valid}
-            onClick={() =>
-              review(clip.state === "dismissed" ? "" : "dismissed")
-            }
-          >
-            {clip.state === "dismissed" ? "Restaurar" : "Descartar"}
-          </button>
-        </div>
-      </div>
-    </article>
-  );
-}
 export default function Discovery({
   getHeaders,
   model,
@@ -769,15 +664,23 @@ export default function Discovery({
       (task.clips || []).map((clip, index) => ({ task, clip, index })),
     )
     .sort((a, b) => b.clip.score - a.clip.score);
-  const groups =
-    tab === "Bandeja"
-      ? groupTakes(
-          inbox.filter(
-            (x) =>
-              (x.clip.state || "") === state && (!only || x.task.id === only),
-          ),
-        )
-      : [];
+  const groups = new Map();
+  if (tab === "Bandeja") {
+    for (const row of inbox) {
+      if ((row.clip.state || "") !== state || (only && row.task.id !== only))
+        continue;
+      const { item, source_digest } = row.task;
+      const source = JSON.stringify([
+        item.key,
+        item.size,
+        item.etag,
+        item.modified,
+        source_digest,
+      ]);
+      if (!groups.has(source)) groups.set(source, []);
+      groups.get(source).push(row);
+    }
+  }
   const pending = inbox.filter((x) => !x.clip.state).length;
   const busyTasks = tasks.filter((t) =>
     ["running", "queued"].includes(t.state),
@@ -1737,8 +1640,8 @@ export default function Discovery({
       )}
       {tab === "Bandeja" && (
         <div className="nc-stack">
-          <div className="nc-row">
-            <h2>Momentos por puntuación</h2>
+          <div className="nc-row nc-inbox-title">
+            <h2>Momentos por vídeo</h2>
             <select
               value={state}
               aria-label="Estado"
@@ -1755,36 +1658,27 @@ export default function Discovery({
           {only && (
             <button onClick={() => setOnly("")}>Ver todos los archivos</button>
           )}
-          {!groups.length && (
+          {!groups.size && (
             <div className="nc-empty">
               <Inbox size={29} />
               <strong>No hay momentos en esta vista.</strong>
               <p>Los cortes aparecerán aquí cuando termine el análisis.</p>
             </div>
           )}
-          {groups.map(([best, ...others]) => (
-            <div key={best.task.id + "-" + best.index} className="nc-stack">
-              <Review
-                {...best}
-                act={act}
-                bucket={bucket}
-                onProcess={onProcess}
-              />
-              {others.length > 0 && (
-                <details>
-                  <summary>Ver tomas similares ({others.length})</summary>
-                  {others.map((x) => (
-                    <Review
-                      key={x.task.id + "-" + x.index}
-                      {...x}
-                      act={act}
-                      bucket={bucket}
-                      onProcess={onProcess}
-                    />
-                  ))}
-                </details>
-              )}
-            </div>
+          {[...groups].map(([id, rows]) => (
+            <SourceMoments
+              key={id}
+              task={rows[0].task}
+              rows={rows}
+              src={preview(bucket, rows[0].task.item.key)}
+              api={api}
+              groupTakes={groupTakes}
+              analysisLabel={analysisLabel}
+              bucket={bucket}
+              act={act}
+              onProcess={onProcess}
+              busy={busy}
+            />
           ))}
         </div>
       )}
