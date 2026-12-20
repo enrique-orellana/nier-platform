@@ -605,6 +605,7 @@ export default function SourceTranscriptEditor({ projectId, onClose }) {
       size="sm"
       type="button"
       onClick={saveTranscript}
+      title="Saving the original updates existing clip subtitles. Master translations fill missing tracks when a clip opens."
       disabled={!isDirty || saving}
       className="!h-8 !min-h-8 !max-h-8 box-border flex items-center gap-1.5 rounded-md bg-emerald-500 px-2 text-xs font-semibold leading-none text-white hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
     >
@@ -623,27 +624,6 @@ export default function SourceTranscriptEditor({ projectId, onClose }) {
 
   return (
     <div className="fixed inset-0 z-[70] flex h-[100dvh] flex-col bg-[#0d0d0f] text-white">
-      <div className="flex h-11 shrink-0 items-center justify-between border-b border-white/10 px-3">
-        <div className="min-w-0">
-          <p className="truncate text-xs font-semibold text-white">
-            Full source video · {projectId}
-          </p>
-          <p className="text-[10px] text-zinc-500">
-            Original transcript edits update original subtitles on existing
-            clips; master translations seed missing clip tracks when opened.
-          </p>
-        </div>
-        <Button
-          variant="ghost"
-          type="button"
-          onClick={onClose}
-          aria-label="Close full source editor"
-          className="ml-3 rounded-md p-2 text-zinc-400 hover:bg-white/10 hover:text-white"
-        >
-          <X size={16} />
-        </Button>
-      </div>
-
       {error && (
         <div
           role="alert"
@@ -663,9 +643,22 @@ export default function SourceTranscriptEditor({ projectId, onClose }) {
 
       <div className="min-h-0 flex-1">
         {loading || !editorState || !videoUrl ? (
-          <div className="flex h-full items-center justify-center gap-2 text-sm text-zinc-400">
-            <Loader2 size={18} className="animate-spin" />
-            {error || "Loading the full video and transcript…"}
+          <div className="relative flex h-full items-center justify-center gap-2 text-sm text-zinc-400">
+            {!error && (
+              <>
+                <Loader2 size={18} className="animate-spin" />
+                Loading the full video and transcript…
+              </>
+            )}
+            <Button
+              variant="ghost"
+              type="button"
+              onClick={onClose}
+              aria-label="Close full source editor"
+              className="absolute right-3 top-3"
+            >
+              <X size={16} /> Close
+            </Button>
           </div>
         ) : (
           <LocalEditorTab

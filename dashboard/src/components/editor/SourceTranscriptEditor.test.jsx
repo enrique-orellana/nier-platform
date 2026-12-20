@@ -112,6 +112,25 @@ describe("SourceTranscriptEditor active subtitle track", () => {
     vi.restoreAllMocks();
   });
 
+  it("uses only the editor toolbar once the master loads", async () => {
+    render(<SourceTranscriptEditor projectId="project-1" onClose={vi.fn()} />);
+    expect(screen.getByLabelText("Close full source editor")).toBeVisible();
+    await screen.findByTestId("active-track");
+    expect(screen.queryByText(/Full source video/)).toBeNull();
+    expect(screen.queryByLabelText("Close full source editor")).toBeNull();
+    expect(screen.getByText("Save subtitle tracks")).toBeVisible();
+  });
+
+  it("keeps a close action when the master fails to load", async () => {
+    globalThis.fetch.mockRejectedValue(new Error("Source unavailable"));
+    const onClose = vi.fn();
+    render(<SourceTranscriptEditor projectId="project-1" onClose={onClose} />);
+    await screen.findByRole("alert");
+    expect(screen.getAllByText("Source unavailable")).toHaveLength(1);
+    fireEvent.click(screen.getByLabelText("Close full source editor"));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
   it("restores the selected translation after the editor remounts", async () => {
     const firstMount = render(
       <SourceTranscriptEditor projectId="project-1" onClose={vi.fn()} />,
