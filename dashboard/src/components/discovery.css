@@ -663,15 +663,18 @@
 .nc-dialog-title h2 {
   font-size: 21px;
 }
-.nc-config-body {
+.nc-config-scroll {
   min-width: 0;
   min-height: 0;
+  overflow: auto;
+}
+.nc-config-body {
+  min-width: 0;
   border: 0;
   padding: 0;
   margin: 0;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  overflow: auto;
 }
 .nc-fields {
   padding: 22px 24px;

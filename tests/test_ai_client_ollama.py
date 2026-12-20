@@ -81,6 +81,17 @@ def test_ollama_chat_json_sends_transient_base64_images_and_keep_alive():
     assert payload["messages"][1]["images"] == [base64.b64encode(b"jpeg-data").decode()]
 
 
+@pytest.mark.parametrize(
+    "model, images, expected",
+    [("qwen3.5:4b-q4_K_M", [], False), ("qwen3.5", [b"jpeg"], None), ("other", [], None)],
+)
+def test_ollama_limits_thinking_only_for_qwen35_text(model, images, expected):
+    Client.responses = [Response({"message": {"content": '{"clips": []}'}})]
+    with patch("openshorts.ai.ai_client.httpx.Client", Client):
+        ai_client.ollama_chat_json("http://127.0.0.1:11434", model, "Choose clips", images=images)
+    assert Client.calls[0][1].get("think") is expected
+
+
 def test_ollama_chat_json_rejects_dns_rebinding_to_a_public_address():
     with (
         patch("openshorts.ai.ai_client.httpx.Client", Client),

@@ -1094,305 +1094,316 @@ export default function Discovery({
               onClose={() => configure(false)}
               busy={busy}
             >
-              <fieldset
-                className="nc-config-body"
-                disabled={busy}
-                onChange={() => setSubmitError("")}
-              >
-                <div className="nc-fields">
-                  <label>
-                    Origen
-                    <select
-                      aria-label="Origen"
-                      value={scope}
-                      onChange={(e) => {
-                        setScope(e.target.value);
-                        confirm(false);
-                      }}
-                    >
-                      <option value="selection" disabled={!selected.length}>
-                        Selección ({selected.length})
-                      </option>
-                      <option value="folder">Carpeta actual</option>
-                      <option value="watch">Vigilar carpeta</option>
-                    </select>
-                  </label>
-                  {scope === "selection" ? (
-                    <details className="nc-selection">
-                      <summary>Ver selección ({selected.length})</summary>
-                      {selected.map((key) => (
-                        <div key={key} className="nc-row">
-                          <span>{key}</span>
-                          <button
-                            aria-label={"Quitar " + key}
-                            className="nc-icon"
-                            onClick={() => pick(key, false)}
-                          >
-                            <X size={14} />
-                          </button>
-                        </div>
-                      ))}
-                    </details>
-                  ) : (
-                    <>
-                      <small className="nc-source">
-                        {location} · {folderVideoCount}{" "}
-                        {folderVideoCount === 1
-                          ? "vídeo directo"
-                          : "vídeos directos"}
-                        {(filter || category) && " · Se ignoran los filtros"}
-                        {scope === "watch" &&
-                          " · Existentes y nuevos, cada minuto"}
-                      </small>
-                      {(hasFolders || scope === "watch" || spec.recursive) && (
-                        <label className="nc-consent">
-                          <input
-                            type="checkbox"
-                            checked={spec.recursive}
-                            onChange={(e) => {
-                              patch({ recursive: e.target.checked });
-                              confirm(false);
-                            }}
-                          />{" "}
-                          Incluir subcarpetas
-                        </label>
-                      )}
-                    </>
-                  )}
-                  <div
-                    className="nc-switch nc-modes"
-                    role="group"
-                    aria-label="Tipo de análisis"
-                  >
-                    <button
-                      aria-pressed={spec.mode === "vision"}
-                      onClick={() => {
-                        patch({ mode: "vision" });
-                        confirm(false);
-                      }}
-                    >
-                      <Eye size={16} />
-                      Visión
-                    </button>
-                    <button
-                      aria-pressed={spec.mode === "transcript"}
-                      onClick={() => {
-                        patch({ mode: "transcript" });
-                        confirm(false);
-                      }}
-                    >
-                      <AudioLines size={16} />
-                      Transcripción
-                    </button>
-                  </div>
-                  <div className="nc-vision">
-                    {spoken && (
+              <div className="nc-config-scroll">
+                <fieldset
+                  className="nc-config-body"
+                  disabled={busy}
+                  onChange={() => setSubmitError("")}
+                >
+                  <div className="nc-fields">
+                    <label>
+                      Origen
+                      <select
+                        aria-label="Origen"
+                        value={scope}
+                        onChange={(e) => {
+                          setScope(e.target.value);
+                          confirm(false);
+                        }}
+                      >
+                        <option value="selection" disabled={!selected.length}>
+                          Selección ({selected.length})
+                        </option>
+                        <option value="folder">Carpeta actual</option>
+                        <option value="watch">Vigilar carpeta</option>
+                      </select>
+                    </label>
+                    {scope === "selection" ? (
+                      <details className="nc-selection">
+                        <summary>Ver selección ({selected.length})</summary>
+                        {selected.map((key) => (
+                          <div key={key} className="nc-row">
+                            <span>{key}</span>
+                            <button
+                              aria-label={"Quitar " + key}
+                              className="nc-icon"
+                              onClick={() => pick(key, false)}
+                            >
+                              <X size={14} />
+                            </button>
+                          </div>
+                        ))}
+                      </details>
+                    ) : (
                       <>
-                        <label>
-                          Proveedor de transcripción
-                          <select
-                            value={speech}
-                            onChange={(e) => {
-                              chooseSpeech(e.target.value);
-                              confirm(false);
-                            }}
-                          >
-                            <option value="local">
-                              Whisper local (Speaches)
-                            </option>
-                            <option value="openrouter">OpenRouter</option>
-                          </select>
-                        </label>
-                        <small>
-                          {speech === "local"
-                            ? listing.localSpeechModel
-                            : transcriptionModel}
+                        <small className="nc-source">
+                          {location} · {folderVideoCount}{" "}
+                          {folderVideoCount === 1
+                            ? "vídeo directo"
+                            : "vídeos directos"}
+                          {(filter || category) && " · Se ignoran los filtros"}
+                          {scope === "watch" &&
+                            " · Existentes y nuevos, cada minuto"}
                         </small>
-                        {needsRouter && provider !== "openrouter" && (
-                          <label>
-                            Clave de OpenRouter para transcripción
+                        {(hasFolders ||
+                          scope === "watch" ||
+                          spec.recursive) && (
+                          <label className="nc-consent">
                             <input
-                              type="password"
-                              autoComplete="off"
-                              value={providerKey("openrouter")}
-                              onChange={(e) =>
-                                setKeys({ ...keys, openrouter: e.target.value })
-                              }
-                            />
+                              type="checkbox"
+                              checked={spec.recursive}
+                              onChange={(e) => {
+                                patch({ recursive: e.target.checked });
+                                confirm(false);
+                              }}
+                            />{" "}
+                            Incluir subcarpetas
                           </label>
                         )}
                       </>
                     )}
-                    <label>
-                      {spoken ? "Análisis del texto" : "Proveedor visual"}
-                      <select
-                        value={provider}
-                        onChange={(e) => {
-                          chooseProvider(e.target.value);
-                          localStorage.setItem(
-                            spoken
-                              ? "discovery-text-provider"
-                              : "discovery-provider",
-                            e.target.value,
-                          );
+                    <div
+                      className="nc-switch nc-modes"
+                      role="group"
+                      aria-label="Tipo de análisis"
+                    >
+                      <button
+                        aria-pressed={spec.mode === "vision"}
+                        onClick={() => {
+                          patch({ mode: "vision" });
                           confirm(false);
                         }}
                       >
-                        {Object.entries(providers).map(([id, name]) => (
-                          <option key={id} value={id}>
-                            {name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    {provider === "lmstudio" && (
-                      <label>
-                        URL de LM Studio
-                        <input
-                          type="url"
-                          value={studioOrigin}
-                          onChange={(e) => setStudioOrigin(e.target.value)}
-                        />
-                      </label>
-                    )}
-                    <label>
-                      {spoken ? "Modelo de texto" : "Modelo visual"}
-                      {catalogMode && suggestions.length ? (
-                        <select
-                          value={analysisModel}
-                          onChange={(e) => chooseModel(e.target.value)}
-                        >
-                          {!suggestions.some((m) => m.id === analysisModel) && (
-                            <option value={analysisModel} disabled>
-                              Selecciona un modelo
-                            </option>
+                        <Eye size={16} />
+                        Visión
+                      </button>
+                      <button
+                        aria-pressed={spec.mode === "transcript"}
+                        onClick={() => {
+                          patch({ mode: "transcript" });
+                          confirm(false);
+                        }}
+                      >
+                        <AudioLines size={16} />
+                        Transcripción
+                      </button>
+                    </div>
+                    <div className="nc-vision">
+                      {spoken && (
+                        <>
+                          <label>
+                            Proveedor de transcripción
+                            <select
+                              value={speech}
+                              onChange={(e) => {
+                                chooseSpeech(e.target.value);
+                                confirm(false);
+                              }}
+                            >
+                              <option value="local">
+                                Whisper local (Speaches)
+                              </option>
+                              <option value="openrouter">OpenRouter</option>
+                            </select>
+                          </label>
+                          <small>
+                            {speech === "local"
+                              ? listing.localSpeechModel
+                              : transcriptionModel}
+                          </small>
+                          {needsRouter && provider !== "openrouter" && (
+                            <label>
+                              Clave de OpenRouter para transcripción
+                              <input
+                                type="password"
+                                autoComplete="off"
+                                value={providerKey("openrouter")}
+                                onChange={(e) =>
+                                  setKeys({
+                                    ...keys,
+                                    openrouter: e.target.value,
+                                  })
+                                }
+                              />
+                            </label>
                           )}
-                          {suggestions.map((m) => (
-                            <option key={m.id} value={m.id}>
-                              {m.label || m.id}
+                        </>
+                      )}
+                      <label>
+                        {spoken ? "Análisis del texto" : "Proveedor visual"}
+                        <select
+                          value={provider}
+                          onChange={(e) => {
+                            chooseProvider(e.target.value);
+                            localStorage.setItem(
+                              spoken
+                                ? "discovery-text-provider"
+                                : "discovery-provider",
+                              e.target.value,
+                            );
+                            confirm(false);
+                          }}
+                        >
+                          {Object.entries(providers).map(([id, name]) => (
+                            <option key={id} value={id}>
+                              {name}
                             </option>
                           ))}
                         </select>
-                      ) : (
-                        <input
-                          key={provider}
-                          list="nc-models"
-                          placeholder={
-                            spoken
-                              ? "ID del modelo de texto"
-                              : "ID del modelo con visión"
-                          }
-                          value={analysisModel}
-                          onChange={(e) => chooseModel(e.target.value)}
-                        />
-                      )}
-                    </label>
-                    <datalist id="nc-models">
-                      {suggestions.map((m) => (
-                        <option key={m.id || m} value={m.id || m}>
-                          {m.label || ""}
-                        </option>
-                      ))}
-                    </datalist>
-                    {keyHeaders[provider] && (
-                      <label>
-                        Clave de {providers[provider]} para Discovery
-                        <input
-                          key={provider}
-                          type="password"
-                          autoComplete="off"
-                          placeholder="No se guardará en disco"
-                          value={providerKey(provider)}
-                          onChange={(e) =>
-                            setKeys({ ...keys, [provider]: e.target.value })
-                          }
-                        />
                       </label>
-                    )}
-                    {provider === "ollama" && (
-                      <button onClick={openSettings}>Configurar Ollama</button>
-                    )}
-                    {isCodex && !codexConnected && (
-                      <button onClick={openSettings}>
-                        Conectar ChatGPT en Ajustes
-                      </button>
-                    )}
-                    {spoken ? (
-                      <small>
-                        {needsRouter
-                          ? "El audio se enviará a OpenRouter. "
-                          : "El audio se transcribe en este equipo. "}
-                        {["ollama", "lmstudio"].includes(provider)
-                          ? "El texto se analiza en local. "
-                          : "Se enviarán el texto y las instrucciones a " +
-                            providers[provider] +
-                            ". "}
-                        {(needsRouter ||
-                          !["ollama", "lmstudio"].includes(provider)) &&
-                          "Puede consumir cuota o generar costes."}
-                      </small>
-                    ) : (
-                      provider !== "ollama" && (
+                      {provider === "lmstudio" && (
+                        <label>
+                          URL de LM Studio
+                          <input
+                            type="url"
+                            value={studioOrigin}
+                            onChange={(e) => setStudioOrigin(e.target.value)}
+                          />
+                        </label>
+                      )}
+                      <label>
+                        {spoken ? "Modelo de texto" : "Modelo visual"}
+                        {catalogMode && suggestions.length ? (
+                          <select
+                            value={analysisModel}
+                            onChange={(e) => chooseModel(e.target.value)}
+                          >
+                            {!suggestions.some(
+                              (m) => m.id === analysisModel,
+                            ) && (
+                              <option value={analysisModel} disabled>
+                                Selecciona un modelo
+                              </option>
+                            )}
+                            {suggestions.map((m) => (
+                              <option key={m.id} value={m.id}>
+                                {m.label || m.id}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <input
+                            key={provider}
+                            list="nc-models"
+                            placeholder={
+                              spoken
+                                ? "ID del modelo de texto"
+                                : "ID del modelo con visión"
+                            }
+                            value={analysisModel}
+                            onChange={(e) => chooseModel(e.target.value)}
+                          />
+                        )}
+                      </label>
+                      <datalist id="nc-models">
+                        {suggestions.map((m) => (
+                          <option key={m.id || m} value={m.id || m}>
+                            {m.label || ""}
+                          </option>
+                        ))}
+                      </datalist>
+                      {keyHeaders[provider] && (
+                        <label>
+                          Clave de {providers[provider]} para Discovery
+                          <input
+                            key={provider}
+                            type="password"
+                            autoComplete="off"
+                            placeholder="No se guardará en disco"
+                            value={providerKey(provider)}
+                            onChange={(e) =>
+                              setKeys({ ...keys, [provider]: e.target.value })
+                            }
+                          />
+                        </label>
+                      )}
+                      {provider === "ollama" && (
+                        <button onClick={openSettings}>
+                          Configurar Ollama
+                        </button>
+                      )}
+                      {isCodex && !codexConnected && (
+                        <button onClick={openSettings}>
+                          Conectar ChatGPT en Ajustes
+                        </button>
+                      )}
+                      {spoken ? (
                         <small>
-                          Se enviarán fotogramas e instrucciones a{" "}
-                          {providers[provider]}. Usa un modelo con visión.{" "}
-                          {provider !== "lmstudio" &&
+                          {needsRouter
+                            ? "El audio se enviará a OpenRouter. "
+                            : "El audio se transcribe en este equipo. "}
+                          {["ollama", "lmstudio"].includes(provider)
+                            ? "El texto se analiza en local. "
+                            : "Se enviarán el texto y las instrucciones a " +
+                              providers[provider] +
+                              ". "}
+                          {(needsRouter ||
+                            !["ollama", "lmstudio"].includes(provider)) &&
                             "Puede consumir cuota o generar costes."}
                         </small>
-                      )
-                    )}
+                      ) : (
+                        provider !== "ollama" && (
+                          <small>
+                            Se enviarán fotogramas e instrucciones a{" "}
+                            {providers[provider]}. Usa un modelo con visión.{" "}
+                            {provider !== "lmstudio" &&
+                              "Puede consumir cuota o generar costes."}
+                          </small>
+                        )
+                      )}
+                    </div>
                   </div>
-                </div>
-                <div className="nc-fields">
-                  <label>
-                    Perfil editorial
-                    <select
-                      aria-label="Perfil"
-                      value={spec.profile}
-                      onChange={(e) =>
-                        patch({
-                          profile: e.target.value,
-                          prompt: profiles[e.target.value],
-                        })
-                      }
-                    >
-                      {Object.keys(profiles).map((p) => (
-                        <option key={p}>{p}</option>
+                  <div className="nc-fields">
+                    <label>
+                      Perfil editorial
+                      <select
+                        aria-label="Perfil"
+                        value={spec.profile}
+                        onChange={(e) =>
+                          patch({
+                            profile: e.target.value,
+                            prompt: profiles[e.target.value],
+                          })
+                        }
+                      >
+                        {Object.keys(profiles).map((p) => (
+                          <option key={p}>{p}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      Qué buscar
+                      <textarea
+                        rows={5}
+                        aria-label="Qué buscar"
+                        maxLength={2000}
+                        value={spec.prompt}
+                        onChange={(e) => patch({ prompt: e.target.value })}
+                      />
+                    </label>
+                    <div className="nc-limits">
+                      {[
+                        ["min", "Mín. (s)"],
+                        ["max", "Máx. (s)"],
+                        ["limit", "Por vídeo"],
+                      ].map(([k, label]) => (
+                        <label key={k}>
+                          {label}
+                          <input
+                            type="number"
+                            min="1"
+                            max={k === "limit" ? 15 : 300}
+                            value={spec[k]}
+                            onChange={(e) =>
+                              patch({ [k]: Number(e.target.value) })
+                            }
+                          />
+                        </label>
                       ))}
-                    </select>
-                  </label>
-                  <label>
-                    Qué buscar
-                    <textarea
-                      rows={5}
-                      aria-label="Qué buscar"
-                      maxLength={2000}
-                      value={spec.prompt}
-                      onChange={(e) => patch({ prompt: e.target.value })}
-                    />
-                  </label>
-                  <div className="nc-limits">
-                    {[
-                      ["min", "Mín. (s)"],
-                      ["max", "Máx. (s)"],
-                      ["limit", "Por vídeo"],
-                    ].map(([k, label]) => (
-                      <label key={k}>
-                        {label}
-                        <input
-                          type="number"
-                          min="1"
-                          max={k === "limit" ? 15 : 300}
-                          value={spec[k]}
-                          onChange={(e) =>
-                            patch({ [k]: Number(e.target.value) })
-                          }
-                        />
-                      </label>
-                    ))}
+                    </div>
                   </div>
-                </div>
-              </fieldset>
+                </fieldset>
+              </div>
               <footer className="nc-footer">
                 {(submitError || issue) && (
                   <p role="alert">{submitError || issue}</p>

@@ -1951,6 +1951,9 @@ def ollama_chat_json(
             "num_predict": OLLAMA_CLIP_ANALYSIS_NUM_PREDICT,
         },
     }
+    # Qwen 3.5 can spend the entire output budget reasoning before emitting JSON.
+    if not encoded_images and model_id.lower().split(":")[0] == "qwen3.5":
+        payload["think"] = False
 
     with httpx.Client(
         timeout=timeout,
