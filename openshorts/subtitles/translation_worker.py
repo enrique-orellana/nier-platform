@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any, Mapping
 
-from openshorts.ai.ai_client import chat_json, load_ai_config
+from openshorts.ai.ai_client import chat_json, load_ai_config, ollama_chat_json
 from openshorts.subtitles.subtitle_translation import translate_cue_texts
 
 TRANSLATION_BATCH_SIZE = 20
@@ -51,7 +51,10 @@ def _translate_batch(
     )
     last_count = None
     for _ in range(TRANSLATION_BATCH_ATTEMPTS):
-        payload = chat_json(ai_config, prompt, model=ai_config.text_model)
+        if ai_config.normalized_provider() == "ollama":
+            payload = ollama_chat_json(ai_config.base_url, ai_config.text_model, prompt)
+        else:
+            payload = chat_json(ai_config, prompt, model=ai_config.text_model)
         translated_texts = payload.get("translations") if isinstance(payload, dict) else None
         if isinstance(translated_texts, list):
             last_count = len(translated_texts)
@@ -90,7 +93,17 @@ def perform_translation(
     if not source_cues:
         raise ValueError("Source subtitle track has no cues")
 
-    ai_config = load_ai_config(_ai_headers(request_headers))
+    headers = _ai_headers(request_headers)
+    ai_config = load_ai_config(headers)
+    if ai_config.normalized_provider() == "ollama":
+        model = headers.get("X-AI-Model", "").strip().lower()
+        if not headers.get("X-AI-Base-Url", "").strip() or model in {"", "auto", "default"}:
+            raise ValueError("Choose an installed Ollama model and configure its local URL.")
+        if "cloud" in model:
+            raise ValueError("Choose a local Ollama model for translation.")
+    if ai_config.is_lmstudio():
+        # A server-wide cloud key must not be used as a local bearer token.
+        ai_config.api_key = headers.get("X-AI-Api-Key", "")
     if ai_config.is_gemini() and not ai_config.api_key:
         raise ValueError("Missing AI API key for subtitle translation")
 

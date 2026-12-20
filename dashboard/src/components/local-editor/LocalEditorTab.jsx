@@ -48,6 +48,8 @@ import {
   X,
 } from "lucide-react";
 import LocalEditorTimeline from "./LocalEditorTimeline";
+import TranslationModelPicker from "./TranslationModelPicker";
+import { useTranslationModel } from "./useTranslationModel";
 import SoundEventPreviewOverlay from "./SoundEventPreviewOverlay";
 import { activeSoundEventAt, normalizeSoundEvents } from "./soundEventTimeline";
 import ClipMetadataPanel from "./ClipMetadataPanel";
@@ -430,6 +432,7 @@ export default function LocalEditorTab({
   const [censorError, setCensorError] = useState("");
   const [translatingSubtitles, setTranslatingSubtitles] = useState(false);
   const [translationTarget, setTranslationTarget] = useState("");
+  const translation = useTranslationModel();
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -2206,7 +2209,10 @@ export default function LocalEditorTab({
       }));
       const response = await fetch(getApiUrl("/api/local-editor/translate"), {
         method: "POST",
-        headers: { "Content-Type": "application/json", ...getLocalAiHeaders() },
+        headers: {
+          "Content-Type": "application/json",
+          ...translation.headers(),
+        },
         body: JSON.stringify({
           target_language: targetLanguage,
           source_track_id: activeSubtitleTrackId || "original",
@@ -4911,12 +4917,17 @@ export default function LocalEditorTab({
                               </div>
                             </label>
                           </div>
+                          <TranslationModelPicker
+                            selection={translation}
+                            disabled={translatingSubtitles}
+                          />
                           <Button
                             variant="ghost"
                             type="button"
                             aria-label="Translate subtitles"
                             onClick={translateSubtitles}
                             disabled={
+                              !!translation.issue ||
                               translatingSubtitles ||
                               !subtitleCues.length ||
                               !translationTarget ||

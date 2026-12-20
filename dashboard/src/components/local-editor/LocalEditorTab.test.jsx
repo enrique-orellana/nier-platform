@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import VersionHistory from "../editor/VersionHistory";
 import { usePlaybackClock } from "../../lib/playbackClock";
 import LocalEditorTab from "./LocalEditorTab";
+import { TranslationModels } from "./useTranslationModel";
 import { DEFAULT_SUBTITLE_STYLE } from "./localEditorStyles";
 import {
   EDITOR_LAYOUT_STORAGE_KEY,
@@ -3455,6 +3456,124 @@ describe("LocalEditorTab", () => {
     expect(
       screen.queryByRole("dialog", { name: /persist subtitles/i }),
     ).not.toBeInTheDocument();
+  });
+
+  it("blocks a saved translation model when it is no longer installed", () => {
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+    localStorage.setItem(
+      "subtitle_translation_v1",
+      JSON.stringify({
+        provider: "ollama",
+        models: { ollama: "removed" },
+      }),
+    );
+    const { unmount } = render(
+      <TranslationModels.Provider
+        value={{
+          ollamaBaseUrl: "http://localhost:11434",
+          ollamaDiscovery: {
+            models: [{ id: "installed" }, { id: "bad:CLOUD" }],
+          },
+        }}
+      >
+        <LocalEditorTab
+          initialVideoUrl="/test.mp4"
+          initialFeature="subtitles"
+          initialEditorState={{
+            subtitleLanguage: "it",
+            subtitleCues: [{ id: "c", text: "Ciao", startMs: 0, endMs: 1000 }],
+          }}
+        />
+      </TranslationModels.Provider>,
+    );
+    fireEvent.change(screen.getByLabelText("Translation target language"), {
+      target: { value: "en" },
+    });
+    expect(screen.getByLabelText("Translate subtitles")).toBeDisabled();
+    expect(screen.getByText(/model is unavailable/)).toBeVisible();
+    expect(screen.queryByRole("option", { name: "bad:CLOUD" })).toBeNull();
+    fireEvent.change(screen.getByLabelText("Translation model"), {
+      target: { value: "installed" },
+    });
+    expect(screen.getByLabelText("Translate subtitles")).toBeEnabled();
+    unmount();
+  });
+
+  it("uses a translation model independently and never sends cloud credentials to Ollama", async () => {
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+    localStorage.setItem("ai_provider_v1", "openai-codex");
+    localStorage.setItem("ai_api_key_v1", "unrelated");
+    localStorage.setItem("ai_text_model_v1", "global-model");
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        translationId: "test",
+        status: "done",
+        track: { cues: [{ text: "Hi" }] },
+      }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const context = {
+      ollamaBaseUrl: "http://localhost:11434",
+      ollamaDiscovery: { models: [{ id: "small" }, { id: "other" }] },
+      codexModels: {
+        models: [
+          { id: "global-model" },
+          { id: "chosen", efforts: [{ id: "high", label: "High" }] },
+        ],
+      },
+    };
+    const renderEditor = () =>
+      render(
+        <TranslationModels.Provider value={context}>
+          <LocalEditorTab
+            initialVideoUrl="/test.mp4"
+            initialFeature="subtitles"
+            initialEditorState={{
+              subtitleLanguage: "it",
+              subtitleCues: [
+                { id: "c", text: "Ciao", startMs: 0, endMs: 1000 },
+              ],
+            }}
+          />
+        </TranslationModels.Provider>,
+      );
+    const change = (name, value) =>
+      fireEvent.change(screen.getByLabelText(name), { target: { value } });
+    const first = renderEditor();
+    expect(screen.getByLabelText("Translation model")).toHaveValue(
+      "global-model",
+    );
+    change("Translation model", "chosen");
+    change("Translation reasoning effort", "high");
+    change("Translation provider", "ollama");
+    expect(screen.queryByLabelText("Translation reasoning effort")).toBeNull();
+    change("Translation model", "other");
+    first.unmount();
+    const next = renderEditor();
+    expect(screen.getByLabelText("Translation model")).toHaveValue("other");
+    change("Translation target language", "en");
+    fireEvent.click(screen.getByLabelText("Translate subtitles"));
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/local-editor/translate",
+        expect.objectContaining({
+          headers: {
+            "Content-Type": "application/json",
+            "X-AI-Provider": "ollama",
+            "X-AI-Model": "other",
+            "X-AI-Base-Url": "http://localhost:11434",
+          },
+        }),
+      ),
+    );
+    expect(localStorage.getItem("ai_text_model_v1")).toBe("global-model");
+    change("Translation provider", "openai-codex");
+    expect(screen.getByLabelText("Translation model")).toHaveValue("chosen");
+    expect(screen.getByLabelText("Translation reasoning effort")).toHaveValue(
+      "high",
+    );
+    next.unmount();
   });
 
   it("translates the current subtitle track and records one undoable action", async () => {

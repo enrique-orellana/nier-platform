@@ -39,6 +39,7 @@ import AudioSettingsPanel from "./components/AudioSettingsPanel";
 import AISettingsPanel from "./components/AISettingsPanel";
 import AIAgentPage from "./components/AIAgentPage";
 import LocalEditorTab from "./components/local-editor/LocalEditorTab";
+import { TranslationModels } from "./components/local-editor/useTranslationModel";
 import {
   getLocalTranscriptionLanguage,
   setLocalTranscriptionLanguage,
@@ -1641,7 +1642,7 @@ function App() {
     );
   };
 
-  return (
+  const workspace = (
     <SidebarProvider
       open={!sidebarCollapsed}
       onOpenChange={handleSidebarOpenChange}
@@ -2578,6 +2579,21 @@ function App() {
         uploadUserId={uploadUserId}
       />
     </SidebarProvider>
+  );
+  return (
+    <TranslationModels.Provider
+      value={{
+        aiProvider,
+        aiTextModel,
+        aiTextEffort,
+        ollamaDiscovery,
+        ollamaBaseUrl,
+        codexModels,
+        lmStudioModels,
+      }}
+    >
+      {workspace}
+    </TranslationModels.Provider>
   );
 }
 
