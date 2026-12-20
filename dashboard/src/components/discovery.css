@@ -680,10 +680,6 @@
   padding: 22px 24px;
   min-width: 0;
 }
-.nc-config-body > .nc-fields {
-  gap: 12px;
-  padding: 18px 22px;
-}
 .nc-fields + .nc-fields {
   border-left: 1px solid var(--line);
 }
@@ -704,7 +700,7 @@
 }
 .nc-fields textarea {
   resize: vertical;
-  min-height: 102px;
+  min-height: 130px;
   line-height: 1.55;
 }
 .nc .nc-fields .nc-consent,
@@ -732,77 +728,8 @@
   color: var(--accent);
   background: color-mix(in srgb, var(--mint) 12%, transparent);
 }
-.nc-languages {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  gap: 10px;
-}
-.nc-languages + small {
-  margin-top: -6px;
-}
-.nc .nc-languages select[aria-invalid="true"] {
-  border-color: var(--accent);
-}
-.nc-providers,
-.nc-routing {
-  grid-column: 1 / -1;
-  min-width: 0;
-  padding-inline: 22px;
-}
-.nc-providers {
-  border-top: 1px solid var(--line);
-}
-.nc-providers summary {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding-block: 14px;
-  font-weight: 620;
-  list-style: none;
-}
-.nc-providers summary small {
-  flex: 1;
-  min-width: 0;
-  text-align: right;
-  font-weight: 480;
-}
-.nc-providers summary:hover,
-.nc-providers[open] summary {
-  color: var(--accent);
-}
-.nc-providers[open] summary svg:last-child {
-  transform: rotate(90deg);
-}
-.nc-fields.nc-options {
-  padding: 0 0 14px;
-}
-.nc-options .nc-vision,
-.nc-options .nc-correction {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: end;
-  gap: 12px 20px;
-}
-.nc-options .nc-correction > :is(.nc-consent, small) {
-  grid-column: 1 / -1;
-}
-.nc-routing {
-  padding-bottom: 14px;
-}
-.nc .nc-footer button.nc-resolve {
-  border: none;
-  padding: 0;
-  background: transparent;
-  text-align: left;
-}
-.nc .nc-footer .nc-consent {
-  flex: 1;
-  min-width: 0;
-}
-.nc-footer .nc-consent small {
-  display: block;
-  color: var(--accent);
+.nc-vision {
+  gap: 12px;
 }
 .nc-correction,
 .nc-edit {
@@ -1553,8 +1480,7 @@
     display: flex;
     flex-direction: column;
   }
-  .nc-fields,
-  .nc-config-body > .nc-fields {
+  .nc-fields {
     flex: none;
     padding: 16px;
   }
@@ -1566,27 +1492,6 @@
   .nc-footer,
   .nc-transport {
     padding: 12px 16px;
-  }
-  .nc-providers,
-  .nc-routing {
-    padding-inline: 16px;
-  }
-  .nc-providers summary {
-    display: grid;
-    grid-template-columns: auto 1fr auto;
-    row-gap: 4px;
-  }
-  .nc-providers summary small {
-    grid-column: 2;
-    grid-row: 2;
-    text-align: left;
-  }
-  .nc-options .nc-vision,
-  .nc-options .nc-correction {
-    grid-template-columns: 1fr;
-  }
-  .nc .nc-footer .nc-consent {
-    flex-basis: 100%;
   }
   .nc-footer .nc-primary {
     width: 100%;
@@ -1606,11 +1511,5 @@
   }
   .nc-dialog-inner {
     max-height: none;
-  }
-}
-
-@media (max-width: 480px) {
-  .nc-languages {
-    grid-auto-flow: row;
   }
 }
