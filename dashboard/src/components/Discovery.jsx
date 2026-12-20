@@ -258,6 +258,12 @@ export default function Discovery({
   const spoken = spec.mode === "transcript";
   const [audioOverride, setAudioLanguage] = useState("");
   const audioLanguage = audioOverride || transcriptionLanguage || "auto";
+  const sameLanguage =
+    spoken && Object.hasOwn(SUBTITLE_LANGUAGES, audioLanguage);
+  const outputLanguage =
+    spec.output_language || (sameLanguage ? audioLanguage : "");
+  const providerSettings = useRef(null);
+  const textLanguageField = useRef(null);
   const [speech, chooseSpeech] = useState("local");
   const [whisper, chooseWhisper] = useState("");
   const localModel =
@@ -698,7 +704,7 @@ export default function Discovery({
   const busyTasks = tasks.filter((t) =>
     ["running", "queued"].includes(t.state),
   ).length;
-  function analysisIssue() {
+  function sourceIssue() {
     if (scope === "selection" && !selected.length)
       return "Selecciona un vídeo o cambia el origen.";
     if (
@@ -709,6 +715,9 @@ export default function Discovery({
       return hasFolders
         ? "Incluye las subcarpetas o abre una que contenga vídeos."
         : "Esta carpeta no contiene vídeos.";
+    return "";
+  }
+  function providerIssue() {
     if (spoken && speech === "local" && !listing.localSpeechModel)
       return "Whisper local no está configurado en el servidor.";
     if (needsRouter && !providerKey("openrouter").trim())
@@ -733,20 +742,35 @@ export default function Discovery({
       return "Introduce la URL de LM Studio.";
     if (spoken && provider === "ollama" && /cloud/i.test(analysisModel))
       return "Elige un modelo local de Ollama.";
-    if (
-      ![spec.min, spec.max, spec.limit].every(Number.isInteger) ||
-      spec.min < 1 ||
-      spec.max < spec.min ||
-      spec.max > 300 ||
-      spec.limit < 1 ||
-      spec.limit > 15
-    )
-      return "Usa segundos enteros de 1 a 300 en orden y de 1 a 15 cortes.";
-    if (!spec.output_language)
-      return "Elige el idioma de los títulos y las descripciones.";
     return "";
   }
-  const issue = configuring ? analysisIssue() : "";
+  const sourceProblem = configuring ? sourceIssue() : "";
+  const modelIssue = configuring ? providerIssue() : "";
+  const invalidLimits =
+    ![spec.min, spec.max, spec.limit].every(Number.isInteger) ||
+    spec.min < 1 ||
+    spec.max < spec.min ||
+    spec.max > 300 ||
+    spec.limit < 1 ||
+    spec.limit > 15;
+  const issue =
+    sourceProblem ||
+    (!outputLanguage && "Elige el idioma de los textos") ||
+    (invalidLimits &&
+      "Usa segundos enteros de 1 a 300 en orden y de 1 a 15 cortes.") ||
+    modelIssue;
+  const whisperLabel = (id) =>
+    id
+      ?.replace("Systran/faster-whisper-", "Whisper ")
+      .replace("large-v3", "Large V3");
+  const modelSummary = [
+    spoken && (needsRouter ? "OpenRouter" : whisperLabel(localModel)),
+    providers[provider],
+    analysisModel,
+    correct && "Corrección con ChatGPT",
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const disabled =
     busy || !rights || !bucket || loading || !!folderError || !!issue;
   const openSettings = () => {
@@ -1248,276 +1272,62 @@ export default function Discovery({
                         Transcripción
                       </button>
                     </div>
-                    <div className="nc-vision">
+                    <div className="nc-languages">
                       {spoken && (
-                        <>
-                          <label>
-                            Idioma del audio
-                            <select
-                              aria-label="Idioma del audio"
-                              value={audioLanguage}
-                              onChange={(event) => {
-                                setAudioLanguage(event.target.value);
-                                confirm(false);
-                              }}
-                            >
-                              <option value="auto">
-                                Detectar automáticamente
-                              </option>
-                              {Object.entries(SUBTITLE_LANGUAGES).map(
-                                ([code, name]) => (
-                                  <option key={code} value={code}>
-                                    {name}
-                                  </option>
-                                ),
-                              )}
-                            </select>
-                          </label>
-                          <label>
-                            Proveedor de transcripción
-                            <select
-                              value={speech}
-                              onChange={(e) => {
-                                chooseSpeech(e.target.value);
-                                confirm(false);
-                              }}
-                            >
-                              <option value="local">
-                                Whisper local (Speaches)
-                              </option>
-                              <option value="openrouter">OpenRouter</option>
-                            </select>
-                          </label>
-                          {speech === "local" &&
-                          listing.discoveryWhisper &&
-                          listing.discoveryWhisper !==
-                            listing.localSpeechModel ? (
-                            <label>
-                              Modelo de Whisper
-                              <select
-                                value={localModel}
-                                onChange={(e) => chooseWhisper(e.target.value)}
-                              >
-                                {[
-                                  listing.discoveryWhisper,
-                                  listing.localSpeechModel,
-                                ].map((id) => (
-                                  <option key={id} value={id}>
-                                    {id
-                                      .replace(
-                                        "Systran/faster-whisper-",
-                                        "Whisper ",
-                                      )
-                                      .replace("large-v3", "Large V3")}
-                                  </option>
-                                ))}
-                              </select>
-                            </label>
-                          ) : (
-                            <small>
-                              {speech === "local"
-                                ? listing.localSpeechModel
-                                : transcriptionModel}
-                            </small>
-                          )}
-                          {needsRouter && provider !== "openrouter" && (
-                            <label>
-                              Clave de OpenRouter para transcripción
-                              <input
-                                type="password"
-                                autoComplete="off"
-                                value={providerKey("openrouter")}
-                                onChange={(e) =>
-                                  setKeys({
-                                    ...keys,
-                                    openrouter: e.target.value,
-                                  })
-                                }
-                              />
-                            </label>
-                          )}
-                        </>
-                      )}
-                      <label>
-                        {spoken ? "Análisis del texto" : "Proveedor visual"}
-                        <select
-                          value={provider}
-                          onChange={(e) => {
-                            chooseProvider(e.target.value);
-                            localStorage.setItem(
-                              spoken
-                                ? "discovery-text-provider"
-                                : "discovery-provider",
-                              e.target.value,
-                            );
-                            confirm(false);
-                          }}
-                        >
-                          {Object.entries(providers).map(([id, name]) => (
-                            <option key={id} value={id}>
-                              {name}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      {provider === "lmstudio" && (
                         <label>
-                          URL de LM Studio
-                          <input
-                            type="url"
-                            value={studioOrigin}
-                            onChange={(e) => setStudioOrigin(e.target.value)}
-                          />
-                        </label>
-                      )}
-                      <label>
-                        {spoken ? "Modelo de texto" : "Modelo visual"}
-                        {catalogMode && suggestions.length ? (
+                          Idioma del audio
                           <select
-                            value={analysisModel}
-                            onChange={(e) => chooseModel(e.target.value)}
-                          >
-                            {!suggestions.some(
-                              (m) => m.id === analysisModel,
-                            ) && (
-                              <option value={analysisModel} disabled>
-                                Selecciona un modelo
-                              </option>
-                            )}
-                            {suggestions.map((m) => (
-                              <option key={m.id} value={m.id}>
-                                {m.label || m.id}
-                              </option>
-                            ))}
-                          </select>
-                        ) : (
-                          <input
-                            key={provider}
-                            list="nc-models"
-                            placeholder={
-                              spoken
-                                ? "ID del modelo de texto"
-                                : "ID del modelo con visión"
-                            }
-                            value={analysisModel}
-                            onChange={(e) => chooseModel(e.target.value)}
-                          />
-                        )}
-                      </label>
-                      {efforts.length > 0 && (
-                        <label>
-                          Esfuerzo de razonamiento
-                          <select
-                            value={effort}
+                            aria-label="Idioma del audio"
+                            value={audioLanguage}
                             onChange={(event) => {
-                              const value = event.target.value;
-                              confirm(false);
-                              setModels({ ...models, [effortKey]: value });
-                              localStorage.setItem(effortKey, value);
+                              setAudioLanguage(event.target.value);
                             }}
                           >
-                            {!effort && (
-                              <option value="">Predeterminado</option>
+                            <option value="auto">Automático</option>
+                            {Object.entries(SUBTITLE_LANGUAGES).map(
+                              ([code, name]) => (
+                                <option key={code} value={code}>
+                                  {name}
+                                </option>
+                              ),
                             )}
-                            {efforts.map((e) => (
-                              <option
-                                key={e.id}
-                                value={e.id}
-                                title={e.description}
-                              >
-                                {e.label || e.id}
-                              </option>
-                            ))}
                           </select>
                         </label>
                       )}
-                      <datalist id="nc-models">
-                        {suggestions.map((m) => (
-                          <option key={m.id || m} value={m.id || m}>
-                            {m.label || ""}
+                      <label>
+                        Idioma de los textos
+                        <select
+                          ref={textLanguageField}
+                          aria-label="Idioma de los textos"
+                          aria-invalid={!outputLanguage}
+                          aria-describedby="nc-language-help"
+                          value={spec.output_language}
+                          onChange={(event) => {
+                            patch({ output_language: event.target.value });
+                          }}
+                        >
+                          <option value="" disabled={!sameLanguage}>
+                            {sameLanguage
+                              ? "Igual que el audio"
+                              : "Elige un idioma"}
                           </option>
-                        ))}
-                      </datalist>
-                      {keyHeaders[provider] && (
-                        <label>
-                          Clave de {providers[provider]} para Discovery
-                          <input
-                            key={provider}
-                            type="password"
-                            autoComplete="off"
-                            placeholder="No se guardará en disco"
-                            value={providerKey(provider)}
-                            onChange={(e) =>
-                              setKeys({ ...keys, [provider]: e.target.value })
-                            }
-                          />
-                        </label>
-                      )}
-                      {provider === "ollama" && (
-                        <button onClick={openSettings}>
-                          Configurar Ollama
-                        </button>
-                      )}
-                      {isCodex && !codexConnected && (
-                        <button onClick={openSettings}>
-                          Conectar ChatGPT en Ajustes
-                        </button>
-                      )}
-                      {spoken ? (
-                        <small>
-                          {needsRouter
-                            ? "El audio se enviará a OpenRouter. "
-                            : "El audio se transcribe en este equipo. "}
-                          {["ollama", "lmstudio"].includes(provider)
-                            ? "La selección de momentos se realiza en local. "
-                            : "Se enviarán el texto y las instrucciones a " +
-                              providers[provider] +
-                              ". "}
-                          {(needsRouter ||
-                            !["ollama", "lmstudio"].includes(provider)) &&
-                            "Puede consumir cuota o generar costes."}
-                        </small>
-                      ) : (
-                        provider !== "ollama" && (
-                          <small>
-                            Se enviarán fotogramas e instrucciones a{" "}
-                            {providers[provider]}. Usa un modelo con visión.{" "}
-                            {provider !== "lmstudio" &&
-                              "Puede consumir cuota o generar costes."}
-                          </small>
-                        )
-                      )}
+                          {Object.entries(SUBTITLE_LANGUAGES).map(
+                            ([code, name]) => (
+                              <option key={code} value={code}>
+                                {name}
+                              </option>
+                            ),
+                          )}
+                        </select>
+                      </label>
                     </div>
+                    <small id="nc-language-help">
+                      {spoken
+                        ? "Textos para títulos, descripciones y ganchos."
+                        : "Visión analiza fotogramas sin transcribir el audio."}
+                    </small>
                   </div>
                   <div className="nc-fields">
-                    <label>
-                      Idioma de los textos
-                      <select
-                        aria-label="Idioma de los textos"
-                        value={spec.output_language}
-                        onChange={(event) => {
-                          patch({ output_language: event.target.value });
-                          confirm(false);
-                        }}
-                      >
-                        <option value="" disabled>
-                          Elige un idioma
-                        </option>
-                        {Object.entries(SUBTITLE_LANGUAGES).map(
-                          ([code, name]) => (
-                            <option key={code} value={code}>
-                              {name}
-                            </option>
-                          ),
-                        )}
-                      </select>
-                      <small>
-                        Títulos, descripciones y ganchos.{" "}
-                        {spoken
-                          ? "El audio se transcribe en el idioma hablado."
-                          : "El análisis visual no genera subtítulos."}
-                      </small>
-                    </label>
                     <label>
                       Perfil editorial
                       <select
@@ -1538,7 +1348,7 @@ export default function Discovery({
                     <label>
                       Qué buscar
                       <textarea
-                        rows={5}
+                        rows={4}
                         aria-label="Qué buscar"
                         maxLength={2000}
                         value={spec.prompt}
@@ -1565,109 +1375,382 @@ export default function Discovery({
                         </label>
                       ))}
                     </div>
-                    {spoken && speech === "local" && (
-                      <div className="nc-correction">
-                        <label className="nc-consent">
-                          <input
-                            type="checkbox"
-                            checked={correct}
-                            onChange={(e) =>
-                              changeCorrection(
-                                "enabled",
-                                e.target.checked ? "1" : "0",
-                              )
-                            }
-                          />
-                          Corregir con ChatGPT
-                        </label>
-                        {correct && (
+                  </div>
+                  <details
+                    ref={providerSettings}
+                    className="nc-providers"
+                    onToggle={(event) => {
+                      if (event.currentTarget.open)
+                        event.currentTarget.scrollIntoView?.({
+                          block: "start",
+                        });
+                    }}
+                  >
+                    <summary>
+                      <SlidersHorizontal size={16} />
+                      Proveedores y modelos
+                      <small>{modelSummary}</small>
+                      <ChevronRight size={16} />
+                    </summary>
+                    <div className="nc-fields nc-options">
+                      <div className="nc-vision">
+                        {spoken && (
                           <>
                             <label>
-                              Modelo de corrección
+                              Proveedor de transcripción
                               <select
-                                value={editor?.id || ""}
-                                onChange={(e) =>
-                                  changeCorrection("model", e.target.value)
-                                }
+                                value={speech}
+                                onChange={(e) => {
+                                  chooseSpeech(e.target.value);
+                                  confirm(false);
+                                }}
                               >
-                                {!editor && (
-                                  <option value="" disabled>
-                                    Elige un modelo
-                                  </option>
-                                )}
-                                {editors.map((m) => (
-                                  <option key={m.id} value={m.id}>
-                                    {m.label || m.id}
-                                  </option>
-                                ))}
+                                <option value="local">
+                                  Whisper local (Speaches)
+                                </option>
+                                <option value="openrouter">OpenRouter</option>
                               </select>
                             </label>
-                            {levels.length > 0 && (
+                            {speech === "local" &&
+                            listing.discoveryWhisper &&
+                            listing.discoveryWhisper !==
+                              listing.localSpeechModel ? (
                               <label>
-                                Esfuerzo de corrección
+                                Modelo de Whisper
                                 <select
-                                  value={correctionEffort}
+                                  value={localModel}
                                   onChange={(e) =>
-                                    changeCorrection("effort", e.target.value)
+                                    chooseWhisper(e.target.value)
                                   }
                                 >
-                                  {levels.map((e) => (
-                                    <option key={e.id} value={e.id}>
-                                      {e.label || e.id}
+                                  {[
+                                    listing.discoveryWhisper,
+                                    listing.localSpeechModel,
+                                  ].map((id) => (
+                                    <option key={id} value={id}>
+                                      {whisperLabel(id)}
                                     </option>
                                   ))}
                                 </select>
                               </label>
+                            ) : (
+                              <small>
+                                {speech === "local"
+                                  ? listing.localSpeechModel
+                                  : transcriptionModel}
+                              </small>
                             )}
-                            {editor?.supportsVision && (
-                              <label className="nc-consent">
+                            {needsRouter && provider !== "openrouter" && (
+                              <label>
+                                Clave de OpenRouter para transcripción
                                 <input
-                                  type="checkbox"
-                                  checked={sendFrames}
+                                  type="password"
+                                  autoComplete="off"
+                                  value={providerKey("openrouter")}
                                   onChange={(e) =>
-                                    changeCorrection("frames", e.target.checked)
+                                    setKeys({
+                                      ...keys,
+                                      openrouter: e.target.value,
+                                    })
                                   }
-                                />{" "}
-                                Usar contexto visual
+                                />
                               </label>
-                            )}
-                            <small>
-                              ChatGPT recibirá el texto, el perfil y las
-                              instrucciones
-                              {sendFrames
-                                ? " y hasta 3 fotogramas por bloque"
-                                : ""}
-                              . Consume cuota. Revisa los cambios en Actividad.
-                            </small>
-                            {!codexConnected && (
-                              <button onClick={openSettings}>
-                                Conectar ChatGPT
-                              </button>
                             )}
                           </>
                         )}
+                        <label>
+                          {spoken ? "Análisis del texto" : "Proveedor visual"}
+                          <select
+                            value={provider}
+                            onChange={(e) => {
+                              chooseProvider(e.target.value);
+                              localStorage.setItem(
+                                spoken
+                                  ? "discovery-text-provider"
+                                  : "discovery-provider",
+                                e.target.value,
+                              );
+                              confirm(false);
+                            }}
+                          >
+                            {Object.entries(providers).map(([id, name]) => (
+                              <option key={id} value={id}>
+                                {name}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        {provider === "lmstudio" && (
+                          <label>
+                            URL de LM Studio
+                            <input
+                              type="url"
+                              value={studioOrigin}
+                              onChange={(e) => setStudioOrigin(e.target.value)}
+                            />
+                          </label>
+                        )}
+                        <label>
+                          {spoken ? "Modelo de texto" : "Modelo visual"}
+                          {catalogMode && suggestions.length ? (
+                            <select
+                              value={analysisModel}
+                              onChange={(e) => chooseModel(e.target.value)}
+                            >
+                              {!suggestions.some(
+                                (m) => m.id === analysisModel,
+                              ) && (
+                                <option value={analysisModel} disabled>
+                                  Selecciona un modelo
+                                </option>
+                              )}
+                              {suggestions.map((m) => (
+                                <option key={m.id} value={m.id}>
+                                  {m.label || m.id}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <input
+                              key={provider}
+                              list="nc-models"
+                              placeholder={
+                                spoken
+                                  ? "ID del modelo de texto"
+                                  : "ID del modelo con visión"
+                              }
+                              value={analysisModel}
+                              onChange={(e) => chooseModel(e.target.value)}
+                            />
+                          )}
+                        </label>
+                        {efforts.length > 0 && (
+                          <label>
+                            Esfuerzo de razonamiento
+                            <select
+                              value={effort}
+                              onChange={(event) => {
+                                const value = event.target.value;
+                                confirm(false);
+                                setModels({ ...models, [effortKey]: value });
+                                localStorage.setItem(effortKey, value);
+                              }}
+                            >
+                              {!effort && (
+                                <option value="">Predeterminado</option>
+                              )}
+                              {efforts.map((e) => (
+                                <option
+                                  key={e.id}
+                                  value={e.id}
+                                  title={e.description}
+                                >
+                                  {e.label || e.id}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        )}
+                        <datalist id="nc-models">
+                          {suggestions.map((m) => (
+                            <option key={m.id || m} value={m.id || m}>
+                              {m.label || ""}
+                            </option>
+                          ))}
+                        </datalist>
+                        {keyHeaders[provider] && (
+                          <label>
+                            Clave de {providers[provider]} para Discovery
+                            <input
+                              key={provider}
+                              type="password"
+                              autoComplete="off"
+                              placeholder="No se guardará en disco"
+                              value={providerKey(provider)}
+                              onChange={(e) =>
+                                setKeys({ ...keys, [provider]: e.target.value })
+                              }
+                            />
+                          </label>
+                        )}
+                        {provider === "ollama" && (
+                          <button onClick={openSettings}>
+                            Configurar Ollama
+                          </button>
+                        )}
+                        {isCodex && !codexConnected && (
+                          <button onClick={openSettings}>
+                            Conectar ChatGPT en Ajustes
+                          </button>
+                        )}
                       </div>
+                      {spoken && speech === "local" && (
+                        <div className="nc-correction">
+                          <label className="nc-consent">
+                            <input
+                              type="checkbox"
+                              checked={correct}
+                              onChange={(e) =>
+                                changeCorrection(
+                                  "enabled",
+                                  e.target.checked ? "1" : "0",
+                                )
+                              }
+                            />
+                            Corregir con ChatGPT
+                          </label>
+                          {correct && (
+                            <>
+                              <label>
+                                Modelo de corrección
+                                <select
+                                  value={editor?.id || ""}
+                                  onChange={(e) =>
+                                    changeCorrection("model", e.target.value)
+                                  }
+                                >
+                                  {!editor && (
+                                    <option value="" disabled>
+                                      Elige un modelo
+                                    </option>
+                                  )}
+                                  {editors.map((m) => (
+                                    <option key={m.id} value={m.id}>
+                                      {m.label || m.id}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                              {levels.length > 0 && (
+                                <label>
+                                  Esfuerzo de corrección
+                                  <select
+                                    value={correctionEffort}
+                                    onChange={(e) =>
+                                      changeCorrection("effort", e.target.value)
+                                    }
+                                  >
+                                    {levels.map((e) => (
+                                      <option key={e.id} value={e.id}>
+                                        {e.label || e.id}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </label>
+                              )}
+                              {editor?.supportsVision && (
+                                <label className="nc-consent">
+                                  <input
+                                    type="checkbox"
+                                    checked={sendFrames}
+                                    onChange={(e) =>
+                                      changeCorrection(
+                                        "frames",
+                                        e.target.checked,
+                                      )
+                                    }
+                                  />{" "}
+                                  Usar contexto visual
+                                </label>
+                              )}
+                              <small>
+                                ChatGPT recibirá el texto, el perfil y las
+                                instrucciones
+                                {sendFrames
+                                  ? " y hasta 3 fotogramas por bloque"
+                                  : ""}
+                                . Consume cuota. Revisa los cambios en
+                                Actividad.
+                              </small>
+                              {!codexConnected && (
+                                <button onClick={openSettings}>
+                                  Conectar ChatGPT
+                                </button>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </details>
+                  <small className="nc-routing">
+                    {spoken ? (
+                      <>
+                        {needsRouter
+                          ? "Audio a OpenRouter."
+                          : "Audio transcrito en local."}{" "}
+                        {["ollama", "lmstudio"].includes(provider)
+                          ? "Análisis local."
+                          : "Texto e instrucciones a " +
+                            providers[provider] +
+                            "."}
+                      </>
+                    ) : provider === "ollama" ? (
+                      "Análisis visual con Ollama."
+                    ) : (
+                      "Fotogramas e instrucciones a " +
+                      providers[provider] +
+                      "."
                     )}
-                  </div>
+                    {(correct ||
+                      needsRouter ||
+                      !["ollama", "lmstudio"].includes(provider)) &&
+                      " Puede consumir cuota o generar costes."}
+                  </small>
                 </fieldset>
               </div>
               <footer className="nc-footer">
                 {(submitError || issue) && (
-                  <p role="alert">{submitError || issue}</p>
+                  <p role="alert">
+                    {submitError ||
+                      (issue === modelIssue ? (
+                        <button
+                          className="nc-resolve"
+                          onClick={() => {
+                            if (providerSettings.current.open)
+                              providerSettings.current.scrollIntoView?.({
+                                block: "start",
+                              });
+                            else providerSettings.current.open = true;
+                            providerSettings.current
+                              .querySelector("summary")
+                              .focus();
+                          }}
+                        >
+                          {issue} Revisar modelos <ChevronRight size={14} />
+                        </button>
+                      ) : !outputLanguage && !sourceProblem ? (
+                        <button
+                          className="nc-resolve"
+                          onClick={() => textLanguageField.current.focus()}
+                        >
+                          {issue}
+                          <ChevronRight size={14} />
+                        </button>
+                      ) : (
+                        issue
+                      ))}
+                  </p>
                 )}
                 <div className="nc-row">
                   <label className="nc-consent">
                     <input
                       type="checkbox"
+                      required
                       checked={rights}
                       disabled={busy}
                       onChange={(e) => confirm(e.target.checked)}
                     />{" "}
-                    Tengo derechos para procesar este material.
-                    {correct &&
-                      (sendFrames
-                        ? " Autorizo enviar texto y fotogramas a ChatGPT."
-                        : " Autorizo enviar texto a ChatGPT.")}
+                    <span>
+                      Tengo derechos para procesar este material.
+                      {correct &&
+                        (sendFrames
+                          ? " Autorizo enviar texto y fotogramas a ChatGPT."
+                          : " Autorizo enviar texto a ChatGPT.")}
+                      {!rights && !issue && (
+                        <small>Marca esta casilla para continuar.</small>
+                      )}
+                    </span>
                   </label>
                   <button
                     className="nc-primary"
@@ -1676,7 +1759,7 @@ export default function Discovery({
                       act({
                         action: scope === "watch" ? "watch" : "scan",
                         keys: scope === "selection" ? selected : [],
-                        spec: { ...spec, dir },
+                        spec: { ...spec, output_language: outputLanguage, dir },
                         acknowledged: rights,
                       })
                     }

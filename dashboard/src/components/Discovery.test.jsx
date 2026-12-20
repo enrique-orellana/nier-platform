@@ -211,6 +211,10 @@ it("browses and submits only the checked Nextcloud videos", async () => {
   fireEvent.click(screen.getByText(/b\.mp4/));
   fireEvent.click(screen.getByRole("button", { name: "Configurar análisis" }));
   expect(screen.getByLabelText("Idioma de los textos")).toHaveValue("");
+  fireEvent.click(
+    screen.getByRole("button", { name: "Elige el idioma de los textos" }),
+  );
+  expect(screen.getByLabelText("Idioma de los textos")).toHaveFocus();
   fireEvent.click(screen.getByLabelText(/Tengo derechos/));
   expect(
     screen.getByRole("button", { name: "Analizar selección" }),
@@ -218,7 +222,7 @@ it("browses and submits only the checked Nextcloud videos", async () => {
   fireEvent.change(screen.getByLabelText("Idioma de los textos"), {
     target: { value: "it" },
   });
-  fireEvent.click(screen.getByLabelText(/Tengo derechos/));
+  expect(screen.getByLabelText(/Tengo derechos/)).toBeChecked();
   fireEvent.click(screen.getByRole("button", { name: "Analizar selección" }));
   await waitFor(() =>
     expect(sent[0]).toMatchObject({
@@ -703,4 +707,54 @@ it("keeps OpenRouter speech and Gemini analysis keys separate and clears consent
     /voice-key|text-key/,
   );
   await screen.findByText("Cola de análisis");
+});
+
+it("uses the chosen audio language for text until overridden and never submits auto as text", async () => {
+  const { sent } = mount();
+  fireEvent.click(await screen.findByText("todo"));
+  await screen.findByText("a.mp4");
+  fireEvent.click(screen.getByRole("button", { name: "Configurar análisis" }));
+  fireEvent.click(screen.getByText("Transcripción"));
+  const audio = screen.getByLabelText("Idioma del audio");
+  const output = screen.getByLabelText("Idioma de los textos");
+  const submit = screen.getByText("Analizar carpeta");
+  const rights = screen.getByLabelText(/Tengo derechos/);
+  fireEvent.change(audio, { target: { value: "it" } });
+  expect(output.selectedOptions[0]).toHaveTextContent("Igual que el audio");
+  expect(submit).toBeDisabled();
+  expect(screen.getByText("Marca esta casilla para continuar.")).toBeVisible();
+  fireEvent.click(rights);
+  expect(submit).toBeEnabled();
+  fireEvent.change(audio, { target: { value: "auto" } });
+  expect(submit).toBeDisabled();
+  fireEvent.click(submit);
+  expect(sent).toHaveLength(0);
+  fireEvent.change(output, { target: { value: "en" } });
+  fireEvent.change(audio, { target: { value: "de" } });
+  expect(output).toHaveValue("en");
+  fireEvent.change(output, { target: { value: "" } });
+  fireEvent.change(audio, { target: { value: "it" } });
+  fireEvent.click(submit);
+  await waitFor(() => expect(sent[0]?.spec.output_language).toBe("it"));
+  expect(
+    fetch.mock.calls.find(([, o]) => o?.body)[1].headers[
+      "X-AI-Transcription-Language"
+    ],
+  ).toBe("it");
+});
+
+it("links a missing credential to the collapsed provider controls without sending the scan", async () => {
+  localStorage.setItem("discovery-provider", "gemini");
+  const { sent } = mount();
+  fireEvent.click(await screen.findByText("todo"));
+  await screen.findByText("a.mp4");
+  openAnalysis();
+  const summary = screen.getByText("Proveedores y modelos");
+  expect(summary.closest("details").open).toBe(false);
+  fireEvent.click(screen.getByLabelText(/Tengo derechos/));
+  fireEvent.click(screen.getByRole("button", { name: /Revisar modelos/ }));
+  expect(summary.closest("details").open).toBe(true);
+  expect(summary).toHaveFocus();
+  expect(screen.getByText("Analizar carpeta")).toBeDisabled();
+  expect(sent).toHaveLength(0);
 });
