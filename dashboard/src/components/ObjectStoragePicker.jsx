@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Check, Database, RefreshCw, Search } from "lucide-react";
 import { getApiUrl } from "../config";
+import { memoryCache } from "./discoveryCache";
 import { Badge, Button, Input } from "./ui";
 
 const formatBytes = (value) => {
@@ -25,8 +26,17 @@ export default function ObjectStoragePicker({ selected, onSelect }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [reloadToken, setReloadToken] = useState(0);
+  const [results] = useState(() => memoryCache(20, 60_000));
 
   useEffect(() => {
+    const cached = results.get(search);
+    if (cached) {
+      setBucket(cached.bucket);
+      setObjects(cached.objects);
+      setLoading(false);
+      setError("");
+      return;
+    }
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       setLoading(true);
@@ -42,8 +52,14 @@ export default function ObjectStoragePicker({ selected, onSelect }) {
           throw new Error(
             payload.detail || "Could not load files from storage.",
           );
-        setBucket(payload.bucket || "Source bucket");
-        setObjects(Array.isArray(payload.objects) ? payload.objects : []);
+        if (controller.signal.aborted) return;
+        const page = {
+          bucket: payload.bucket || "Source bucket",
+          objects: Array.isArray(payload.objects) ? payload.objects : [],
+        };
+        if (Array.isArray(payload.objects)) results.put(search, page);
+        setBucket(page.bucket);
+        setObjects(page.objects);
       } catch (fetchError) {
         if (fetchError.name !== "AbortError") {
           setObjects([]);
@@ -58,7 +74,7 @@ export default function ObjectStoragePicker({ selected, onSelect }) {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [reloadToken, search]);
+  }, [reloadToken, search, results]);
 
   const selectedKey = selected?.key || "";
 
@@ -75,6 +91,20 @@ export default function ObjectStoragePicker({ selected, onSelect }) {
         >
           {bucket}
         </Badge>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          aria-label="Refresh stored files"
+          title="Refresh stored files"
+          disabled={loading}
+          onClick={() => {
+            results.clear();
+            setReloadToken((value) => value + 1);
+          }}
+        >
+          <RefreshCw size={15} />
+        </Button>
       </div>
 
       <div className="relative">

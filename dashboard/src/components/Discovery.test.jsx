@@ -112,6 +112,57 @@ it("keeps local speech, correction and analysis independent and resets consent",
   await screen.findByText("Cola de análisis");
 });
 
+it("keeps running work first, keeps pending jobs FIFO and links completed clips", async () => {
+  const task = (id, state) => ({
+    id,
+    state,
+    item: { key: "folder/" + id + ".mp4", size: 5000 },
+    spec: { mode: "vision", profile: "Demo" },
+  });
+  mount([
+    task("one", "running"),
+    task("two", "queued"),
+    task("three", "queued"),
+    {
+      ...task("four", "done"),
+      clips: [{ start: 0, end: 1, score: 80, title: "Test result" }],
+    },
+    task("five", "failed"),
+  ]);
+  await screen.findByText("todo");
+  fireEvent.click(screen.getByText("Actividad"));
+  const progress = await screen.findByRole("progressbar", { name: /one.mp4/ });
+  expect(progress).not.toHaveAttribute("aria-valuenow");
+  expect(
+    screen
+      .getAllByRole("article")
+      .map((row) => row.querySelector("h3").textContent),
+  ).toEqual(["one.mp4", "two.mp4", "three.mp4", "five.mp4", "four.mp4"]);
+  expect(screen.getByText("Reintentar")).toBeEnabled();
+  fireEvent.click(screen.getByText("1 momento"));
+  expect(await screen.findByText("Test result")).toBeInTheDocument();
+});
+
+it("marks an interrupted queue update stale and recovers on refresh", async () => {
+  const task = {
+    id: "work",
+    state: "running",
+    item: { key: "work.mp4" },
+    spec: { mode: "vision", profile: "Test" },
+  };
+  mount([task]);
+  await screen.findByText("todo");
+  fireEvent.click(screen.getByText("Actividad"));
+  await screen.findByRole("progressbar");
+  fetch.mockRejectedValueOnce(new Error("offline"));
+  fireEvent.click(screen.getByLabelText("Actualizar cola"));
+  await screen.findByText("Sin actualizar");
+  expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+  expect(screen.getByText("Pausar después del actual")).toBeDisabled();
+  fireEvent.click(screen.getByLabelText("Actualizar cola"));
+  expect(await screen.findByRole("progressbar")).toBeInTheDocument();
+});
+
 it("browses and submits only the checked Nextcloud videos", async () => {
   const { sent } = mount();
   fireEvent.click(await screen.findByText("todo"));

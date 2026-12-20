@@ -24,6 +24,8 @@ import {
 } from "lucide-react";
 import { getApiUrl } from "../config";
 import { DiscoveryDialog, FolderTile, ClipPreview } from "./DiscoveryLibrary";
+import DiscoveryActivity from "./DiscoveryActivity";
+import { frameKey, memoryCache, requestFrame } from "./discoveryCache";
 import "./discovery.css";
 
 const base = "/api/discovery";
@@ -94,28 +96,32 @@ async function api(suffix = "", options = {}) {
     throw Error(data.detail || "No se pudo completar la operación");
   return data;
 }
-function Thumb({ src }) {
+function Thumb({ src, version }) {
   const ref = useRef(null);
-  const [visible, setVisible] = useState(false);
-  const [seconds, setSeconds] = useState(0);
+  const [frame, setFrame] = useState(null);
   useEffect(() => {
-    const observer = new IntersectionObserver(([entry]) =>
-      setVisible(entry.isIntersecting),
-    );
+    let unsubscribe;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting && !unsubscribe) {
+        unsubscribe = requestFrame(version, src, (result) => {
+          setFrame(result);
+          observer.disconnect();
+        });
+      } else if (!entry.isIntersecting) {
+        unsubscribe?.();
+        unsubscribe = null;
+      }
+    });
     observer.observe(ref.current);
-    return () => observer.disconnect();
-  }, []);
+    return () => {
+      observer.disconnect();
+      unsubscribe?.();
+    };
+  }, [src, version]);
+  const seconds = frame?.seconds;
   return (
     <span className="nc-thumb" ref={ref}>
-      {visible && (
-        <video
-          muted
-          playsInline
-          src={src + "#t=0.15"}
-          preload="metadata"
-          onLoadedMetadata={(e) => setSeconds(e.currentTarget.duration)}
-        />
-      )}
+      {frame?.image && <img alt="" src={frame.image} />}
       <Play size={18} />
       {seconds > 0 && Number.isFinite(seconds) && (
         <small>{clock(seconds)}</small>
@@ -317,6 +323,7 @@ export default function Discovery({
     () => sessionStorage.getItem("discovery-dir") || "",
   );
   const [listing, list] = useState({ items: [] });
+  const [foldersCache] = useState(() => memoryCache(20, 60000));
   const [queue, update] = useState({});
   const [tick, refresh] = useState(0);
   const [loading, wait] = useState(false);
@@ -462,7 +469,7 @@ export default function Discovery({
   const patch = (values) => set((prev) => ({ ...prev, ...values }));
   const { root, bucket, items } = listing;
   const tasks = queue.tasks || [];
-  const watches = queue.watches || [];
+
   useEffect(() => {
     if (tab !== "Explorer" || configuring || playing) return;
     function focusSearch(e) {
@@ -480,28 +487,64 @@ export default function Discovery({
     window.addEventListener("keydown", focusSearch);
     return () => window.removeEventListener("keydown", focusSearch);
   }, [configuring, playing, tab]);
-  const load = useCallback(async () => {
+  const [synced, setSynced] = useState(null);
+  const [stale, setStale] = useState(false);
+  const [notice, setNotice] = useState("");
+  const request = useRef(null);
+  const load = useCallback(async (background = false) => {
+    if (background && request.current) return;
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    const timeout = setTimeout(() => controller.abort(), 15000);
     try {
-      update(await api());
-    } catch (e) {
-      notify(e.message);
+      const result = await api("", { signal: controller.signal });
+      if (request.current !== controller) return;
+      update(result);
+      setSynced(new Date());
+      setStale(false);
+    } catch {
+      if (request.current === controller) setStale(true);
+    } finally {
+      clearTimeout(timeout);
+      if (request.current === controller) request.current = null;
     }
   }, []);
   useEffect(() => {
     if (error) return;
     load();
-    const timer = setInterval(load, 5000);
-    return () => clearInterval(timer);
+    const refreshVisible = () => {
+      if (!document.hidden) load(true);
+    };
+    document.addEventListener("visibilitychange", refreshVisible);
+    const timer = setInterval(refreshVisible, 5000);
+    return () => {
+      document.removeEventListener("visibilitychange", refreshVisible);
+      clearInterval(timer);
+      request.current?.abort();
+      request.current = null;
+    };
   }, [load, error]);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(""), 5000);
+    return () => clearTimeout(timer);
+  }, [notice]);
   useEffect(() => {
     if (error) return;
     const c = new AbortController();
     wait(true);
     setFolderError("");
     list((prev) => ({ ...prev, items: [] }));
-    api("?dir=" + encodeURIComponent(dir), { signal: c.signal })
+    const cached = foldersCache.get(dir);
+    Promise.resolve()
+      .then(() => {
+        if (c.signal.aborted || cached) return cached;
+        return api("?dir=" + encodeURIComponent(dir), { signal: c.signal });
+      })
       .then((data) => {
         if (!c.signal.aborted) {
+          if (!cached) foldersCache.put(dir, data);
           list({ ...data, items: data.items || [] });
           sessionStorage.setItem("discovery-dir", dir);
         }
@@ -513,7 +556,7 @@ export default function Discovery({
         if (!c.signal.aborted) wait(false);
       });
     return () => c.abort();
-  }, [dir, tick, error]);
+  }, [dir, tick, error, foldersCache]);
   if (error) return <p className="p-8">{error}</p>;
   async function act(data) {
     if (busy) return;
@@ -592,11 +635,14 @@ export default function Discovery({
         body: JSON.stringify(data),
       });
       if (data.spec) {
-        notify(
+        setNotice(
           data.action === "watch"
-            ? "Seguimiento activado. Se comprobará la estabilidad de cada archivo."
-            : res.added +
-                " vídeos nuevos en cola. Se omiten los ya registrados.",
+            ? "Seguimiento activado"
+            : res.added === 1
+              ? "1 vídeo añadido a la cola"
+              : res.added > 1
+                ? res.added + " vídeos añadidos a la cola"
+                : "No hay vídeos nuevos para añadir",
         );
         configure(false);
         confirm(false);
@@ -727,7 +773,8 @@ export default function Discovery({
     tab === "Bandeja"
       ? groupTakes(
           inbox.filter(
-            (x) => x.clip.state === state && (!only || x.task.id === only),
+            (x) =>
+              (x.clip.state || "") === state && (!only || x.task.id === only),
           ),
         )
       : [];
@@ -991,7 +1038,10 @@ export default function Discovery({
               className="nc-icon"
               aria-label="Actualizar"
               title="Actualizar"
-              onClick={() => refresh(tick + 1)}
+              onClick={() => {
+                foldersCache.clear();
+                refresh(tick + 1);
+              }}
             >
               <RotateCw size={15} />
             </button>
@@ -1060,7 +1110,9 @@ export default function Discovery({
                     {files.map((item) => {
                       const name = fileName(item.key),
                         checked = selected.includes(item.key),
-                        task = taskFor(item);
+                        task = taskFor(item),
+                        src = preview(bucket, item.key),
+                        version = frameKey(src, item);
                       return (
                         <article
                           className="nc-file"
@@ -1077,7 +1129,7 @@ export default function Discovery({
                                 : play(item.key)
                             }
                           >
-                            <Thumb src={preview(bucket, item.key)} />
+                            <Thumb key={version} version={version} src={src} />
                           </button>
                           <button
                             className="nc-select"
@@ -1737,63 +1789,26 @@ export default function Discovery({
         </div>
       )}
       {tab === "Actividad" && (
-        <div className="nc-stack">
-          <div className="nc-row">
-            <h2>Cola de análisis</h2>
-            <button onClick={() => act({ action: "pause" })}>
-              {queue.paused ? "Reanudar" : "Pausar después del actual"}
-            </button>
-          </div>
-          {watches.map((w) => (
-            <div className="nc-row nc-note" key={w.id}>
-              Vigilando /{root}/{w.spec.dir} · {w.spec.profile} ·{" "}
-              {analysisLabel(w.spec)} {w.error}
-              <button onClick={() => act({ action: "unwatch", id: w.id })}>
-                Dejar de vigilar
-              </button>
-            </div>
-          ))}
-          {!tasks.length && (
-            <div className="nc-empty">
-              <Clock size={29} />
-              <strong>No hay vídeos en cola.</strong>
-              <button onClick={() => show("Explorer")}>
-                Explorar archivos
-              </button>
-            </div>
-          )}
-          {[...tasks].reverse().map((t) => (
-            <div key={t.id} className="nc-row nc-note">
-              <strong>{t.item.key}</strong>
-              <small>
-                {t.spec.profile} · {analysisLabel(t.spec)}
-              </small>
-              {status[t.state]} {t.error}
-              {t.state === "done" &&
-                t.spec.options?.["X-AI-Correction-Model"] && (
-                  <button onClick={() => showReport(t.id)}>
-                    Ver correcciones
-                  </button>
-                )}
-              {t.state === "done" && (
-                <button
-                  onClick={() => {
-                    setOnly(t.id);
-                    filterState("");
-                    show("Bandeja");
-                  }}
-                >
-                  {t.clips?.length || 0} momentos
-                </button>
-              )}
-              {["failed", "credentials"].includes(t.state) && (
-                <button onClick={() => act({ action: "retry", id: t.id })}>
-                  Reintentar
-                </button>
-              )}
-            </div>
-          ))}
-        </div>
+        <DiscoveryActivity
+          queue={queue}
+          synced={synced}
+          stale={stale}
+          notice={notice}
+          reload={load}
+          root={root}
+          busy={busy}
+          act={act}
+          analysisLabel={analysisLabel}
+          explore={() => show("Explorer")}
+          onReport={showReport}
+          onResults={(task) => {
+            setOnly(task.id);
+            filterState(
+              task.clips.every((clip) => clip.state) ? task.clips[0].state : "",
+            );
+            show("Bandeja");
+          }}
+        />
       )}
       {reportId && (
         <CorrectionReport id={reportId} onClose={() => showReport("")} />

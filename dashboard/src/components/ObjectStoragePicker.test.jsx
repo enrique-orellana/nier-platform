@@ -11,6 +11,26 @@ describe("ObjectStoragePicker", () => {
     vi.unstubAllGlobals();
   });
 
+  it("reuses earlier searches and refreshes the current listing explicitly", async () => {
+    fetch.mockImplementation(async (url) => ({
+      ok: true,
+      json: async () => ({
+        bucket: "bucket",
+        objects: [{ key: url.includes("search=abc") ? "abc" : "all" }],
+      }),
+    }));
+    render(<ObjectStoragePicker selected={null} onSelect={vi.fn()} />);
+    await screen.findByLabelText("Select all");
+    const search = screen.getByLabelText("Search stored files");
+    fireEvent.change(search, { target: { value: "abc" } });
+    await screen.findByLabelText("Select abc");
+    fireEvent.change(search, { target: { value: "" } });
+    await screen.findByLabelText("Select all");
+    expect(fetch).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByLabelText("Refresh stored files"));
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+  });
+
   it("loads and selects an object from the source bucket", async () => {
     fetch.mockResolvedValueOnce({
       ok: true,
