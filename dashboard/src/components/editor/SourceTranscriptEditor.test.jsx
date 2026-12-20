@@ -187,6 +187,7 @@ describe("SourceTranscriptEditor active subtitle track", () => {
     const [, request] = globalThis.fetch.mock.calls.find(
       ([, o]) => o?.method === "PATCH",
     );
+    expect(await screen.findByRole("button", { name: "Saved" })).toBeDisabled();
     expect(JSON.parse(request.body).transcript).toMatchObject({
       language: "it",
       text: "Ciao",

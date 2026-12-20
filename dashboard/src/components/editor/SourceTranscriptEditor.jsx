@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Loader2, Save, X } from "lucide-react";
+import { Check, Loader2, Save, X } from "lucide-react";
 import { getApiUrl } from "../../config";
 import { useRenewableMediaUrl } from "../../lib/videoUrls";
 import LocalEditorTab from "../local-editor/LocalEditorTab";
@@ -302,7 +302,7 @@ export default function SourceTranscriptEditor({ projectId, onClose }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [saved, setSaved] = useState(false);
   const { url: videoUrl } = useRenewableMediaUrl(
     source?.source_video_url ? getApiUrl(source.source_video_url) : "",
   );
@@ -311,7 +311,7 @@ export default function SourceTranscriptEditor({ projectId, onClose }) {
     const controller = new AbortController();
     setLoading(true);
     setError("");
-    setNotice("");
+    setSaved(false);
 
     fetch(
       getApiUrl(
@@ -430,7 +430,7 @@ export default function SourceTranscriptEditor({ projectId, onClose }) {
     if (!source?.transcript || !editorState || saving) return;
     setSaving(true);
     setError("");
-    setNotice("");
+    setSaved(false);
     let nextTracks = currentSubtitleTracks;
     const originalTrack = currentSubtitleTracks.find(
       (track) => track.id === "original",
@@ -514,11 +514,7 @@ export default function SourceTranscriptEditor({ projectId, onClose }) {
       setEditorState(nextEditorState);
       setSubtitleTracks(nextTracks);
       setBaselineSubtitleTracks(nextTracks);
-      setNotice(
-        savedTranscript
-          ? "Original transcript saved. Existing clip originals were updated; translated tracks seed missing clip tracks when opened."
-          : "Master subtitle track saved. Translated tracks seed missing clip tracks when opened.",
-      );
+      setSaved(true);
     } catch (saveError) {
       setError(saveError.message || "Could not save the transcript.");
     } finally {
@@ -599,6 +595,17 @@ export default function SourceTranscriptEditor({ projectId, onClose }) {
     setEditorStateRevision((current) => current + 1);
   };
 
+  useEffect(() => {
+    if (!saved) return;
+    if (isDirty) {
+      setSaved(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setSaved(false), 3500);
+    return () => window.clearTimeout(timer);
+  }, [saved, isDirty]);
+
+  const showSaved = saved && !saving && !isDirty;
   const saveAction = (
     <Button
       variant="ghost"
@@ -607,18 +614,28 @@ export default function SourceTranscriptEditor({ projectId, onClose }) {
       onClick={saveTranscript}
       title="Saving the original updates existing clip subtitles. Master translations fill missing tracks when a clip opens."
       disabled={!isDirty || saving}
-      className="!h-8 !min-h-8 !max-h-8 box-border flex items-center gap-1.5 rounded-md bg-emerald-500 px-2 text-xs font-semibold leading-none text-white hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
+      className={`!h-8 !min-h-8 !max-h-8 w-40 shrink-0 gap-1.5 rounded-md px-2 text-xs font-semibold leading-none disabled:cursor-not-allowed ${
+        showSaved
+          ? "bg-emerald-500/10 text-emerald-700 ring-1 ring-inset ring-emerald-500/25 disabled:opacity-100 dark:text-emerald-300"
+          : "bg-emerald-500 text-white hover:bg-emerald-400 disabled:opacity-50"
+      }`}
     >
       {saving ? (
         <Loader2 size={13} className="animate-spin" />
+      ) : showSaved ? (
+        <Check size={14} aria-hidden="true" />
       ) : (
         <Save size={13} />
       )}
-      {saving
-        ? "Saving…"
-        : activeTrackId === "original"
-          ? "Save subtitle tracks"
-          : "Save master track"}
+      <span aria-live="polite">
+        {saving
+          ? "Saving..."
+          : showSaved
+            ? "Saved"
+            : activeTrackId === "original"
+              ? "Save subtitle tracks"
+              : "Save master track"}
+      </span>
     </Button>
   );
 
@@ -627,20 +644,23 @@ export default function SourceTranscriptEditor({ projectId, onClose }) {
       {error && (
         <div
           role="alert"
-          className="mx-3 mt-2 shrink-0 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-100"
+          className="absolute left-1/2 top-16 z-50 flex w-max max-w-[90vw] -translate-x-1/2 items-center gap-2 rounded-lg border border-red-500/30 bg-zinc-900 px-3 py-2 text-xs text-red-100 shadow-lg"
         >
-          {error}
+          <span className="max-w-md break-words">{error}</span>
+          {editorState && videoUrl && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-6"
+              aria-label="Dismiss error"
+              onClick={() => setError("")}
+            >
+              <X />
+            </Button>
+          )}
         </div>
       )}
-      {notice && (
-        <div
-          role="status"
-          className="mx-3 mt-2 shrink-0 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-100"
-        >
-          {notice}
-        </div>
-      )}
-
       <div className="min-h-0 flex-1">
         {loading || !editorState || !videoUrl ? (
           <div className="relative flex h-full items-center justify-center gap-2 text-sm text-zinc-400">
