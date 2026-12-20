@@ -169,7 +169,7 @@ func (q *discoveryQueue) scan(ctx context.Context, spec discoverySpec, keys []st
 	return files, nil
 }
 func (watch *watchFolder) credentialGroup() string {
-	if watch.Spec.visionKeyHeader() != "" {
+	if !watch.Spec.legacyTranscript() && len(watch.Spec.keyHeaders()) > 0 {
 		return "watch:" + watch.ID
 	}
 	return digest(watch.Spec.Options)
@@ -191,7 +191,7 @@ func (q *discoveryQueue) enqueue(spec discoverySpec, files []storage.CloudItem, 
 	for _, f := range files {
 		id := digest([]any{f, spec.Mode, spec.Profile, spec.Prompt, spec.Min, spec.Max, spec.Limit, spec.Options})
 		if !existing[id] {
-			if spec.visionKeyHeader() != "" && group == "" {
+			if !spec.legacyTranscript() && len(spec.keyHeaders()) > 0 && group == "" {
 				group = "scan:" + id
 			}
 			q.Tasks = append(q.Tasks, &discoveryTask{CredentialGroup: group, ID: id, Item: f, Spec: spec, State: "queued"})
@@ -201,34 +201,105 @@ func (q *discoveryQueue) enqueue(spec discoverySpec, files []storage.CloudItem, 
 	}
 	return n
 }
-func (s discoverySpec) visionKeyHeader() string {
-	if s.Mode != "vision" {
+
+const speechHeader = "X-AI-Transcription-Provider"
+
+// Local mode is only offered for the configured Speaches service.
+func localSpeechModel() string {
+	if os.Getenv("AI_TRANSCRIPTION_PROVIDER") != "openai-compatible" {
 		return ""
 	}
-	switch s.Options["X-AI-Provider"] {
-	case "gemini":
-		return "X-Gemini-Key"
-	case "openrouter":
-		return "X-AI-Api-Key"
+	u, err := url.Parse(os.Getenv("AI_TRANSCRIPTION_BASE_URL"))
+	if err != nil || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") || u.RawQuery != "" || u.Fragment != "" {
+		return ""
+	}
+	switch strings.ToLower(u.Hostname()) {
+	case "speaches", "host.docker.internal", "localhost", "127.0.0.1", "::1":
+		return strings.TrimSpace(os.Getenv("AI_TRANSCRIPTION_MODEL"))
 	}
 	return ""
 }
 
-func (s *discoverySpec) configureVision(r *http.Request) error {
+func (s discoverySpec) legacyTranscript() bool {
+	return s.Mode == "transcript" && s.Options[speechHeader] == ""
+}
+
+func (s discoverySpec) keyHeaders() []string {
+	var keys []string
+	if s.Options["X-AI-Provider"] == "gemini" {
+		keys = append(keys, "X-Gemini-Key")
+	}
+	if s.Options["X-AI-Provider"] == "openrouter" || s.Options[speechHeader] == "openrouter" {
+		keys = append(keys, "X-AI-Api-Key")
+	}
+	return keys
+}
+
+func (s discoverySpec) credentials(r *http.Request) (map[string]string, error) {
+	secrets := map[string]string{}
+	for _, k := range s.keyHeaders() {
+		value := strings.TrimSpace(r.Header.Get(k))
+		if value == "" {
+			return nil, fmt.Errorf("Falta la clave del proveedor seleccionado")
+		}
+		secrets[k] = value
+	}
+	return secrets, nil
+}
+
+func (s *discoverySpec) configureSpeech(r *http.Request) error {
+	source := r.Header.Get(speechHeader)
+	model := strings.TrimSpace(r.Header.Get("X-AI-Transcription-Model"))
+	switch source {
+	case "local":
+		model = localSpeechModel()
+		if model == "" {
+			return fmt.Errorf("Whisper local no está configurado")
+		}
+	case "openrouter":
+		if model == "" || len(model) > 200 {
+			return fmt.Errorf("Elige un modelo de transcripción")
+		}
+		if route := r.Header.Get("X-AI-Transcription-OpenRouter-Provider"); route != "" {
+			s.Options["X-AI-Transcription-OpenRouter-Provider"] = route
+		}
+	default:
+		return fmt.Errorf("Proveedor de transcripción desconocido")
+	}
+	s.Options[speechHeader] = source
+	s.Options["X-AI-Transcription-Model"] = model
+	s.Options["X-AI-Transcription-Language"] = r.Header.Get("X-AI-Transcription-Language")
+	return nil
+}
+
+func (s *discoverySpec) configureAnalysis(r *http.Request) error {
 	provider := r.Header.Get("X-AI-Provider")
+	if provider == "" && s.Mode == "transcript" {
+		return fmt.Errorf("Elige un proveedor de análisis")
+	}
 	if provider == "" || provider == "ollama" {
 		r.Header.Set("X-Clip-Analysis-Provider", "ollama")
 		if err := validateClipAnalysisSelection(r); err != nil {
 			return err
 		}
 		s.Options = map[string]string{"X-Clip-Ollama-Base-Url": r.Header.Get("X-Clip-Ollama-Base-Url"), "X-Clip-Ollama-Model": r.Header.Get("X-Clip-Ollama-Model")}
+		if s.Mode == "transcript" {
+			if strings.Contains(strings.ToLower(s.Options["X-Clip-Ollama-Model"]), "cloud") {
+				return fmt.Errorf("Elige un modelo local de Ollama")
+			}
+			s.Options["X-AI-Provider"] = "ollama"
+		}
 		return nil
 	}
-	model := strings.TrimSpace(r.Header.Get("X-AI-Vision-Model"))
-	if model == "" || len(model) > 200 || model == "auto" {
-		return fmt.Errorf("Choose a vision model")
+	modelHeader := "X-AI-Vision-Model"
+	if s.Mode == "transcript" {
+		modelHeader = "X-AI-Analyze-Model"
 	}
-	s.Options = map[string]string{"X-AI-Provider": provider, "X-AI-Vision-Model": model}
+	model := strings.TrimSpace(r.Header.Get(modelHeader))
+	if model == "" || len(model) > 200 || model == "auto" {
+		return fmt.Errorf("Elige un modelo de análisis")
+	}
+	s.Options = map[string]string{"X-AI-Provider": provider, modelHeader: model}
 	switch provider {
 	case "openai-codex", "gemini", "openrouter":
 	case "lmstudio":
@@ -243,7 +314,7 @@ func (s *discoverySpec) configureVision(r *http.Request) error {
 		}
 		s.Options["X-AI-Base-Url"] = u.Scheme + "://" + u.Host
 	default:
-		return fmt.Errorf("Unknown vision provider")
+		return fmt.Errorf("Proveedor de análisis desconocido")
 	}
 	return nil
 }
@@ -257,7 +328,7 @@ func (q *discoveryQueue) handle(w http.ResponseWriter, r *http.Request) {
 				fail(err.Error())
 				return
 			}
-			writeJSON(w, 200, map[string]any{"items": rows, "root": q.cloud.DiscoveryRoot(), "bucket": q.cloud.SourceBucketName()})
+			writeJSON(w, 200, map[string]any{"items": rows, "localSpeechModel": localSpeechModel(), "root": q.cloud.DiscoveryRoot(), "bucket": q.cloud.SourceBucketName()})
 			return
 		}
 		q.mu.Lock()
@@ -289,17 +360,22 @@ func (q *discoveryQueue) handle(w http.ResponseWriter, r *http.Request) {
 			fail("Check permissions, worker and analysis settings")
 			return
 		}
-		if spec.Mode == "vision" {
-			if err := spec.configureVision(r); err != nil {
+		if spec.Mode == "vision" || (spec.Mode == "transcript" && r.Header.Get(speechHeader) != "") {
+			if err := spec.configureAnalysis(r); err != nil {
 				fail(err.Error())
 				return
 			}
-			if key := spec.visionKeyHeader(); key != "" {
-				if strings.TrimSpace(r.Header.Get(key)) == "" {
-					fail("Missing vision API key")
+			if spec.Mode == "transcript" {
+				if err := spec.configureSpeech(r); err != nil {
+					fail(err.Error())
 					return
 				}
-				secrets[key] = r.Header.Get(key)
+			}
+			var err error
+			secrets, err = spec.credentials(r)
+			if err != nil {
+				fail(err.Error())
+				return
 			}
 		} else if spec.Mode == "transcript" {
 			spec.Options = translationHeaders(r)
@@ -382,13 +458,18 @@ func (q *discoveryQueue) handle(w http.ResponseWriter, r *http.Request) {
 				c.End = input.End
 				c.State = input.State
 			} else if job.State == "failed" || job.State == "credentials" {
-				if key := job.Spec.visionKeyHeader(); key != "" {
-					if r.Header.Get("X-AI-Provider") != job.Spec.Options["X-AI-Provider"] || strings.TrimSpace(r.Header.Get(key)) == "" {
-						fail("Selecciona el proveedor original e introduce su clave en Explorer")
+				if !job.Spec.legacyTranscript() && len(job.Spec.keyHeaders()) > 0 {
+					if r.Header.Get("X-AI-Provider") != job.Spec.Options["X-AI-Provider"] || r.Header.Get(speechHeader) != job.Spec.Options[speechHeader] {
+						fail("Restaura los proveedores originales")
 						return
 					}
-					q.secrets[job.credentialGroup()] = map[string]string{key: r.Header.Get(key)}
-				} else if job.Spec.Mode == "transcript" {
+					credentials, err := job.Spec.credentials(r)
+					if err != nil {
+						fail(err.Error())
+						return
+					}
+					q.secrets[job.credentialGroup()] = credentials
+				} else if job.Spec.legacyTranscript() {
 					headers := translationHeaders(r)
 					if headers["X-AI-Provider"] != job.Spec.Options["X-AI-Provider"] || headers["X-AI-Base-Url"] != job.Spec.Options["X-AI-Base-Url"] {
 						fail("Restore the original provider and base URL")
@@ -477,7 +558,7 @@ func (q *discoveryQueue) step() bool {
 			continue
 		}
 		keys := q.secrets[job.credentialGroup()]
-		if (job.Spec.Mode == "transcript" || job.Spec.visionKeyHeader() != "") && len(keys) == 0 {
+		if (job.Spec.legacyTranscript() || len(job.Spec.keyHeaders()) > 0) && len(keys) == 0 {
 			job.State = "credentials"
 			continue
 		}

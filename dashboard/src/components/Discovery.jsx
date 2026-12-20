@@ -40,8 +40,18 @@ const providers = {
 };
 const keyHeaders = { gemini: "X-Gemini-Key", openrouter: "X-AI-Api-Key" };
 function analysisLabel(spec) {
-  if (spec.mode !== "vision") return spec.mode;
   const opts = spec.options || {};
+  if (spec.mode === "transcript") {
+    const source = opts["X-AI-Transcription-Provider"];
+    if (!source) return "Transcripción";
+    return [
+      source === "local" ? "Whisper local" : "OpenRouter",
+      providers[opts["X-AI-Provider"]],
+      opts["X-AI-Analyze-Model"] || opts["X-Clip-Ollama-Model"],
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
   return [
     providers[opts["X-AI-Provider"] || "ollama"],
     opts["X-AI-Vision-Model"] || opts["X-Clip-Ollama-Model"],
@@ -247,6 +257,12 @@ export default function Discovery({
   codexConnected,
   codexModels = {},
   ollamaModels = [],
+  ollamaTextModels = [],
+  studioTextModels = [],
+  settingsTextModel,
+  transcriptionModel = "openai/whisper-large-v3",
+  transcriptionLanguage = "auto",
+  transcriptionRoute = "",
   studioModels = [],
   studioUrl,
   settingsProvider,
@@ -283,10 +299,31 @@ export default function Discovery({
     JSON.parse(localStorage.getItem("discovery-stars") || "[]"),
   );
   const [scope, setScope] = useState("folder");
-  const [provider, chooseProvider] = useState(() => {
+  const [visualProvider, chooseVisualProvider] = useState(() => {
     const saved = localStorage.getItem("discovery-provider");
     return Object.hasOwn(providers, saved) ? saved : "ollama";
   });
+  const [spec, set] = useState({
+    mode: "vision",
+    profile: "Art House BTS",
+    prompt: profiles["Art House BTS"],
+    min: 3,
+    max: 30,
+    limit: 3,
+    recursive: false,
+  });
+  const spoken = spec.mode === "transcript";
+  const [speech, chooseSpeech] = useState("local");
+  const [textProvider, chooseTextProvider] = useState(() => {
+    const saved = localStorage.getItem("discovery-text-provider");
+    return Object.hasOwn(providers, saved) ? saved : "ollama";
+  });
+  const provider = spoken ? textProvider : visualProvider;
+  const chooseProvider = spoken ? chooseTextProvider : chooseVisualProvider;
+  const modelKey =
+    (spoken ? "discovery-text-model-" : "discovery-model-") + provider;
+  const needsRouter = spoken && speech === "openrouter";
+  const savedModel = spoken ? settingsTextModel : settingsModel;
   const [models, setModels] = useState({});
   const [keys, setKeys] = useState({});
   const [studioOrigin, setStudioOrigin] = useState(
@@ -297,44 +334,42 @@ export default function Discovery({
     (isCodex
       ? codexModels.models
       : provider === "ollama"
-        ? ollamaModels
+        ? spoken
+          ? ollamaTextModels
+          : ollamaModels
         : provider === "lmstudio"
-          ? studioModels
+          ? spoken
+            ? studioTextModels
+            : studioModels
           : []) || [];
+  const catalogMode = isCodex || (spoken && provider === "ollama");
   const configured =
-    provider === settingsProvider && settingsModel !== "auto"
-      ? settingsModel
-      : "";
+    provider === settingsProvider && savedModel !== "auto" ? savedModel : "";
   const defaults = {
-    ollama: model,
+    ollama:
+      spoken && ollamaTextModels.length
+        ? ollamaTextModels.some((entry) => entry.id === model)
+          ? model
+          : ollamaTextModels[0].id
+        : model,
     "openai-codex":
       configured || codexModels.defaultModel || codexModels.models?.[0]?.id,
     openrouter: configured || "openai/gpt-4o-mini",
     gemini: configured || "gemini-2.5-flash",
-    lmstudio: configured || studioModels?.[0]?.id,
+    lmstudio: configured || suggestions[0]?.id,
   };
-  const visionModel =
-    models[provider] ??
-    localStorage.getItem("discovery-model-" + provider) ??
+  const analysisModel =
+    models[modelKey] ??
+    localStorage.getItem(modelKey) ??
     defaults[provider] ??
     "";
   function chooseModel(value) {
-    setModels({ ...models, [provider]: value });
-    if (value.trim())
-      localStorage.setItem("discovery-model-" + provider, value.trim());
-    else localStorage.removeItem("discovery-model-" + provider);
+    setModels({ ...models, [modelKey]: value });
+    if (value.trim()) localStorage.setItem(modelKey, value.trim());
+    else localStorage.removeItem(modelKey);
   }
-  const visionKey = (name) => keys[name] ?? "";
+  const providerKey = (name) => keys[name] ?? "";
   const [rights, confirm] = useState(false);
-  const [spec, set] = useState({
-    mode: "vision",
-    profile: "Art House BTS",
-    prompt: profiles["Art House BTS"],
-    min: 3,
-    max: 30,
-    limit: 3,
-    recursive: false,
-  });
   const anchor = useRef(null);
   const patch = (values) => set((prev) => ({ ...prev, ...values }));
   const { root, bucket, items } = listing;
@@ -403,35 +438,58 @@ export default function Discovery({
         data.action === "retry"
           ? tasks.find((t) => t.id === data.id)?.spec
           : null;
-      if (retrySpec?.mode === "vision") {
-        const original = retrySpec.options?.["X-AI-Provider"];
-        if (keyHeaders[original]) {
-          if (!visionKey(original).trim())
-            throw new Error(
-              "Introduce la clave de " +
-                providers[original] +
-                " en Explorer y vuelve a intentarlo.",
-            );
-          headers["X-AI-Provider"] = original;
-          headers[keyHeaders[original]] = visionKey(original).trim();
-        }
-      } else if (data.spec?.mode === "vision") {
-        headers["X-AI-Provider"] = provider;
-        if (provider === "ollama") {
-          headers["X-Clip-Ollama-Base-Url"] = origin;
-          headers["X-Clip-Ollama-Model"] = visionModel.trim();
-        } else {
-          headers["X-AI-Vision-Model"] = visionModel.trim();
-          if (provider === "lmstudio")
-            headers["X-AI-Base-Url"] = studioOrigin.trim();
-          if (keyHeaders[provider])
-            headers[keyHeaders[provider]] = visionKey(provider).trim();
-        }
-      } else if (data.spec || data.action === "retry")
+      if (
+        retrySpec?.mode === "transcript" &&
+        !retrySpec.options?.["X-AI-Transcription-Provider"]
+      ) {
         Object.assign(
           headers,
           getHeaders(null, { requiresRemoteTranscription: true }),
         );
+      } else if (data.spec || retrySpec) {
+        const original = retrySpec?.options;
+        const chosenProvider =
+          original?.["X-AI-Provider"] || (retrySpec ? "ollama" : provider);
+        const source = retrySpec
+          ? original?.["X-AI-Transcription-Provider"]
+          : spoken
+            ? speech
+            : null;
+        headers["X-AI-Provider"] = chosenProvider;
+        if (source) headers["X-AI-Transcription-Provider"] = source;
+        const required = new Set([chosenProvider]);
+        if (source === "openrouter") required.add("openrouter");
+        for (const id of required) {
+          if (!keyHeaders[id]) continue;
+          if (!providerKey(id).trim())
+            throw new Error(
+              "Introduce tu clave de " +
+                providers[id] +
+                " en Configurar análisis.",
+            );
+          headers[keyHeaders[id]] = providerKey(id).trim();
+        }
+        if (data.spec) {
+          if (spoken) {
+            headers["X-AI-Transcription-Language"] = transcriptionLanguage;
+            if (needsRouter) {
+              headers["X-AI-Transcription-Model"] = transcriptionModel;
+              if (transcriptionRoute.trim())
+                headers["X-AI-Transcription-OpenRouter-Provider"] =
+                  transcriptionRoute.trim();
+            }
+          }
+          if (provider === "ollama") {
+            headers["X-Clip-Ollama-Base-Url"] = origin;
+            headers["X-Clip-Ollama-Model"] = analysisModel.trim();
+          } else {
+            headers[spoken ? "X-AI-Analyze-Model" : "X-AI-Vision-Model"] =
+              analysisModel.trim();
+            if (provider === "lmstudio")
+              headers["X-AI-Base-Url"] = studioOrigin.trim();
+          }
+        }
+      }
       const res = await api("", {
         method: "POST",
         headers,
@@ -592,20 +650,28 @@ export default function Discovery({
       return hasFolders
         ? "Incluye las subcarpetas o abre una que contenga vídeos."
         : "Esta carpeta no contiene vídeos.";
-    if (spec.mode === "vision") {
-      if (isCodex && !codexConnected) return "Conecta ChatGPT en Ajustes.";
-      if (
-        !visionModel.trim() ||
-        (isCodex &&
-          suggestions.length > 0 &&
-          !suggestions.some((m) => m.id === visionModel))
-      )
-        return "Elige un modelo con visión.";
-      if (keyHeaders[provider] && !visionKey(provider).trim())
-        return "Introduce tu clave de " + providers[provider] + ".";
-      if (provider === "lmstudio" && !studioOrigin.trim())
-        return "Introduce la URL de LM Studio.";
-    }
+    if (spoken && speech === "local" && !listing.localSpeechModel)
+      return "Whisper local no está configurado en el servidor.";
+    if (needsRouter && !providerKey("openrouter").trim())
+      return "Introduce tu clave de OpenRouter.";
+    if (needsRouter && !transcriptionModel.trim())
+      return "Elige un modelo de transcripción en Ajustes.";
+    if (isCodex && !codexConnected) return "Conecta ChatGPT en Ajustes.";
+    if (
+      !analysisModel.trim() ||
+      (catalogMode &&
+        suggestions.length > 0 &&
+        !suggestions.some((m) => m.id === analysisModel))
+    )
+      return spoken
+        ? "Elige un modelo de texto."
+        : "Elige un modelo con visión.";
+    if (keyHeaders[provider] && !providerKey(provider).trim())
+      return "Introduce tu clave de " + providers[provider] + ".";
+    if (provider === "lmstudio" && !studioOrigin.trim())
+      return "Introduce la URL de LM Studio.";
+    if (spoken && provider === "ollama" && /cloud/i.test(analysisModel))
+      return "Elige un modelo local de Ollama.";
     if (
       ![spec.min, spec.max, spec.limit].every(Number.isInteger) ||
       spec.min < 1 ||
@@ -639,6 +705,7 @@ export default function Discovery({
         <nav aria-label="Discovery">
           {[
             ["Explorer", FolderOpen, null],
+            ["Favoritos", Star, null],
             ["Bandeja", Inbox, pending],
             ["Actividad", Clock, busyTasks],
           ].map(([name, Icon, count]) => (
@@ -664,6 +731,40 @@ export default function Discovery({
             <X size={14} />
           </button>
         </div>
+      )}
+      {tab === "Favoritos" && (
+        <section className="nc-stack">
+          <h2>Carpetas favoritas</h2>
+          {!favorites.length ? (
+            <div className="nc-empty">
+              <Star size={30} />
+              <strong>Aún no hay favoritos</strong>
+              <p>
+                Marca una carpeta con la estrella en Explorer para guardarla
+                aquí.
+              </p>
+              <button onClick={() => show("Explorer")}>
+                Explorar archivos
+              </button>
+            </div>
+          ) : (
+            <div className="nc-folders">
+              {favorites.map((path) => (
+                <FolderTile
+                  key={path}
+                  name={fileName(path) || root || "Inicio"}
+                  path={"/" + (root || "") + (path ? "/" + path : "")}
+                  favorite
+                  onFavorite={() => star(path)}
+                  open={() => {
+                    navigate(path);
+                    show("Explorer");
+                  }}
+                />
+              ))}
+            </div>
+          )}
+        </section>
       )}
       {tab === "Explorer" && (
         <div className="nc-work">
@@ -757,20 +858,6 @@ export default function Discovery({
               </div>
             </div>
           </div>
-          {favorites.length > 0 && (
-            <div className="nc-row nc-favorites">
-              <Star size={14} fill="currentColor" />
-              {favorites.map((path) => (
-                <button
-                  key={path}
-                  onClick={() => navigate(path)}
-                  title={"/" + root + "/" + path}
-                >
-                  {fileName(path) || root}
-                </button>
-              ))}
-            </div>
-          )}
           <div className="nc-row nc-path">
             <button
               onClick={() => navigate("")}
@@ -977,14 +1064,14 @@ export default function Discovery({
               )}
               <div>
                 <strong>
-                  {spec.mode === "vision"
-                    ? providers[provider]
-                    : "Transcripción"}
+                  {spoken
+                    ? (needsRouter ? "OpenRouter" : "Whisper local") +
+                      " → " +
+                      providers[provider]
+                    : providers[provider]}
                 </strong>
-                <small title={visionModel}>
-                  {spec.mode === "vision"
-                    ? visionModel || "Elige un modelo"
-                    : spec.profile}
+                <small title={analysisModel}>
+                  {analysisModel || "Elige un modelo"}
                 </small>
               </div>
             </div>
@@ -1098,111 +1185,163 @@ export default function Discovery({
                       Transcripción
                     </button>
                   </div>
-                  {spec.mode === "vision" ? (
-                    <div className="nc-vision">
+                  <div className="nc-vision">
+                    {spoken && (
+                      <>
+                        <label>
+                          Proveedor de transcripción
+                          <select
+                            value={speech}
+                            onChange={(e) => {
+                              chooseSpeech(e.target.value);
+                              confirm(false);
+                            }}
+                          >
+                            <option value="local">
+                              Whisper local (Speaches)
+                            </option>
+                            <option value="openrouter">OpenRouter</option>
+                          </select>
+                        </label>
+                        <small>
+                          {speech === "local"
+                            ? listing.localSpeechModel
+                            : transcriptionModel}
+                        </small>
+                        {needsRouter && provider !== "openrouter" && (
+                          <label>
+                            Clave de OpenRouter para transcripción
+                            <input
+                              type="password"
+                              autoComplete="off"
+                              value={providerKey("openrouter")}
+                              onChange={(e) =>
+                                setKeys({ ...keys, openrouter: e.target.value })
+                              }
+                            />
+                          </label>
+                        )}
+                      </>
+                    )}
+                    <label>
+                      {spoken ? "Análisis del texto" : "Proveedor visual"}
+                      <select
+                        value={provider}
+                        onChange={(e) => {
+                          chooseProvider(e.target.value);
+                          localStorage.setItem(
+                            spoken
+                              ? "discovery-text-provider"
+                              : "discovery-provider",
+                            e.target.value,
+                          );
+                          confirm(false);
+                        }}
+                      >
+                        {Object.entries(providers).map(([id, name]) => (
+                          <option key={id} value={id}>
+                            {name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {provider === "lmstudio" && (
                       <label>
-                        Proveedor visual
+                        URL de LM Studio
+                        <input
+                          type="url"
+                          value={studioOrigin}
+                          onChange={(e) => setStudioOrigin(e.target.value)}
+                        />
+                      </label>
+                    )}
+                    <label>
+                      {spoken ? "Modelo de texto" : "Modelo visual"}
+                      {catalogMode && suggestions.length ? (
                         <select
-                          value={provider}
-                          onChange={(e) => {
-                            chooseProvider(e.target.value);
-                            localStorage.setItem(
-                              "discovery-provider",
-                              e.target.value,
-                            );
-                            confirm(false);
-                          }}
+                          value={analysisModel}
+                          onChange={(e) => chooseModel(e.target.value)}
                         >
-                          {Object.entries(providers).map(([id, name]) => (
-                            <option key={id} value={id}>
-                              {name}
+                          {!suggestions.some((m) => m.id === analysisModel) && (
+                            <option value={analysisModel} disabled>
+                              Selecciona un modelo
+                            </option>
+                          )}
+                          {suggestions.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.label || m.id}
                             </option>
                           ))}
                         </select>
-                      </label>
-                      {provider === "lmstudio" && (
-                        <label>
-                          URL de LM Studio
-                          <input
-                            type="url"
-                            value={studioOrigin}
-                            onChange={(e) => setStudioOrigin(e.target.value)}
-                          />
-                        </label>
-                      )}
-                      <label>
-                        Modelo visual
-                        {isCodex && suggestions.length ? (
-                          <select
-                            value={visionModel}
-                            onChange={(e) => chooseModel(e.target.value)}
-                          >
-                            {!suggestions.some((m) => m.id === visionModel) && (
-                              <option value={visionModel} disabled>
-                                Selecciona un modelo
-                              </option>
-                            )}
-                            {suggestions.map((m) => (
-                              <option key={m.id} value={m.id}>
-                                {m.label || m.id}
-                              </option>
-                            ))}
-                          </select>
-                        ) : (
-                          <input
-                            key={provider}
-                            list="nc-models"
-                            placeholder="ID del modelo con visión"
-                            value={visionModel}
-                            onChange={(e) => chooseModel(e.target.value)}
-                          />
-                        )}
-                      </label>
-                      <datalist id="nc-models">
-                        {suggestions.map((m) => (
-                          <option key={m.id || m} value={m.id || m}>
-                            {m.label || ""}
-                          </option>
-                        ))}
-                      </datalist>
-                      {keyHeaders[provider] && (
-                        <label>
-                          Clave de {providers[provider]} para Discovery
-                          <input
-                            key={provider}
-                            type="password"
-                            autoComplete="off"
-                            placeholder="No se guardará en disco"
-                            value={visionKey(provider)}
-                            onChange={(e) =>
-                              setKeys({ ...keys, [provider]: e.target.value })
-                            }
-                          />
-                        </label>
-                      )}
-                      {provider === "ollama" ? (
-                        <button onClick={openSettings}>
-                          Configurar Ollama
-                        </button>
-                      ) : isCodex && !codexConnected ? (
-                        <button onClick={openSettings}>
-                          Conectar ChatGPT en Ajustes
-                        </button>
                       ) : (
+                        <input
+                          key={provider}
+                          list="nc-models"
+                          placeholder={
+                            spoken
+                              ? "ID del modelo de texto"
+                              : "ID del modelo con visión"
+                          }
+                          value={analysisModel}
+                          onChange={(e) => chooseModel(e.target.value)}
+                        />
+                      )}
+                    </label>
+                    <datalist id="nc-models">
+                      {suggestions.map((m) => (
+                        <option key={m.id || m} value={m.id || m}>
+                          {m.label || ""}
+                        </option>
+                      ))}
+                    </datalist>
+                    {keyHeaders[provider] && (
+                      <label>
+                        Clave de {providers[provider]} para Discovery
+                        <input
+                          key={provider}
+                          type="password"
+                          autoComplete="off"
+                          placeholder="No se guardará en disco"
+                          value={providerKey(provider)}
+                          onChange={(e) =>
+                            setKeys({ ...keys, [provider]: e.target.value })
+                          }
+                        />
+                      </label>
+                    )}
+                    {provider === "ollama" && (
+                      <button onClick={openSettings}>Configurar Ollama</button>
+                    )}
+                    {isCodex && !codexConnected && (
+                      <button onClick={openSettings}>
+                        Conectar ChatGPT en Ajustes
+                      </button>
+                    )}
+                    {spoken ? (
+                      <small>
+                        {needsRouter
+                          ? "El audio se enviará a OpenRouter. "
+                          : "El audio se transcribe en este equipo. "}
+                        {["ollama", "lmstudio"].includes(provider)
+                          ? "El texto se analiza en local. "
+                          : "Se enviarán el texto y las instrucciones a " +
+                            providers[provider] +
+                            ". "}
+                        {(needsRouter ||
+                          !["ollama", "lmstudio"].includes(provider)) &&
+                          "Puede consumir cuota o generar costes."}
+                      </small>
+                    ) : (
+                      provider !== "ollama" && (
                         <small>
-                          Fotogramas e instrucciones se enviarán a{" "}
+                          Se enviarán fotogramas e instrucciones a{" "}
                           {providers[provider]}. Usa un modelo con visión.{" "}
                           {provider !== "lmstudio" &&
                             "Puede consumir cuota o generar costes."}
                         </small>
-                      )}
-                    </div>
-                  ) : (
-                    <small>
-                      La transcripción usa el proveedor remoto configurado.
-                      Puede generar costes.
-                    </small>
-                  )}
+                      )
+                    )}
+                  </div>
                 </div>
                 <div className="nc-fields">
                   <label>

@@ -47,6 +47,7 @@ function mount(tasks = [], props = {}) {
           url.includes("?dir=")
             ? {
                 root: "arthouse",
+                localSpeechModel: "Systran/faster-whisper-medium",
                 bucket: "discovery:arthouse",
                 items: url.endsWith("dir=")
                   ? [{ key: "todo", folder: true }]
@@ -267,4 +268,88 @@ it("locks the current selection until the pending scan finishes", async () => {
   await screen.findByText("Reintenta el análisis");
   expect(screen.getByLabelText("Quitar todo/a.mp4")).toBeEnabled();
   expect(screen.getByText("Analizar selección")).toBeEnabled();
+});
+
+it("keeps favorite paths in their own tab and opens a saved folder", async () => {
+  localStorage.setItem("discovery-stars", JSON.stringify([""]));
+  mount();
+  await screen.findByText("todo");
+  fireEvent.click(screen.getByLabelText("Favorito: todo"));
+  expect(screen.getAllByText("todo")).toHaveLength(1);
+  expect(screen.getAllByText("arthouse")).toHaveLength(1);
+  fireEvent.click(screen.getByText("Favoritos"));
+  expect(screen.getByText("/arthouse/todo")).toBeInTheDocument();
+  fireEvent.click(screen.getByLabelText("Favorito: /arthouse"));
+  expect(JSON.parse(localStorage.getItem("discovery-stars"))).toEqual(["todo"]);
+  fireEvent.click(screen.getByText("/arthouse/todo"));
+  await screen.findByText("a.mp4");
+  expect(screen.getByText("Explorer")).toHaveAttribute("aria-pressed", "true");
+});
+it("defaults to Whisper and Ollama with no remote credentials", async () => {
+  const { sent } = mount([], {
+    getHeaders: () => ({ "X-AI-Api-Key": "secret" }),
+    ollamaTextModels: [{ id: "text-only" }],
+  });
+  fireEvent.click(await screen.findByText("todo"));
+  await screen.findByText("a.mp4");
+  openAnalysis();
+  fireEvent.click(screen.getByText("Transcripción"));
+  expect(screen.getByLabelText("Proveedor de transcripción")).toHaveValue(
+    "local",
+  );
+  expect(screen.getByLabelText("Análisis del texto")).toHaveValue("ollama");
+  fireEvent.change(screen.getByLabelText("Modelo de texto"), {
+    target: { value: "text-only" },
+  });
+  fireEvent.click(screen.getByText("Visión"));
+  expect(screen.getByLabelText("Modelo visual")).toHaveValue("local");
+  fireEvent.click(screen.getByText("Transcripción"));
+  fireEvent.click(screen.getByLabelText(/Tengo derechos/));
+  fireEvent.click(screen.getByText("Analizar carpeta"));
+  await waitFor(() => expect(sent[0].spec.mode).toBe("transcript"));
+  const post = fetch.mock.calls.find(([, o]) => o?.body)[1];
+  expect(post.headers).toEqual({
+    "Content-Type": "application/json",
+    "X-AI-Provider": "ollama",
+    "X-AI-Transcription-Provider": "local",
+    "X-AI-Transcription-Language": "auto",
+    "X-Clip-Ollama-Base-Url": "http://localhost:11434",
+    "X-Clip-Ollama-Model": "text-only",
+  });
+  expect(post.body).not.toContain("secret");
+});
+it("keeps OpenRouter speech and Gemini analysis keys separate and clears consent", async () => {
+  mount();
+  fireEvent.click(await screen.findByText("todo"));
+  await screen.findByText("a.mp4");
+  openAnalysis();
+  fireEvent.click(screen.getByText("Transcripción"));
+  fireEvent.click(screen.getByLabelText(/Tengo derechos/));
+  fireEvent.change(screen.getByLabelText("Proveedor de transcripción"), {
+    target: { value: "openrouter" },
+  });
+  expect(screen.getByLabelText(/Tengo derechos/)).not.toBeChecked();
+  fireEvent.change(screen.getByLabelText("Análisis del texto"), {
+    target: { value: "gemini" },
+  });
+  fireEvent.change(screen.getByLabelText(/Clave de OpenRouter/), {
+    target: { value: "voice-key" },
+  });
+  fireEvent.click(screen.getByLabelText(/Tengo derechos/));
+  expect(screen.getByText("Analizar carpeta")).toBeDisabled();
+  fireEvent.change(screen.getByLabelText(/Clave de Gemini/), {
+    target: { value: "text-key" },
+  });
+  fireEvent.click(screen.getByText("Analizar carpeta"));
+  const post = fetch.mock.calls.find(([, o]) => o?.body)[1];
+  expect(post.headers).toMatchObject({
+    "X-AI-Provider": "gemini",
+    "X-AI-Transcription-Provider": "openrouter",
+    "X-Gemini-Key": "text-key",
+    "X-AI-Api-Key": "voice-key",
+  });
+  expect(JSON.stringify(localStorage) + post.body).not.toMatch(
+    /voice-key|text-key/,
+  );
+  await screen.findByText("Cola de análisis");
 });

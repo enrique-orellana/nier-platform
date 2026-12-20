@@ -125,6 +125,24 @@ func TestDiscoveryNextcloud(t *testing.T) {
 		t.Fatal("missing vision key must pause the task")
 	}
 
+	t.Setenv("AI_TRANSCRIPTION_PROVIDER", "openai-compatible")
+	t.Setenv("AI_TRANSCRIPTION_BASE_URL", "http://speaches:8000/v1")
+	t.Setenv("AI_TRANSCRIPTION_MODEL", "whisper-test")
+	q.Tasks = nil
+	q.Watches = nil
+	q.runner = localSpeechRunner{}
+	r := httptest.NewRequest("POST", "/api/discovery", strings.NewReader(scan))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set(speechHeader, "local")
+	r.Header.Set("X-AI-Provider", "ollama")
+	r.Header.Set("X-Clip-Ollama-Base-Url", "http://127.0.0.1:11434")
+	r.Header.Set("X-Clip-Ollama-Model", "local-text")
+	w := httptest.NewRecorder()
+	q.handle(w, r)
+	if w.Code != 200 || len(q.Tasks) != 1 || !q.step() || q.Tasks[0].State != "done" {
+		t.Fatalf("local scan did not run without keys: %d %s", w.Code, w.Body.String())
+	}
+
 }
 
 func TestVisionProviders(t *testing.T) {
@@ -148,7 +166,7 @@ func TestVisionProviders(t *testing.T) {
 			r.Header.Set("X-AI-Base-Url", tc.origin)
 			r.Header.Set("X-AI-Api-Key", "private")
 			spec := discoverySpec{Mode: "vision", Options: map[string]string{"injected": "private"}}
-			err := spec.configureVision(r)
+			err := spec.configureAnalysis(r)
 			if (err == nil) != tc.valid {
 				t.Fatalf("unexpected validation: %v", err)
 			}
@@ -156,9 +174,53 @@ func TestVisionProviders(t *testing.T) {
 				return
 			}
 			data, _ := json.Marshal(spec)
-			if strings.Contains(string(data), "private") || spec.visionKeyHeader() != tc.key || spec.Options["X-AI-Vision-Model"] != tc.model || spec.Options["X-AI-Provider"] != tc.provider {
+			if strings.Contains(string(data), "private") || strings.Join(spec.keyHeaders(), "") != tc.key || spec.Options["X-AI-Vision-Model"] != tc.model || spec.Options["X-AI-Provider"] != tc.provider {
 				t.Fatal("incorrect provider, credential or model")
 			}
 		})
+	}
+}
+
+type localSpeechRunner struct{}
+
+func (localSpeechRunner) Run(_ context.Context, id, op string, p map[string]any, h map[string]string) (json.RawMessage, error) {
+	if h[speechHeader] != "local" || h["X-AI-Transcription-Model"] != "whisper-test" || h["X-Clip-Ollama-Model"] != "local-text" || h["X-AI-Api-Key"] != "" || h["X-Gemini-Key"] != "" {
+		return nil, fmt.Errorf("wrong local route")
+	}
+	return json.RawMessage(`{"source_digest":"local","duration":10,"clips":[]}`), nil
+}
+
+func TestDiscoverySpeechBoundaries(t *testing.T) {
+	t.Setenv("AI_TRANSCRIPTION_PROVIDER", "openai-compatible")
+	t.Setenv("AI_TRANSCRIPTION_MODEL", "local-test")
+	t.Setenv("AI_TRANSCRIPTION_BASE_URL", "https://example.org/v1")
+	r := httptest.NewRequest("POST", "/api/discovery", nil)
+	r.Header.Set("X-AI-Provider", "gemini")
+	r.Header.Set("X-AI-Analyze-Model", "text")
+	r.Header.Set("X-AI-Transcription-Model", "voice")
+	r.Header.Set("X-Gemini-Key", "private-text")
+	r.Header.Set(speechHeader, "local")
+	spec := discoverySpec{Mode: "transcript"}
+	if err := spec.configureAnalysis(r); err != nil {
+		t.Fatal(err)
+	}
+	if err := spec.configureSpeech(r); err == nil {
+		t.Fatal("remote server offered as local")
+	}
+	r.Header.Set(speechHeader, "openrouter")
+	if err := spec.configureSpeech(r); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := spec.credentials(r); err == nil {
+		t.Fatal("Gemini credential accepted for speech")
+	}
+	r.Header.Set("X-AI-Api-Key", "private-voice")
+	keys, err := spec.credentials(r)
+	if err != nil || len(keys) != 2 || keys["X-AI-Api-Key"] != "private-voice" || keys["X-Gemini-Key"] != "private-text" {
+		t.Fatal("missing separate keys")
+	}
+	b, _ := json.Marshal(spec)
+	if strings.Contains(string(b), "private") {
+		t.Fatal("speech or analysis secret persisted")
 	}
 }

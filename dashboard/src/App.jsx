@@ -1707,19 +1707,24 @@ function App() {
                 />
               )}
 
-              {needsAiConnection && (
-                <Button
-                  variant="ghost"
-                  onClick={() => navigateToTab("settings")}
-                  className="text-xs text-amber-400 bg-amber-500/10 hover:bg-amber-500/20 px-3 py-1 rounded-full border border-amber-500/30 transition-colors flex items-center gap-1.5"
-                  title="Click to configure your API keys"
-                >
-                  <AlertTriangle size={12} />
-                  {aiProvider === "openai-codex" && !needsOpenRouterKey
-                    ? "Connect ChatGPT"
-                    : `${needsOpenRouterKey ? "OpenRouter" : "Gemini"} API Key Missing`}
-                </Button>
-              )}
+              {needsAiConnection &&
+                !(
+                  cloudConfig?.nextcloud &&
+                  activeTab === "dashboard" &&
+                  status === "idle"
+                ) && (
+                  <Button
+                    variant="ghost"
+                    onClick={() => navigateToTab("settings")}
+                    className="text-xs text-amber-400 bg-amber-500/10 hover:bg-amber-500/20 px-3 py-1 rounded-full border border-amber-500/30 transition-colors flex items-center gap-1.5"
+                    title="Click to configure your API keys"
+                  >
+                    <AlertTriangle size={12} />
+                    {aiProvider === "openai-codex" && !needsOpenRouterKey
+                      ? "Connect ChatGPT"
+                      : `${needsOpenRouterKey ? "OpenRouter" : "Gemini"} API Key Missing`}
+                  </Button>
+                )}
             </div>
           </header>
         )}
@@ -2148,6 +2153,12 @@ function App() {
                   codexConnected={codexStatus.connected}
                   codexModels={codexModels}
                   ollamaModels={ollamaDiscovery.visionModels}
+                  ollamaTextModels={ollamaDiscovery.models}
+                  studioTextModels={lmStudioModels.textModels}
+                  settingsTextModel={aiAnalyzeModel}
+                  transcriptionModel={transcriptionModel}
+                  transcriptionLanguage={transcriptionLanguage}
+                  transcriptionRoute={transcriptionOpenRouterProvider}
                   studioModels={lmStudioModels.visionModels}
                   studioUrl={aiProvider === "lmstudio" ? aiBaseUrl : ""}
                   settingsProvider={aiProvider}

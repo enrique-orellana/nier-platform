@@ -22,11 +22,11 @@ function folderStyle(name) {
   return ["blue", Files];
 }
 
-export function FolderTile({ name, favorite, open, onFavorite }) {
+export function FolderTile({ name, path, favorite, open, onFavorite }) {
   const [tone, Icon] = folderStyle(name);
   return (
     <article className="nc-folder-card" data-tone={tone}>
-      <button className="nc-folder" onClick={open} title={name}>
+      <button className="nc-folder" onClick={open} title={path || name}>
         <span className="nc-art" aria-hidden="true">
           <span className="nc-jacket">
             <span className="nc-sheet" />
@@ -37,13 +37,16 @@ export function FolderTile({ name, favorite, open, onFavorite }) {
           </span>
         </span>
         <span className="nc-caption">
-          <span>{name}</span>
+          <span>
+            {name}
+            {path && <small className="nc-favorite-path">{path}</small>}
+          </span>
           <ChevronRight size={16} />
         </span>
       </button>
       <button
         className="nc-icon nc-pin"
-        aria-label={"Favorito: " + name}
+        aria-label={"Favorito: " + (path || name)}
         title={favorite ? "Quitar de favoritos" : "Añadir a favoritos"}
         aria-pressed={favorite}
         onClick={onFavorite}

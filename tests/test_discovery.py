@@ -83,3 +83,42 @@ def test_visual_provider_receives_ordered_jpegs_and_selected_model(tmp_path, pro
     images = ai.call_args.kwargs["images"]
     assert _build_codex_input(prompt, images)[0]["content"][1]["image_url"].startswith("data:image/jpeg;")
     assert _build_openai_message(prompt, images)["content"][1]["image_url"]["url"].startswith("data:image/jpeg;")
+
+
+def test_local_transcript_only_sends_text_to_codex(tmp_path, monkeypatch):
+    from openshorts.analysis.discovery import spoken
+    monkeypatch.setenv("AI_TRANSCRIPTION_PROVIDER", "openai-compatible")
+    monkeypatch.setenv("AI_TRANSCRIPTION_BASE_URL", "http://speaches:8000/v1")
+    monkeypatch.setenv("AI_TRANSCRIPTION_MODEL", "whisper-test")
+    headers = {"X-AI-Transcription-Provider": "local", "X-AI-Transcription-Model": "whisper-test",
+               "X-AI-Provider": "openai-codex", "X-AI-Analyze-Model": "test-text",
+               "X-AI-Api-Key": "unrelated"}
+    spec = dict(profile="BTS", prompt="", min=2, max=6, limit=3)
+    with patch("openshorts.subtitles.transcription.ChunkedTranscriptionService.transcribe",
+               return_value={"text": "hello", "other": "private-data"}) as asr, \
+         patch("openshorts.ai.ai_client.chat_json", return_value={"clips": []}) as ai:
+        spoken("secret-path.mp4", tmp_path, spec, headers, 6)
+        asr.assert_called_once()
+        config, prompt = ai.call_args.args
+        assert config.provider == "openai-codex" and not config.api_key
+        assert ai.call_args.kwargs == {"model": "test-text"}
+        assert "hello" in prompt and "secret-path" not in prompt and "private-data" not in prompt
+
+
+def test_transcription_isolation(monkeypatch):
+    from openshorts.analysis.discovery import transcribe_selected
+    monkeypatch.setenv("AI_TRANSCRIPTION_PROVIDER", "openai-compatible")
+    monkeypatch.setenv("AI_TRANSCRIPTION_BASE_URL", "https://example.org/v1")
+    monkeypatch.setenv("AI_TRANSCRIPTION_API_KEY", "wrong")
+    headers = {"X-AI-Transcription-Provider": "local", "X-AI-Transcription-Model": "test",
+               "X-AI-Api-Key": "speech", "X-Gemini-Key": "text"}
+    with patch("openshorts.analysis.analysis_providers.create_transcription_provider") as create, \
+         patch("openshorts.subtitles.transcription.ChunkedTranscriptionService.transcribe"):
+        with pytest.raises(ValueError, match="Local transcription"):
+            transcribe_selected("file", 5, headers)
+        create.assert_not_called()
+        headers["X-AI-Transcription-Provider"] = "openrouter"
+        transcribe_selected("file", 5, headers)
+        config = create.call_args.args[0]
+        assert config.api_key == "speech" and config.provider == "openrouter-json"
+        assert "openrouter.ai" in config.base_url

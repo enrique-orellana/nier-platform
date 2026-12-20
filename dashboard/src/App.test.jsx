@@ -100,6 +100,9 @@ describe("App settings layout", () => {
 
   it("updates transcription language when changed from the Local Editor", async () => {
     render(<App />);
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Audio" }), {
+      button: 0,
+    });
 
     const languageSelect = await screen.findByRole("combobox", {
       name: "Transcription source language",

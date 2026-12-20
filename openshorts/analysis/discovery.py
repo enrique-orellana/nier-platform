@@ -166,23 +166,64 @@ def signature(path, cut):
     return "".join(bits) if len(bits) == 3 else ""
 
 
-def spoken(path, cache, spec, headers, duration):
-    from openshorts.ai.ai_client import chat_json, load_ai_config
-    from openshorts.subtitles.subtitles import transcribe_audio
+def transcribe_selected(path, duration, headers):
+    from dataclasses import replace
+    from urllib.parse import urlsplit
+    from openshorts.analysis.analysis_providers import create_transcription_provider, load_transcription_config
+    from openshorts.subtitles.transcription import ChunkedTranscriptionService
 
-    transcript = cached(cache / "transcript.json", lambda: transcribe_audio(path, headers=headers))
+    source = headers.get("X-AI-Transcription-Provider")
+    if not source:  # Existing queued jobs use the original server configuration.
+        from openshorts.subtitles.subtitles import transcribe_audio
+        return transcribe_audio(path, headers=headers)
+    if source == "local":
+        config = load_transcription_config()
+        host = urlsplit(config.base_url).hostname
+        if config.provider != "openai-compatible" or host not in {
+            "speaches", "host.docker.internal", "localhost", "127.0.0.1", "::1"
+        } or config.model != headers["X-AI-Transcription-Model"]:
+            raise ValueError("Local transcription configuration changed")
+    elif source == "openrouter":
+        config = load_transcription_config({
+            "AI_TRANSCRIPTION_PROVIDER": "openrouter-json",
+            "AI_TRANSCRIPTION_MODEL": headers["X-AI-Transcription-Model"],
+            "AI_TRANSCRIPTION_API_KEY": headers["X-AI-Api-Key"],
+            "AI_TRANSCRIPTION_OPENROUTER_PROVIDER": headers.get("X-AI-Transcription-OpenRouter-Provider", ""),
+        })
+    else:
+        raise ValueError("Unknown transcription provider")
+    config = replace(config, language=headers.get("X-AI-Transcription-Language") or "auto")
+    # Discovery needs speech only. Never forward the audio to a second event service.
+    service = ChunkedTranscriptionService(create_transcription_provider(config))
+    return service.transcribe(path, duration)
+
+
+def spoken(path, cache, spec, headers, duration):
+    from openshorts.ai.ai_client import AIConfig, chat_json, load_ai_config, ollama_chat_json
+
+    transcript = cached(cache / "transcript.json", lambda: transcribe_selected(path, duration, headers))
     segments = transcript.get("segments") or transcript.get("words") or []
     if not segments and transcript.get("text"):
         segments = [{"start": 0, "end": duration, "text": transcript["text"]}]
-    config = load_ai_config(headers)
+    provider = headers.get("X-AI-Provider")
+    if not headers.get("X-AI-Transcription-Provider"):
+        config = load_ai_config(headers)
+    elif provider != "ollama":
+        key_header = {"gemini": "X-Gemini-Key", "openrouter": "X-AI-Api-Key"}.get(provider)
+        config = AIConfig(provider=provider, analyze_model=headers["X-AI-Analyze-Model"],
+                          api_key=headers[key_header] if key_header else "",
+                          base_url=headers["X-AI-Base-Url"] if provider == "lmstudio" else "")
     pool = []
     for a, b in windows(duration, 600, spec["max"]):
         lines = [(s["start"], s["end"], s.get("text") or s.get("word"))
                  for s in segments if s["end"] > a and s["start"] < b]
         if lines:
-            response = chat_json(config, brief(spec, a, b) + "Use complete sentences.\n"
-                                 + json.dumps(lines, ensure_ascii=False),
-                                 model=config.analyze_model or config.text_model)
+            prompt = brief(spec, a, b) + "Use complete sentences.\n" + json.dumps(lines, ensure_ascii=False)
+            if provider == "ollama":
+                response = ollama_chat_json(headers["X-Clip-Ollama-Base-Url"],
+                                            headers["X-Clip-Ollama-Model"], prompt)
+            else:
+                response = chat_json(config, prompt, model=config.analyze_model or config.text_model)
             pool.extend(candidates(response, a, b, spec))
     return rank(pool, spec["limit"])
 
