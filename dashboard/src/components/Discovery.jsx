@@ -1,5 +1,13 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import {
+  FolderOpen,
+  Search,
+  ArrowDownAZ,
+  ArrowDownZA,
+  Check,
+  SlidersHorizontal,
+  CheckCircle2,
+  Wand2,
   Folder,
   Eye,
   AudioLines,
@@ -11,14 +19,18 @@ import {
   Cloud,
   Star,
   X,
-  ScanLine,
   Inbox,
   Clock,
 } from "lucide-react";
 import { getApiUrl } from "../config";
+import { DiscoveryDialog, FolderTile, ClipPreview } from "./DiscoveryLibrary";
 import "./discovery.css";
 
 const base = "/api/discovery";
+const collator = new Intl.Collator("es", {
+  numeric: true,
+  sensitivity: "base",
+});
 const providers = {
   ollama: "Ollama",
   "openai-codex": "OpenAI Codex (ChatGPT)",
@@ -258,7 +270,14 @@ export default function Discovery({
   const [category, categorize] = useState("");
   const [filter, search] = useState("");
   const [state, filterState] = useState("");
-  const [grid, toggle] = useState(true);
+  const [grid, toggle] = useState(
+    () => localStorage.getItem("discovery-view") !== "list",
+  );
+  const [descending, reverse] = useState(false);
+  const [configuring, configure] = useState(false);
+  const [folderError, setFolderError] = useState("");
+  const [submitError, setSubmitError] = useState("");
+  const searchField = useRef(null);
   const [playing, play] = useState("");
   const [favorites, bookmark] = useState(() =>
     JSON.parse(localStorage.getItem("discovery-stars") || "[]"),
@@ -321,6 +340,23 @@ export default function Discovery({
   const { root, bucket, items } = listing;
   const tasks = queue.tasks || [];
   const watches = queue.watches || [];
+  useEffect(() => {
+    if (tab !== "Explorer" || configuring || playing) return;
+    function focusSearch(e) {
+      if (
+        e.key !== "/" ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.altKey ||
+        e.target.closest?.("input,textarea,select,[contenteditable]")
+      )
+        return;
+      e.preventDefault();
+      searchField.current?.focus();
+    }
+    window.addEventListener("keydown", focusSearch);
+    return () => window.removeEventListener("keydown", focusSearch);
+  }, [configuring, playing, tab]);
   const load = useCallback(async () => {
     try {
       update(await api());
@@ -338,16 +374,17 @@ export default function Discovery({
     if (error) return;
     const c = new AbortController();
     wait(true);
+    setFolderError("");
     list((prev) => ({ ...prev, items: [] }));
     api("?dir=" + encodeURIComponent(dir), { signal: c.signal })
       .then((data) => {
         if (!c.signal.aborted) {
-          list(data);
+          list({ ...data, items: data.items || [] });
           sessionStorage.setItem("discovery-dir", dir);
         }
       })
       .catch((e) => {
-        if (!c.signal.aborted) notify(e.message);
+        if (!c.signal.aborted) setFolderError(e.message);
       })
       .finally(() => {
         if (!c.signal.aborted) wait(false);
@@ -358,6 +395,7 @@ export default function Discovery({
   async function act(data) {
     if (busy) return;
     lock(true);
+    setSubmitError("");
     notify("");
     try {
       const headers = { "Content-Type": "application/json" };
@@ -406,18 +444,47 @@ export default function Discovery({
             : res.added +
                 " vídeos nuevos en cola. Se omiten los ya registrados.",
         );
+        configure(false);
+        confirm(false);
         show("Actividad");
         select([]);
         setScope("folder");
       }
       await load();
     } catch (e) {
-      notify(e.message);
+      if (data.spec) setSubmitError(e.message);
+      else notify(e.message);
     } finally {
       lock(false);
     }
   }
+  function star(key) {
+    const next = favorites.includes(key)
+      ? favorites.filter((x) => x !== key)
+      : [...favorites, key];
+    bookmark(next);
+    localStorage.setItem("discovery-stars", JSON.stringify(next));
+  }
+  function changeView(next) {
+    toggle(next);
+    localStorage.setItem("discovery-view", next ? "grid" : "list");
+  }
+  function resetSearch() {
+    categorize("");
+    search("");
+  }
+  function clearSelection() {
+    select([]);
+    setScope("folder");
+    confirm(false);
+    anchor.current = null;
+  }
   const navigate = (key) => {
+    if (key !== dir) {
+      patch({ recursive: false });
+      confirm(false);
+      if (scope === "watch") setScope("folder");
+    }
     change(key);
     categorize("");
     search("");
@@ -454,25 +521,48 @@ export default function Discovery({
         return t?.state === category;
     }
   });
-  const videos = visible.filter((f) => !f.folder).map((f) => f.key);
+
+  visible.sort(
+    (a, b) =>
+      (descending ? -1 : 1) *
+      collator.compare(fileName(a.key), fileName(b.key)),
+  );
+  const folders = visible.filter((f) => f.folder);
+  const files = visible.filter((f) => !f.folder);
+  const videos = files.map((f) => f.key);
+  const chosen = new Set(selected);
+  const allVisible = videos.length > 0 && videos.every((v) => chosen.has(v));
+  const folderVideoCount = items.filter((f) => !f.folder).length;
+  const hasFolders = items.some((f) => f.folder);
+  const location = "/" + (root || "") + (dir ? "/" + dir : "");
+  function updateSelection(next) {
+    if (!next.length) {
+      clearSelection();
+      if (configuring) configure(false);
+      return;
+    }
+    select(next);
+    setScope("selection");
+    confirm(false);
+  }
   function pick(key, shift) {
     const i = videos.indexOf(key),
       j = videos.indexOf(anchor.current);
-    if (shift && j >= 0)
-      select([
+    anchor.current = key;
+    if (shift && i >= 0 && j >= 0) {
+      updateSelection([
         ...new Set([
           ...selected,
           ...videos.slice(Math.min(i, j), Math.max(i, j) + 1),
         ]),
       ]);
-    else
-      select(
+    } else {
+      updateSelection(
         selected.includes(key)
           ? selected.filter((v) => v !== key)
           : [...selected, key],
       );
-    anchor.current = key;
-    setScope("selection");
+    }
   }
   const inbox = tasks
     .flatMap((task) =>
@@ -491,33 +581,64 @@ export default function Discovery({
   const busyTasks = tasks.filter((t) =>
     ["running", "queued"].includes(t.state),
   ).length;
-  const disabled =
-    busy ||
-    !rights ||
-    !bucket ||
-    loading ||
-    (scope === "selection" && !selected.length) ||
-    (spec.mode === "vision" &&
-      (!visionModel.trim() ||
+  function analysisIssue() {
+    if (scope === "selection" && !selected.length)
+      return "Selecciona un vídeo o cambia el origen.";
+    if (
+      scope === "folder" &&
+      !folderVideoCount &&
+      !(spec.recursive && hasFolders)
+    )
+      return hasFolders
+        ? "Incluye las subcarpetas o abre una que contenga vídeos."
+        : "Esta carpeta no contiene vídeos.";
+    if (spec.mode === "vision") {
+      if (isCodex && !codexConnected) return "Conecta ChatGPT en Ajustes.";
+      if (
+        !visionModel.trim() ||
         (isCodex &&
-          (!codexConnected ||
-            (suggestions.length > 0 &&
-              !suggestions.some((m) => m.id === visionModel)))) ||
-        (keyHeaders[provider] && !visionKey(provider).trim()) ||
-        (provider === "lmstudio" && !studioOrigin.trim()))) ||
-    spec.min < 1 ||
-    spec.max < spec.min ||
-    spec.max > 300 ||
-    spec.limit < 1 ||
-    spec.limit > 15;
+          suggestions.length > 0 &&
+          !suggestions.some((m) => m.id === visionModel))
+      )
+        return "Elige un modelo con visión.";
+      if (keyHeaders[provider] && !visionKey(provider).trim())
+        return "Introduce tu clave de " + providers[provider] + ".";
+      if (provider === "lmstudio" && !studioOrigin.trim())
+        return "Introduce la URL de LM Studio.";
+    }
+    if (
+      ![spec.min, spec.max, spec.limit].every(Number.isInteger) ||
+      spec.min < 1 ||
+      spec.max < spec.min ||
+      spec.max > 300 ||
+      spec.limit < 1 ||
+      spec.limit > 15
+    )
+      return "Usa segundos enteros de 1 a 300 en orden y de 1 a 15 cortes.";
+    return "";
+  }
+  const issue = configuring ? analysisIssue() : "";
+  const disabled =
+    busy || !rights || !bucket || loading || !!folderError || !!issue;
+  const openSettings = () => {
+    configure(false);
+    onSettings();
+  };
+  const sourceLabel =
+    scope === "selection"
+      ? selected.length +
+        (selected.length === 1
+          ? " vídeo seleccionado"
+          : " vídeos seleccionados")
+      : (scope === "watch" ? "Vigilar " : "") + location;
   return (
     <section className="nc">
-      <header className="nc-row">
-        <Cloud size={29} className="nc-accent" />
+      <header className="nc-header">
+        <Cloud size={26} className="nc-accent" />
         <h1>Nextcloud</h1>
-        <nav className="nc-row">
+        <nav aria-label="Discovery">
           {[
-            ["Explorer", ScanLine, null],
+            ["Explorer", FolderOpen, null],
             ["Bandeja", Inbox, pending],
             ["Actividad", Clock, busyTasks],
           ].map(([name, Icon, count]) => (
@@ -531,7 +652,7 @@ export default function Discovery({
             >
               <Icon size={16} />
               {name}
-              {count != null && <b>{count}</b>}
+              {count > 0 && <b>{count}</b>}
             </button>
           ))}
         </nav>
@@ -546,58 +667,13 @@ export default function Discovery({
       )}
       {tab === "Explorer" && (
         <div className="nc-work">
-          <div className="nc-stack">
-            <div className="nc-row">
-              <button onClick={() => navigate("")}>{root || "Inicio"}</button>
-              {dir &&
-                dir.split("/").map((part, i) => (
-                  <button
-                    key={i}
-                    onClick={() =>
-                      navigate(
-                        dir
-                          .split("/")
-                          .slice(0, i + 1)
-                          .join("/"),
-                      )
-                    }
-                  >
-                    <ChevronRight size={13} />
-                    {part}
-                  </button>
-                ))}
-              <button
-                title="Favorito"
-                onClick={() => {
-                  const next = favorites.includes(dir)
-                    ? favorites.filter((x) => x !== dir)
-                    : [...favorites, dir];
-                  bookmark(next);
-                  localStorage.setItem("discovery-stars", JSON.stringify(next));
-                }}
-              >
-                <Star
-                  size={15}
-                  fill={favorites.includes(dir) ? "currentColor" : "none"}
-                />
-              </button>
-              <button title="Actualizar" onClick={() => refresh(tick + 1)}>
-                <RotateCw size={15} />
-              </button>
-            </div>
-            {favorites.length > 0 && (
-              <div className="nc-row">
-                {favorites.map((x) => (
-                  <button key={x} title={x} onClick={() => navigate(x)}>
-                    ★ {fileName(x) || root}
-                  </button>
-                ))}
-              </div>
-            )}
-            <div className="nc-row">
+          <div className="nc-tools nc-row">
+            <div className="nc-search">
+              <Search size={17} />
               <input
-                className="nc-search"
-                placeholder="Buscar aquí o pegar enlace de Nextcloud"
+                ref={searchField}
+                aria-label="Buscar en la carpeta"
+                placeholder="Buscar o pegar enlace de Nextcloud"
                 value={filter}
                 onChange={(e) => search(e.target.value)}
                 onPaste={(e) => {
@@ -616,328 +692,606 @@ export default function Discovery({
                   }
                 }}
               />
-              <select
-                aria-label="Filtrar vídeos"
-                value={category}
-                onChange={(e) => categorize(e.target.value)}
-              >
-                <option value="">Todos los vídeos</option>
-                <option value="new">Nuevos</option>
-                <option value="done">Analizados</option>
-                <option value="failed">Con errores</option>
-                <optgroup label="Vídeos analizados">
-                  <option value="short">Menos de 1 min</option>
-                  <option value="long">1 min o más</option>
-                  <option value="portrait">Verticales</option>
-                  <option value="landscape">Horizontales</option>
-                </optgroup>
-              </select>
-              <button title="Cambiar vista" onClick={() => toggle(!grid)}>
-                {grid ? <List size={16} /> : <LayoutGrid size={16} />}
-              </button>
-              <button
-                onClick={() => {
-                  select([...new Set([...selected, ...videos])]);
-                  setScope("selection");
-                }}
-              >
-                Seleccionar {videos.length}
-              </button>
-              {selected.length > 0 && (
+              {filter ? (
                 <button
-                  onClick={() => {
-                    select([]);
-                    setScope("folder");
-                  }}
+                  className="nc-icon"
+                  aria-label="Borrar búsqueda"
+                  onClick={() => search("")}
                 >
-                  Limpiar ({selected.length})
+                  <X size={15} />
                 </button>
+              ) : (
+                <kbd>/</kbd>
               )}
             </div>
-            {loading ? (
-              <p>Cargando carpeta…</p>
-            ) : !visible.length ? (
-              <p>No hay vídeos o carpetas en esta vista.</p>
-            ) : (
-              <div className={grid ? "nc-grid" : "nc-stack"}>
-                {visible.map((item) => {
-                  const name = fileName(item.key);
-                  if (item.folder)
-                    return (
-                      <button
-                        key={item.key}
-                        className="nc-folder"
-                        onClick={() => navigate(item.key)}
-                      >
-                        <Folder size={20} />
-                        {name}
-                      </button>
-                    );
-                  const checked = selected.includes(item.key);
-                  const task = taskFor(item);
-                  return (
-                    <div
-                      key={item.key}
-                      className={"nc-file " + (grid ? "" : "nc-line")}
-                      data-selected={checked}
-                    >
-                      <button
-                        className="nc-open"
-                        title={"Reproducir " + name}
-                        onClick={(e) =>
-                          e.ctrlKey || e.shiftKey
-                            ? pick(item.key, e.shiftKey)
-                            : play(item.key)
-                        }
-                      >
-                        <Thumb src={preview(bucket, item.key)} />
-                      </button>
-                      <button
-                        className="nc-select"
-                        aria-pressed={checked}
-                        onClick={(e) => pick(item.key, e.shiftKey)}
-                      >
-                        <span>
-                          {checked ? "☑" : "☐"} {name}
-                        </span>
-                        <small>
-                          {(item.size / 1048576).toFixed(1)} MB ·{" "}
-                          {task ? status[task.state] : "Nuevo"}
-                        </small>
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-          <aside className="nc-stack">
-            <h2>Descubrir momentos</h2>
-            <select
-              aria-label="Origen"
-              value={scope}
-              onChange={(e) => setScope(e.target.value)}
-            >
-              <option value="selection">Selección ({selected.length})</option>
-              <option value="folder">Carpeta actual</option>
-              <option value="watch">Vigilar carpeta</option>
-            </select>
-            {scope !== "selection" ? (
-              <>
-                <small>
-                  {(filter || category) && "Carpeta completa, sin filtros · "}/
-                  {root}
-                  {dir && "/" + dir}
-                  {scope === "watch"
-                    ? " · existentes y nuevos, cada minuto"
-                    : ""}
-                </small>
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={spec.recursive}
-                    onChange={(e) => patch({ recursive: e.target.checked })}
-                  />{" "}
-                  Incluir subcarpetas
-                </label>
-              </>
-            ) : (
-              <details>
-                <summary>Ver selección</summary>
-                {selected.map((x) => (
-                  <p key={x}>{x}</p>
-                ))}
-              </details>
-            )}
-            <div className="nc-row">
+            <div className="nc-row nc-toolset">
+              <label className="nc-filter">
+                <SlidersHorizontal size={15} />{" "}
+                <select
+                  aria-label="Filtrar vídeos"
+                  value={category}
+                  onChange={(e) => categorize(e.target.value)}
+                >
+                  <option value="">Todos los vídeos</option>
+                  <option value="new">Nuevos</option>
+                  <option value="done">Analizados</option>
+                  <option value="failed">Con errores</option>
+                  <optgroup label="Vídeos analizados">
+                    <option value="short">Menos de 1 min</option>
+                    <option value="long">1 min o más</option>
+                    <option value="portrait">Verticales</option>
+                    <option value="landscape">Horizontales</option>
+                  </optgroup>
+                </select>
+              </label>
               <button
-                aria-pressed={spec.mode === "vision"}
-                onClick={() => patch({ mode: "vision" })}
+                className="nc-icon nc-sort"
+                title={descending ? "Ordenar de A a Z" : "Ordenar de Z a A"}
+                aria-label="Orden descendente"
+                aria-pressed={descending}
+                onClick={() => reverse(!descending)}
               >
-                <Eye size={16} />
-                Visión
-              </button>
-              <button
-                aria-pressed={spec.mode === "transcript"}
-                onClick={() => patch({ mode: "transcript" })}
-              >
-                <AudioLines size={16} />
-                Transcripción
-              </button>
-            </div>
-            {spec.mode === "vision" ? (
-              <div className="nc-vision">
-                <label>
-                  Proveedor visual
-                  <select
-                    value={provider}
-                    onChange={(e) => {
-                      chooseProvider(e.target.value);
-                      localStorage.setItem(
-                        "discovery-provider",
-                        e.target.value,
-                      );
-                      confirm(false);
-                    }}
-                  >
-                    {Object.entries(providers).map(([id, name]) => (
-                      <option key={id} value={id}>
-                        {name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {provider === "lmstudio" && (
-                  <label>
-                    URL de LM Studio
-                    <input
-                      type="url"
-                      value={studioOrigin}
-                      onChange={(e) => setStudioOrigin(e.target.value)}
-                    />
-                  </label>
-                )}
-                <label>
-                  Modelo visual
-                  {isCodex && suggestions.length ? (
-                    <select
-                      value={visionModel}
-                      onChange={(e) => chooseModel(e.target.value)}
-                    >
-                      {!suggestions.some((m) => m.id === visionModel) && (
-                        <option value={visionModel} disabled>
-                          Selecciona un modelo
-                        </option>
-                      )}
-                      {suggestions.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.label || m.id}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <input
-                      key={provider}
-                      list="nc-models"
-                      placeholder="ID del modelo con visión"
-                      value={visionModel}
-                      onChange={(e) => chooseModel(e.target.value)}
-                    />
-                  )}
-                </label>
-                <datalist id="nc-models">
-                  {suggestions.map((m) => (
-                    <option key={m.id || m} value={m.id || m}>
-                      {m.label || ""}
-                    </option>
-                  ))}
-                </datalist>
-                {keyHeaders[provider] && (
-                  <label>
-                    Clave de {providers[provider]} para Discovery
-                    <input
-                      key={provider}
-                      type="password"
-                      autoComplete="off"
-                      placeholder="No se guardará en disco"
-                      value={visionKey(provider)}
-                      onChange={(e) =>
-                        setKeys({ ...keys, [provider]: e.target.value })
-                      }
-                    />
-                  </label>
-                )}
-                {provider === "ollama" ? (
-                  <button onClick={onSettings}>Configurar Ollama</button>
-                ) : isCodex && !codexConnected ? (
-                  <button onClick={onSettings}>
-                    Conectar ChatGPT en Ajustes
-                  </button>
+                {descending ? (
+                  <ArrowDownZA size={18} />
                 ) : (
-                  <small>
-                    Se enviarán fotogramas e instrucciones a{" "}
-                    {providers[provider]}. Elige un modelo que admita imágenes.{" "}
-                    {provider !== "lmstudio" &&
-                      "Puede consumir cuota o generar costes."}
-                  </small>
+                  <ArrowDownAZ size={18} />
                 )}
+              </button>
+              <div className="nc-switch" role="group" aria-label="Vista">
+                <button
+                  aria-label="Cuadrícula"
+                  title="Cuadrícula"
+                  aria-pressed={grid}
+                  onClick={() => changeView(true)}
+                >
+                  <LayoutGrid size={17} />
+                </button>
+                <button
+                  aria-label="Lista"
+                  title="Lista"
+                  aria-pressed={!grid}
+                  onClick={() => changeView(false)}
+                >
+                  <List size={18} />
+                </button>
               </div>
-            ) : (
-              <small>
-                La transcripción usa el proveedor remoto configurado. Puede
-                generar costes.
-              </small>
-            )}
-            <select
-              aria-label="Perfil"
-              value={spec.profile}
-              onChange={(e) =>
-                patch({
-                  profile: e.target.value,
-                  prompt: profiles[e.target.value],
-                })
-              }
-            >
-              {Object.keys(profiles).map((p) => (
-                <option key={p}>{p}</option>
-              ))}
-            </select>
-            <textarea
-              rows={5}
-              aria-label="Qué buscar"
-              maxLength={2000}
-              value={spec.prompt}
-              onChange={(e) => patch({ prompt: e.target.value })}
-            />
-            <div className="nc-row">
-              {[
-                ["min", "Mín. (s)"],
-                ["max", "Máx. (s)"],
-                ["limit", "Por vídeo"],
-              ].map(([k, label]) => (
-                <label key={k}>
-                  {label}
-                  <input
-                    type="number"
-                    min="1"
-                    max={k === "limit" ? 15 : 300}
-                    value={spec[k]}
-                    onChange={(e) => patch({ [k]: Number(e.target.value) })}
-                  />
-                </label>
+            </div>
+          </div>
+          {favorites.length > 0 && (
+            <div className="nc-row nc-favorites">
+              <Star size={14} fill="currentColor" />
+              {favorites.map((path) => (
+                <button
+                  key={path}
+                  onClick={() => navigate(path)}
+                  title={"/" + root + "/" + path}
+                >
+                  {fileName(path) || root}
+                </button>
               ))}
             </div>
-            <label>
-              <input
-                type="checkbox"
-                checked={rights}
-                onChange={(e) => confirm(e.target.checked)}
-              />{" "}
-              Tengo derechos para procesar este material.
-            </label>
+          )}
+          <div className="nc-row nc-path">
+            <button
+              onClick={() => navigate("")}
+              aria-current={dir ? undefined : "page"}
+            >
+              <FolderOpen size={19} />
+              {root || "Inicio"}
+            </button>
+            {dir &&
+              dir.split("/").map((part, i, parts) => (
+                <button
+                  key={i}
+                  aria-current={i === parts.length - 1 ? "page" : undefined}
+                  onClick={() => navigate(parts.slice(0, i + 1).join("/"))}
+                >
+                  <ChevronRight size={14} />
+                  {part}
+                </button>
+              ))}
+            <button
+              className="nc-icon"
+              aria-label="Favorito"
+              aria-pressed={favorites.includes(dir)}
+              title="Favorito"
+              onClick={() => star(dir)}
+            >
+              <Star
+                size={16}
+                fill={favorites.includes(dir) ? "currentColor" : "none"}
+              />
+            </button>
+            <button
+              className="nc-icon"
+              aria-label="Actualizar"
+              title="Actualizar"
+              onClick={() => refresh(tick + 1)}
+            >
+              <RotateCw size={15} />
+            </button>
+            <span className="nc-count">
+              {!loading &&
+                !folderError &&
+                [
+                  folders.length > 0 &&
+                    folders.length +
+                      (folders.length === 1 ? " carpeta" : " carpetas"),
+                  files.length > 0 &&
+                    files.length + (files.length === 1 ? " vídeo" : " vídeos"),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+            </span>
+          </div>
+          {loading ? (
+            <p role="status" className="nc-empty">
+              Cargando carpeta…
+            </p>
+          ) : folderError ? (
+            <div role="alert" className="nc-empty">
+              <p>{folderError}</p>
+              <button onClick={() => refresh(tick + 1)}>Reintentar</button>
+            </div>
+          ) : (
+            <>
+              {folders.length > 0 && (
+                <div
+                  aria-label="Carpetas"
+                  className={grid ? "nc-folders" : "nc-folders nc-list"}
+                >
+                  {folders.map((f) => (
+                    <FolderTile
+                      key={f.key}
+                      name={fileName(f.key)}
+                      favorite={favorites.includes(f.key)}
+                      onFavorite={() => star(f.key)}
+                      open={() => navigate(f.key)}
+                    />
+                  ))}
+                </div>
+              )}
+              {files.length > 0 ? (
+                <section className="nc-videos">
+                  <div className="nc-row nc-bulk">
+                    <h2>Vídeos</h2>
+                    <button
+                      aria-pressed={allVisible}
+                      onClick={() =>
+                        updateSelection(
+                          allVisible
+                            ? selected.filter((v) => !videos.includes(v))
+                            : [...new Set([...selected, ...videos])],
+                        )
+                      }
+                    >
+                      {allVisible
+                        ? "Desmarcar visibles"
+                        : "Seleccionar visibles"}{" "}
+                      ({videos.length})
+                    </button>
+                  </div>
+                  <div className={grid ? "nc-grid" : "nc-grid nc-list"}>
+                    {files.map((item) => {
+                      const name = fileName(item.key),
+                        checked = selected.includes(item.key),
+                        task = taskFor(item);
+                      return (
+                        <article
+                          className="nc-file"
+                          key={item.key}
+                          data-selected={checked}
+                        >
+                          <button
+                            className="nc-open"
+                            aria-label={"Reproducir " + name}
+                            title={"Reproducir " + name}
+                            onClick={(e) =>
+                              e.ctrlKey || e.shiftKey || e.metaKey
+                                ? pick(item.key, e.shiftKey)
+                                : play(item.key)
+                            }
+                          >
+                            <Thumb src={preview(bucket, item.key)} />
+                          </button>
+                          <button
+                            className="nc-select"
+                            aria-pressed={checked}
+                            title={name}
+                            onClick={(e) => pick(item.key, e.shiftKey)}
+                          >
+                            <span className="nc-check">
+                              {checked && <Check size={14} strokeWidth={3} />}
+                            </span>
+                            <span className="nc-file-info">
+                              <strong>{name}</strong>
+                              <small>
+                                {(item.size / 1048576).toFixed(1)} MB ·{" "}
+                                {task ? status[task.state] : "Nuevo"}
+                              </small>
+                            </span>
+                          </button>
+                        </article>
+                      );
+                    })}
+                  </div>
+                </section>
+              ) : filter || category ? (
+                <div className="nc-empty">
+                  <p>
+                    {folders.length
+                      ? "Sin vídeos coincidentes"
+                      : "Sin resultados"}
+                  </p>
+                  <button onClick={resetSearch}>Quitar filtros</button>
+                </div>
+              ) : !folders.length ? (
+                <div className="nc-empty">
+                  <Folder size={28} />
+                  <strong>Carpeta vacía</strong>
+                  <p>
+                    Abre otra carpeta o activa el seguimiento para los próximos
+                    vídeos.
+                  </p>
+                </div>
+              ) : null}
+            </>
+          )}
+          <div className="nc-dock">
+            <div className="nc-dock-info">
+              {scope === "selection" ? (
+                <CheckCircle2 size={22} />
+              ) : (
+                <FolderOpen size={22} />
+              )}
+              <div>
+                <strong title={sourceLabel}>{sourceLabel}</strong>
+                <small>
+                  {scope === "selection"
+                    ? "Selección manual"
+                    : scope === "watch"
+                      ? "Seguimiento continuo"
+                      : spec.recursive
+                        ? "Con subcarpetas"
+                        : !folderVideoCount && hasFolders
+                          ? "Abre una carpeta o incluye las subcarpetas al configurar."
+                          : "Solo esta carpeta"}
+                </small>
+              </div>
+            </div>
+            {selected.length > 0 && (
+              <button
+                className="nc-icon"
+                aria-label="Limpiar selección"
+                title="Limpiar selección"
+                onClick={clearSelection}
+              >
+                <X size={17} />
+              </button>
+            )}
+            <div className="nc-engine">
+              {spec.mode === "vision" ? (
+                <Eye size={16} />
+              ) : (
+                <AudioLines size={16} />
+              )}
+              <div>
+                <strong>
+                  {spec.mode === "vision"
+                    ? providers[provider]
+                    : "Transcripción"}
+                </strong>
+                <small title={visionModel}>
+                  {spec.mode === "vision"
+                    ? visionModel || "Elige un modelo"
+                    : spec.profile}
+                </small>
+              </div>
+            </div>
             <button
               className="nc-primary"
-              disabled={disabled}
-              onClick={() =>
-                act({
-                  action: scope === "watch" ? "watch" : "scan",
-                  keys: scope === "selection" ? selected : [],
-                  spec: { ...spec, dir },
-                  acknowledged: rights,
-                })
-              }
+              disabled={loading || !bucket || !!folderError || busy}
+              onClick={() => {
+                setSubmitError("");
+                confirm(false);
+                configure(true);
+              }}
             >
-              {scope === "watch"
-                ? "Activar seguimiento"
-                : scope === "selection"
-                  ? "Analizar selección"
-                  : "Analizar carpeta"}
+              <Wand2 size={17} />
+              Configurar análisis
             </button>
-            <small>
-              Los originales se conservan. Tú decides qué cortes pasan a
-              edición.
-            </small>
-          </aside>
+          </div>
+          {configuring && (
+            <DiscoveryDialog
+              title="Descubrir momentos"
+              onClose={() => configure(false)}
+              busy={busy}
+            >
+              <fieldset
+                className="nc-config-body"
+                disabled={busy}
+                onChange={() => setSubmitError("")}
+              >
+                <div className="nc-fields">
+                  <label>
+                    Origen
+                    <select
+                      aria-label="Origen"
+                      value={scope}
+                      onChange={(e) => {
+                        setScope(e.target.value);
+                        confirm(false);
+                      }}
+                    >
+                      <option value="selection" disabled={!selected.length}>
+                        Selección ({selected.length})
+                      </option>
+                      <option value="folder">Carpeta actual</option>
+                      <option value="watch">Vigilar carpeta</option>
+                    </select>
+                  </label>
+                  {scope === "selection" ? (
+                    <details className="nc-selection">
+                      <summary>Ver selección ({selected.length})</summary>
+                      {selected.map((key) => (
+                        <div key={key} className="nc-row">
+                          <span>{key}</span>
+                          <button
+                            aria-label={"Quitar " + key}
+                            className="nc-icon"
+                            onClick={() => pick(key, false)}
+                          >
+                            <X size={14} />
+                          </button>
+                        </div>
+                      ))}
+                    </details>
+                  ) : (
+                    <>
+                      <small className="nc-source">
+                        {location} · {folderVideoCount}{" "}
+                        {folderVideoCount === 1
+                          ? "vídeo directo"
+                          : "vídeos directos"}
+                        {(filter || category) && " · Se ignoran los filtros"}
+                        {scope === "watch" &&
+                          " · Existentes y nuevos, cada minuto"}
+                      </small>
+                      {(hasFolders || scope === "watch" || spec.recursive) && (
+                        <label className="nc-consent">
+                          <input
+                            type="checkbox"
+                            checked={spec.recursive}
+                            onChange={(e) => {
+                              patch({ recursive: e.target.checked });
+                              confirm(false);
+                            }}
+                          />{" "}
+                          Incluir subcarpetas
+                        </label>
+                      )}
+                    </>
+                  )}
+                  <div
+                    className="nc-switch nc-modes"
+                    role="group"
+                    aria-label="Tipo de análisis"
+                  >
+                    <button
+                      aria-pressed={spec.mode === "vision"}
+                      onClick={() => {
+                        patch({ mode: "vision" });
+                        confirm(false);
+                      }}
+                    >
+                      <Eye size={16} />
+                      Visión
+                    </button>
+                    <button
+                      aria-pressed={spec.mode === "transcript"}
+                      onClick={() => {
+                        patch({ mode: "transcript" });
+                        confirm(false);
+                      }}
+                    >
+                      <AudioLines size={16} />
+                      Transcripción
+                    </button>
+                  </div>
+                  {spec.mode === "vision" ? (
+                    <div className="nc-vision">
+                      <label>
+                        Proveedor visual
+                        <select
+                          value={provider}
+                          onChange={(e) => {
+                            chooseProvider(e.target.value);
+                            localStorage.setItem(
+                              "discovery-provider",
+                              e.target.value,
+                            );
+                            confirm(false);
+                          }}
+                        >
+                          {Object.entries(providers).map(([id, name]) => (
+                            <option key={id} value={id}>
+                              {name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      {provider === "lmstudio" && (
+                        <label>
+                          URL de LM Studio
+                          <input
+                            type="url"
+                            value={studioOrigin}
+                            onChange={(e) => setStudioOrigin(e.target.value)}
+                          />
+                        </label>
+                      )}
+                      <label>
+                        Modelo visual
+                        {isCodex && suggestions.length ? (
+                          <select
+                            value={visionModel}
+                            onChange={(e) => chooseModel(e.target.value)}
+                          >
+                            {!suggestions.some((m) => m.id === visionModel) && (
+                              <option value={visionModel} disabled>
+                                Selecciona un modelo
+                              </option>
+                            )}
+                            {suggestions.map((m) => (
+                              <option key={m.id} value={m.id}>
+                                {m.label || m.id}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <input
+                            key={provider}
+                            list="nc-models"
+                            placeholder="ID del modelo con visión"
+                            value={visionModel}
+                            onChange={(e) => chooseModel(e.target.value)}
+                          />
+                        )}
+                      </label>
+                      <datalist id="nc-models">
+                        {suggestions.map((m) => (
+                          <option key={m.id || m} value={m.id || m}>
+                            {m.label || ""}
+                          </option>
+                        ))}
+                      </datalist>
+                      {keyHeaders[provider] && (
+                        <label>
+                          Clave de {providers[provider]} para Discovery
+                          <input
+                            key={provider}
+                            type="password"
+                            autoComplete="off"
+                            placeholder="No se guardará en disco"
+                            value={visionKey(provider)}
+                            onChange={(e) =>
+                              setKeys({ ...keys, [provider]: e.target.value })
+                            }
+                          />
+                        </label>
+                      )}
+                      {provider === "ollama" ? (
+                        <button onClick={openSettings}>
+                          Configurar Ollama
+                        </button>
+                      ) : isCodex && !codexConnected ? (
+                        <button onClick={openSettings}>
+                          Conectar ChatGPT en Ajustes
+                        </button>
+                      ) : (
+                        <small>
+                          Fotogramas e instrucciones se enviarán a{" "}
+                          {providers[provider]}. Usa un modelo con visión.{" "}
+                          {provider !== "lmstudio" &&
+                            "Puede consumir cuota o generar costes."}
+                        </small>
+                      )}
+                    </div>
+                  ) : (
+                    <small>
+                      La transcripción usa el proveedor remoto configurado.
+                      Puede generar costes.
+                    </small>
+                  )}
+                </div>
+                <div className="nc-fields">
+                  <label>
+                    Perfil editorial
+                    <select
+                      aria-label="Perfil"
+                      value={spec.profile}
+                      onChange={(e) =>
+                        patch({
+                          profile: e.target.value,
+                          prompt: profiles[e.target.value],
+                        })
+                      }
+                    >
+                      {Object.keys(profiles).map((p) => (
+                        <option key={p}>{p}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Qué buscar
+                    <textarea
+                      rows={5}
+                      aria-label="Qué buscar"
+                      maxLength={2000}
+                      value={spec.prompt}
+                      onChange={(e) => patch({ prompt: e.target.value })}
+                    />
+                  </label>
+                  <div className="nc-limits">
+                    {[
+                      ["min", "Mín. (s)"],
+                      ["max", "Máx. (s)"],
+                      ["limit", "Por vídeo"],
+                    ].map(([k, label]) => (
+                      <label key={k}>
+                        {label}
+                        <input
+                          type="number"
+                          min="1"
+                          max={k === "limit" ? 15 : 300}
+                          value={spec[k]}
+                          onChange={(e) =>
+                            patch({ [k]: Number(e.target.value) })
+                          }
+                        />
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              </fieldset>
+              <footer className="nc-footer">
+                {(submitError || issue) && (
+                  <p role="alert">{submitError || issue}</p>
+                )}
+                <div className="nc-row">
+                  <label className="nc-consent">
+                    <input
+                      type="checkbox"
+                      checked={rights}
+                      disabled={busy}
+                      onChange={(e) => confirm(e.target.checked)}
+                    />{" "}
+                    Tengo derechos para procesar este material.
+                  </label>
+                  <button
+                    className="nc-primary"
+                    disabled={disabled}
+                    onClick={() =>
+                      act({
+                        action: scope === "watch" ? "watch" : "scan",
+                        keys: scope === "selection" ? selected : [],
+                        spec: { ...spec, dir },
+                        acknowledged: rights,
+                      })
+                    }
+                  >
+                    {busy
+                      ? "Enviando…"
+                      : scope === "watch"
+                        ? "Activar seguimiento"
+                        : scope === "selection"
+                          ? "Analizar selección"
+                          : "Analizar carpeta"}
+                  </button>
+                </div>
+              </footer>
+            </DiscoveryDialog>
+          )}
         </div>
       )}
       {tab === "Bandeja" && (
@@ -960,7 +1314,13 @@ export default function Discovery({
           {only && (
             <button onClick={() => setOnly("")}>Ver todos los archivos</button>
           )}
-          {!groups.length && <p>No hay momentos en esta vista.</p>}
+          {!groups.length && (
+            <div className="nc-empty">
+              <Inbox size={29} />
+              <strong>No hay momentos en esta vista.</strong>
+              <p>Los cortes aparecerán aquí cuando termine el análisis.</p>
+            </div>
+          )}
           {groups.map(([best, ...others]) => (
             <div key={best.task.id + "-" + best.index} className="nc-stack">
               <Review
@@ -1004,7 +1364,15 @@ export default function Discovery({
               </button>
             </div>
           ))}
-          {!tasks.length && <p>No hay vídeos en cola.</p>}
+          {!tasks.length && (
+            <div className="nc-empty">
+              <Clock size={29} />
+              <strong>No hay vídeos en cola.</strong>
+              <button onClick={() => show("Explorer")}>
+                Explorar archivos
+              </button>
+            </div>
+          )}
           {[...tasks].reverse().map((t) => (
             <div key={t.id} className="nc-row nc-note">
               <strong>{t.item.key}</strong>
@@ -1033,12 +1401,14 @@ export default function Discovery({
         </div>
       )}
       {playing && (
-        <div role="dialog" aria-label="Vista previa" className="nc-modal">
-          <button onClick={() => play("")}>
-            Cerrar <X size={16} />
-          </button>
-          <video controls autoPlay src={preview(bucket, playing)} />
-        </div>
+        <ClipPreview
+          files={videos}
+          playing={playing}
+          play={play}
+          selected={selected}
+          pick={pick}
+          src={preview(bucket, playing)}
+        />
       )}
     </section>
   );

@@ -1,8 +1,29 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import Discovery from "./Discovery";
 
+beforeEach(() => {
+  // jsdom does not implement native modal dialogs.
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
+});
+function openAnalysis() {
+  fireEvent.click(screen.getByRole("button", { name: "Configurar análisis" }));
+}
 afterEach(() => {
+  cleanup();
+  delete HTMLDialogElement.prototype.showModal;
+  delete HTMLDialogElement.prototype.close;
   vi.unstubAllGlobals();
   sessionStorage.clear();
   localStorage.clear();
@@ -55,6 +76,7 @@ it("browses and submits only the checked Nextcloud videos", async () => {
   fireEvent.click(await screen.findByText("todo"));
   fireEvent.click(await screen.findByText(/a\.mp4/));
   fireEvent.click(screen.getByText(/b\.mp4/));
+  openAnalysis();
   fireEvent.click(screen.getByLabelText(/Tengo derechos/));
   fireEvent.click(screen.getByRole("button", { name: "Analizar selección" }));
   await waitFor(() =>
@@ -106,7 +128,9 @@ it("sends the chosen ChatGPT model without forwarding unrelated credentials", as
     codexConnected: true,
     codexModels: { models: [{ id: "first" }, { id: "second" }] },
   });
-  await screen.findByText("todo");
+  fireEvent.click(await screen.findByText("todo"));
+  await screen.findByText(/a\.mp4/);
+  openAnalysis();
   fireEvent.change(screen.getByLabelText("Proveedor visual"), {
     target: { value: "openai-codex" },
   });
@@ -129,7 +153,9 @@ it("requires a provider-specific key and clears consent when switching", async (
     settingsProvider: "gemini",
     getHeaders: () => ({ "X-Gemini-Key": "private" }),
   });
-  await screen.findByText("todo");
+  fireEvent.click(await screen.findByText("todo"));
+  await screen.findByText(/a\.mp4/);
+  openAnalysis();
   fireEvent.click(screen.getByLabelText(/Tengo derechos/));
   fireEvent.change(screen.getByLabelText("Proveedor visual"), {
     target: { value: "gemini" },
@@ -142,4 +168,103 @@ it("requires a provider-specific key and clears consent when switching", async (
   });
   expect(screen.getByText("Analizar carpeta")).toBeEnabled();
   expect(JSON.stringify(localStorage)).not.toContain("test-key");
+});
+
+it("requires explicit recursive scope and new consent when the folder only contains subfolders", async () => {
+  const { sent } = mount();
+  await screen.findByText("todo");
+  openAnalysis();
+  fireEvent.click(screen.getByLabelText(/Tengo derechos/));
+  expect(screen.getByText("Analizar carpeta")).toBeDisabled();
+  fireEvent.click(screen.getByLabelText("Incluir subcarpetas"));
+  expect(screen.getByLabelText(/Tengo derechos/)).not.toBeChecked();
+  fireEvent.click(screen.getByLabelText(/Tengo derechos/));
+  fireEvent.click(screen.getByText("Analizar carpeta"));
+  await waitFor(() =>
+    expect(sent[0]).toMatchObject({
+      keys: [],
+      spec: { recursive: true, dir: "" },
+    }),
+  );
+});
+it("only selects filtered files and returns to browsing when the last selection is removed", async () => {
+  const { sent } = mount();
+  fireEvent.click(await screen.findByText("todo"));
+  await screen.findByText("a.mp4");
+  fireEvent.change(screen.getByLabelText("Buscar en la carpeta"), {
+    target: { value: "b.mp4" },
+  });
+  fireEvent.click(screen.getByText("Seleccionar visibles (1)"));
+  fireEvent.click(screen.getByLabelText("Borrar búsqueda"));
+  fireEvent.click(screen.getByLabelText("Lista"));
+  expect(screen.getByRole("button", { name: /^b\.mp4/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  openAnalysis();
+  fireEvent.click(screen.getByText("Ver selección (1)"));
+  fireEvent.click(screen.getByLabelText("Quitar todo/b.mp4"));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(sent).toHaveLength(0);
+});
+it("navigates previews and selects the current video without starting an analysis", async () => {
+  const { sent } = mount();
+  fireEvent.click(await screen.findByText("todo"));
+  fireEvent.click(await screen.findByLabelText("Reproducir a.mp4"));
+  expect(screen.getByLabelText("Vídeo anterior")).toBeDisabled();
+  fireEvent.click(screen.getByLabelText("Vídeo siguiente"));
+  expect(screen.getByLabelText("Vídeo siguiente")).toBeDisabled();
+  fireEvent.click(screen.getByText("Seleccionar vídeo"));
+  fireEvent.click(screen.getByLabelText("Cerrar"));
+  expect(screen.getByRole("button", { name: /^b\.mp4/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(sent).toHaveLength(0);
+});
+it("retains edited instructions after a rejected request", async () => {
+  mount();
+  fireEvent.click(await screen.findByText("todo"));
+  await screen.findByText("a.mp4");
+  openAnalysis();
+  fireEvent.change(screen.getByLabelText("Qué buscar"), {
+    target: { value: "Solo el final" },
+  });
+  fireEvent.click(screen.getByLabelText(/Tengo derechos/));
+  fetch.mockResolvedValueOnce({
+    ok: false,
+    json: async () => ({ detail: "Error de prueba" }),
+  });
+  fireEvent.click(screen.getByText("Analizar carpeta"));
+  await screen.findByText("Error de prueba");
+  expect(screen.getByLabelText("Qué buscar")).toHaveValue("Solo el final");
+  expect(screen.getByText("Analizar carpeta")).toBeEnabled();
+});
+
+it("locks the current selection until the pending scan finishes", async () => {
+  mount();
+  fireEvent.click(await screen.findByText("todo"));
+  fireEvent.click(await screen.findByText("a.mp4"));
+  openAnalysis();
+  fireEvent.click(screen.getByText("Ver selección (1)"));
+  fireEvent.click(screen.getByLabelText(/Tengo derechos/));
+  let finish;
+  fetch.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  fireEvent.click(screen.getByText("Analizar selección"));
+  expect(screen.getByLabelText("Quitar todo/a.mp4")).toBeDisabled();
+  expect(screen.getByLabelText("Proveedor visual")).toBeDisabled();
+  expect(screen.getByLabelText(/Tengo derechos/)).toBeDisabled();
+  expect(screen.getByLabelText("Cerrar")).toBeDisabled();
+  finish({
+    ok: false,
+    json: async () => ({ detail: "Reintenta el análisis" }),
+  });
+  await screen.findByText("Reintenta el análisis");
+  expect(screen.getByLabelText("Quitar todo/a.mp4")).toBeEnabled();
+  expect(screen.getByText("Analizar selección")).toBeEnabled();
 });
