@@ -999,7 +999,8 @@
   .nc-track::before {
     animation: nc-sweep 2.4s ease-in-out infinite;
   }
-  .nc-task-state .nc-spin {
+  .nc-task-state .nc-spin,
+  .nc-project-icon .nc-spin {
     animation: nc-rotate 1.5s linear infinite;
   }
   .nc-task[data-stale="false"] .nc-scan::after {
@@ -1254,16 +1255,82 @@
   font-size: 13px;
   color: var(--dim);
 }
+.nc button.nc-all-files {
+  align-self: flex-start;
+  padding: 5px 0;
+  color: var(--dim);
+  background: transparent;
+  border: 0;
+}
+.nc-all-files svg {
+  transform: rotate(180deg);
+}
 .nc-project-status {
+  --status-color: var(--accent);
+  position: relative;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px 16px;
-  padding: 10px 18px;
+  gap: 10px;
+  padding: 12px clamp(16px, 2cqw, 28px);
   border-top: 1px solid var(--line);
 }
-.nc-project-status strong {
-  overflow-wrap: anywhere;
+.nc-project-status[data-state="failed"] {
+  --status-color: #ffaba3;
+}
+.nc-project-status[data-state="offline"] {
+  --status-color: #eeba68;
+}
+.nc-project-status[data-summary="true"] {
+  padding-block: 22px;
+  gap: 14px;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  background: var(--panel);
+  overflow: hidden;
+}
+.nc-project-icon {
+  display: grid;
+  place-items: center;
+  color: var(--status-color);
+}
+.nc-project-status[data-summary="true"] .nc-project-icon {
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.nc-project-copy {
+  display: flex;
+  align-items: baseline;
+  flex: 1 1 min(200px, 60%);
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 3px 12px;
+}
+.nc-project-copy strong {
+  color: var(--status-color);
+  font-weight: 650;
+}
+.nc-project-status[data-summary="true"] strong {
+  flex-basis: 100%;
+  font-size: 17px;
+  color: var(--ink);
+}
+.nc-project-copy span[title] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nc-project-copy span + span::before {
+  content: "·";
+  margin-right: 12px;
+}
+.nc-project-status .nc-track {
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  margin: 0;
 }
 .nc-project-status a,
 .nc-approved {
@@ -1275,8 +1342,14 @@
   font-size: 14px;
 }
 .nc-project-status a {
-  margin-left: auto;
   text-decoration: none;
+}
+.nc-project-status[data-summary="true"] a {
+  background: var(--mint);
+  color: #082e24;
+  padding: 10px 14px;
+  border-radius: 10px;
+  justify-content: center;
 }
 .nc-project-status a:hover {
   text-decoration: underline;
@@ -1311,6 +1384,19 @@
   }
 }
 @container (max-width:560px) {
+  .nc-project-status[data-summary="true"] {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .nc-project-status[data-summary="true"] :is(button, a) {
+    grid-column: 1 / -1;
+  }
+  .nc-project-copy span[title] {
+    flex-basis: 100%;
+  }
+  .nc-project-copy span + span::before {
+    content: none;
+  }
   .nc button.nc-source-title {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;

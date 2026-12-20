@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  AlertCircle,
   ArrowLeftToLine,
   ArrowRightToLine,
   Bookmark,
   Check,
   ChevronRight,
   Film,
+  Loader2,
   Minus,
   Pause,
   Play,
   Plus,
   RotateCcw,
+  WifiOff,
   X,
 } from "lucide-react";
 import { formatClock } from "./local-editor/localEditorExport";
@@ -334,35 +337,79 @@ function Review({ task, clip, index, src, fps, act, busy, runLabel }) {
   );
 }
 
-export function ProjectStatus({ task, project, busy, act, showName }) {
+export function ProjectStatus({
+  task,
+  project,
+  busy,
+  act,
+  showName,
+  stale,
+  children,
+}) {
   if (!project || project.state === "empty") return null;
-  const count = project.count;
+  const { count, state, job_id: jobId } = project;
+  const file = task.item.key.split("/").pop();
+  const failed = state === "failed";
+  const ready = state === "ready" && jobId;
+  const pending = !failed && !ready;
+  const offline = pending && stale;
+  const Icon = failed
+    ? AlertCircle
+    : ready
+      ? Check
+      : offline
+        ? WifiOff
+        : Loader2;
+  const label = failed
+    ? "No se pudo sincronizar el proyecto."
+    : ready
+      ? "Proyecto listo"
+      : offline
+        ? "Sin conexión. Reintentando…"
+        : jobId || count === 0
+          ? "Actualizando proyecto…"
+          : "Creando proyecto…";
   return (
-    <div className="nc-project-status" role="status">
-      {showName && <strong>{task.item.key.split("/").pop()}</strong>}
-      {project.state === "failed" ? (
-        <>
-          <span>No se pudo sincronizar el proyecto.</span>
-          <button
-            disabled={busy}
-            onClick={() =>
-              act({ action: "retry-project", id: task.project_key })
-            }
-          >
-            Reintentar
-          </button>
-        </>
-      ) : project.state === "ready" ? (
-        <>
+    <div
+      className="nc-project-status"
+      data-summary={!!showName}
+      data-state={offline ? "offline" : state}
+    >
+      <span className="nc-project-icon" aria-hidden="true">
+        <Icon
+          size={showName ? 23 : 17}
+          className={pending && !offline ? "nc-spin" : undefined}
+        />
+      </span>
+      <div className="nc-project-copy" role="status" aria-atomic="true">
+        <strong>{label}</strong>
+        {showName && <span title={task.item.key}>{file}</span>}
+        {count > 0 && (
           <span>
             {count === 1 ? "1 corte aprobado" : count + " cortes aprobados"}
           </span>
-          <a href={buildProjectPath(project.job_id) + "#app"}>
-            Ver proyecto <ChevronRight size={15} />
-          </a>
-        </>
-      ) : (
-        <span>Actualizando proyecto…</span>
+        )}
+      </div>
+      {children}
+      {failed && (
+        <button
+          disabled={busy}
+          onClick={() => act({ action: "retry-project", id: task.project_key })}
+        >
+          <RotateCcw size={15} /> Reintentar
+        </button>
+      )}
+      {ready && (
+        <a href={buildProjectPath(jobId) + "#app"}>
+          Ver proyecto <ChevronRight size={15} />
+        </a>
+      )}
+      {pending && !offline && (
+        <div
+          className="nc-track"
+          role="progressbar"
+          aria-label={label + " " + file}
+        />
       )}
     </div>
   );
@@ -375,6 +422,7 @@ export default function SourceMoments({
   groupTakes,
   analysisLabel,
   project,
+  stale,
   ...props
 }) {
   const [open, setOpen] = useState(true);
@@ -431,6 +479,7 @@ export default function SourceMoments({
       <ProjectStatus
         task={task}
         project={project}
+        stale={stale}
         busy={props.busy}
         act={props.act}
       />

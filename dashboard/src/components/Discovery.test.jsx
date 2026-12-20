@@ -264,13 +264,75 @@ it("keeps identical signatures in separate sources and shows one project link pe
   expect(screen.getByText("95.mp4")).toBeInTheDocument();
   expect(screen.getByText("60.mp4")).toBeInTheDocument();
   expect(screen.queryByText("Crear proyecto")).not.toBeInTheDocument();
-  expect(screen.getByText("2 cortes aprobados")).toBeInTheDocument();
-  expect(screen.getByText("Actualizando proyecto…")).toBeInTheDocument();
+  expect(screen.getAllByText("2 cortes aprobados")).toHaveLength(2);
+  expect(screen.getByRole("progressbar", { name: /60.mp4/ })).toBeVisible();
   expect(screen.getByRole("link", { name: "Ver proyecto" })).toHaveAttribute(
     "href",
     "/projects/project95#app",
   );
   expect(process).not.toHaveBeenCalled();
+});
+
+it("keeps the empty state when the filter has no moments or project update", async () => {
+  mount();
+  await screen.findByText("todo");
+  fireEvent.click(screen.getByText("Bandeja"));
+  expect(screen.getByText("No hay momentos en esta vista.")).toBeVisible();
+  expect(screen.queryByRole("progressbar")).toBeNull();
+  expect(screen.queryByText("Ver cortes aprobados")).toBeNull();
+});
+
+it("replaces the last review with live project progress, then links to the ready project", async () => {
+  const task = {
+    id: "a",
+    project_key: "video",
+    item: { key: "todo/master.mp4" },
+    duration: 10,
+    fps: 25,
+    spec: { profile: "BTS" },
+    clips: [{ start: 1, end: 3, title: "One", score: 90 }],
+  };
+  const projects = {};
+  const { sent } = mount([task], {}, {}, projects);
+  await screen.findByText("todo");
+  fireEvent.click(screen.getByText("Bandeja"));
+  const pause = vi
+    .spyOn(HTMLMediaElement.prototype, "pause")
+    .mockImplementation(() => {});
+  try {
+    fetch.mockImplementationOnce(async (_, options) => {
+      sent.push(JSON.parse(options.body));
+      task.clips[0].state = "approved";
+      projects.video = { state: "pending", count: 1 };
+      return { ok: true, json: async () => ({}) };
+    });
+    fireEvent.click(screen.getByText("Aprobar corte"));
+    const progress = await screen.findByRole("progressbar", {
+      name: /master.mp4/,
+    });
+    expect(progress).not.toHaveAttribute("aria-valuenow");
+    expect(screen.getByText("1 corte aprobado")).toBeVisible();
+    expect(screen.queryByText("No hay momentos en esta vista.")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Ver proyecto" })).toBeNull();
+    fetch.mockRejectedValueOnce(new Error("offline"));
+    fireEvent(window, new Event("focus"));
+    await screen.findByText(/Sin conexión/);
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    projects.video = { state: "ready", job_id: "ready1", count: 1 };
+    fireEvent(window, new Event("online"));
+    expect(
+      await screen.findByRole("link", { name: "Ver proyecto" }),
+    ).toHaveAttribute("href", "/projects/ready1#app");
+    expect(screen.queryByText("No hay momentos en esta vista.")).toBeNull();
+    fireEvent.click(screen.getByText("Ver cortes aprobados"));
+    expect(screen.getByText("One")).toBeVisible();
+    expect(screen.getAllByRole("link", { name: "Ver proyecto" })).toHaveLength(
+      1,
+    );
+    expect(sent).toHaveLength(1);
+  } finally {
+    pause.mockRestore();
+  }
 });
 
 it("submits only the review on approval and offers a retry for an unavailable project", async () => {

@@ -691,9 +691,27 @@ export default function Discovery({
     }
   }
   const pending = inbox.filter((x) => !x.clip.state).length;
-  const reviewed = tasks.find((t) => t.id === lastReview);
+  const reviewed = tasks.find(
+    (t) => t.id === lastReview && (!only || t.id === only),
+  );
   const visibleProjects = new Set(
     [...groups.values()].map((rows) => rows[0].task.project_key),
+  );
+  const reviewedProject =
+    reviewed && !visibleProjects.has(reviewed.project_key)
+      ? queue.projects?.[reviewed.project_key]
+      : null;
+  const showSummary = reviewedProject && reviewedProject.state !== "empty";
+  const showApproved =
+    !groups.size &&
+    (state === "" || (showSummary && state !== "approved")) &&
+    inbox.some(
+      (row) => row.clip.state === "approved" && (!only || row.task.id === only),
+    );
+  const approvedButton = showApproved && (
+    <button onClick={() => filterState("approved")}>
+      Ver cortes aprobados
+    </button>
   );
   const busyTasks = tasks.filter((t) =>
     ["running", "queued"].includes(t.state),
@@ -1719,31 +1737,27 @@ export default function Discovery({
             </select>
           </div>
           {only && (
-            <button onClick={() => setOnly("")}>Ver todos los archivos</button>
+            <button className="nc-all-files" onClick={() => setOnly("")}>
+              <ChevronRight size={15} /> Ver todos los archivos
+            </button>
           )}
-          {reviewed && !visibleProjects.has(reviewed.project_key) && (
+          {showSummary && (
             <ProjectStatus
               task={reviewed}
-              project={queue.projects?.[reviewed.project_key]}
+              project={reviewedProject}
               act={act}
               busy={busy}
+              stale={stale}
               showName
-            />
+            >
+              {approvedButton}
+            </ProjectStatus>
           )}
-          {!groups.size && (
+          {!groups.size && !showSummary && (
             <div className="nc-empty">
               <Inbox size={29} />
               <strong>No hay momentos en esta vista.</strong>
-              {state === "" &&
-              inbox.some(
-                (row) =>
-                  row.clip.state === "approved" &&
-                  (!only || row.task.id === only),
-              ) ? (
-                <button onClick={() => filterState("approved")}>
-                  Ver cortes aprobados
-                </button>
-              ) : (
+              {approvedButton || (
                 <p>Los cortes aparecerán aquí cuando termine el análisis.</p>
               )}
             </div>
@@ -1758,6 +1772,7 @@ export default function Discovery({
               groupTakes={groupTakes}
               analysisLabel={analysisLabel}
               project={queue.projects?.[rows[0].task.project_key]}
+              stale={stale}
               act={act}
               busy={busy}
             />
