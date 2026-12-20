@@ -90,19 +90,29 @@ export const applySourceEditorCues = (
   for (const cue of Array.isArray(cues) ? cues : []) {
     const sourceSegmentIndex = Number(cue?.sourceSegmentIndex);
     if (
+      cue?.sourceSegmentIndex != null &&
       Number.isInteger(sourceSegmentIndex) &&
       sourceSegmentIndex >= 0 &&
       sourceSegmentIndex < sourceSegments.length
     ) {
-      cuesBySourceSegment.set(sourceSegmentIndex, cue);
+      const group = cuesBySourceSegment.get(sourceSegmentIndex) || [];
+      group.push(cue);
+      cuesBySourceSegment.set(sourceSegmentIndex, group);
     } else {
       addedCues.push(cue);
     }
   }
 
   const segments = sourceSegments.flatMap((segment, index) => {
-    const cue = cuesBySourceSegment.get(index);
-    if (!cue) return [];
+    const group = cuesBySourceSegment.get(index);
+    if (!group) return [];
+    // Split pieces share their parent's index but each has its own text and
+    // timings. Never reuse the complete parent word list for a single piece.
+    if (group.length > 1) {
+      for (const piece of group) addedCues.push(piece);
+      return [];
+    }
+    const [cue] = group;
     const originalStart = Number(segment.start);
     const originalEnd = Number(segment.end);
     const requestedStart = Number(cue.startMs);
