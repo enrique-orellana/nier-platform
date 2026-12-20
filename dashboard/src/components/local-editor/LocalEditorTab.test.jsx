@@ -3649,6 +3649,74 @@ describe("LocalEditorTab", () => {
     expect(screen.getByDisplayValue("Hello")).toBeInTheDocument();
   });
 
+  it.each([
+    [undefined, "phrase"],
+    ["single-word", "single-word"],
+    ["timed-phrase", "timed-phrase"],
+  ])(
+    "creates a translated track with cue timing unless the target has a saved mode (%s)",
+    async (savedMode, expected) => {
+      vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(
+        () => {},
+      );
+      const captions = [
+        { text: "Good", startMs: 100, endMs: 450 },
+        { text: "morning", startMs: 450, endMs: 800 },
+      ];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue({
+          ok: true,
+          json: async () => ({
+            translationId: "new",
+            status: "done",
+            track: { cues: [{ text: "Good morning", captions }] },
+          }),
+        }),
+      );
+      const tracks = [{ id: "original", language: "it" }];
+      if (savedMode) {
+        tracks.push({
+          id: "translation-en",
+          language: "en",
+          subtitle_timing_mode: savedMode,
+        });
+        vi.spyOn(window, "confirm").mockReturnValue(true);
+      }
+      const create = vi.fn();
+      const { unmount } = render(
+        <LocalEditorTab
+          initialVideoUrl="/test.mp4"
+          initialFeature="subtitles"
+          initialEditorState={{
+            subtitleLanguage: "it",
+            subtitleTimingMode: "single-word",
+            subtitleCues: [
+              { id: "c", text: "Buongiorno", startMs: 100, endMs: 800 },
+            ],
+          }}
+          subtitleTracks={tracks}
+          activeSubtitleTrackId="original"
+          onSubtitleTrackCreate={create}
+        />,
+      );
+      fireEvent.change(screen.getByLabelText("Translation target language"), {
+        target: { value: "en" },
+      });
+      fireEvent.click(screen.getByLabelText("Translate subtitles"));
+      await waitFor(() => expect(create).toHaveBeenCalledOnce());
+      expect(create.mock.calls[0][0]).toMatchObject({
+        subtitle_timing_mode: expected,
+        use_word_level_subtitle_timing: expected === "single-word",
+        style: {
+          displayMode: expected === "single-word" ? "single-word" : "phrase",
+        },
+        cues: [{ text: "Good morning", startMs: 100, endMs: 800, captions }],
+      });
+      unmount();
+    },
+  );
+
   it("replaces stale word captions when applying a translated track", async () => {
     vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:demo");
     const fetchMock = vi
@@ -3732,6 +3800,7 @@ describe("LocalEditorTab", () => {
         { text: "Ciao", startMs: 0, endMs: 500 },
         { text: "mondo", startMs: 500, endMs: 1000 },
       ]);
+      expect(saved.present.subtitleTimingMode).toBe("phrase");
     });
   });
 

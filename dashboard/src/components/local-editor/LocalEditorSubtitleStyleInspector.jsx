@@ -18,7 +18,7 @@ export default function LocalEditorSubtitleStyleInspector({
   onChange,
   onRemove,
   hasCues,
-  subtitleTimingMode = "timed-phrase",
+  subtitleTimingMode = "phrase",
   onSubtitleTimingModeChange,
 }) {
   const current = normalizeSubtitleStyle(style);
@@ -67,6 +67,29 @@ export default function LocalEditorSubtitleStyleInspector({
   };
   return (
     <div className="space-y-5">
+      <label className="block border-b border-border pb-4 text-sm font-medium text-foreground">
+        Subtitle timing
+        <NativeSelect
+          aria-label="Subtitle timing mode"
+          value={subtitleTimingMode}
+          onChange={(event) => {
+            const mode = event.target.value;
+            if (onSubtitleTimingModeChange) {
+              onSubtitleTimingModeChange(mode);
+              return;
+            }
+            update(
+              "displayMode",
+              mode === "single-word" ? "single-word" : "phrase",
+            );
+          }}
+          className="mt-2"
+        >
+          <option value="single-word">Single word at a time</option>
+          <option value="timed-phrase">Full cue with word timing</option>
+          <option value="phrase">Full cue without word timing</option>
+        </NativeSelect>
+      </label>
       <div className="border-b border-border pb-4">
         <span className={cleanLabelClass}>Quick picks</span>
         <div className="grid grid-cols-2 gap-2">
@@ -191,29 +214,6 @@ export default function LocalEditorSubtitleStyleInspector({
           ))}
         </div>
       </div>
-      <label className="block border-t border-border pt-3 text-sm font-medium text-foreground">
-        Subtitle timing
-        <NativeSelect
-          aria-label="Subtitle timing mode"
-          value={subtitleTimingMode}
-          onChange={(event) => {
-            const mode = event.target.value;
-            if (onSubtitleTimingModeChange) {
-              onSubtitleTimingModeChange(mode);
-              return;
-            }
-            update(
-              "displayMode",
-              mode === "single-word" ? "single-word" : "phrase",
-            );
-          }}
-          className="mt-2"
-        >
-          <option value="single-word">Single word at a time</option>
-          <option value="timed-phrase">Full cue with word timing</option>
-          <option value="phrase">Full cue without word timing</option>
-        </NativeSelect>
-      </label>
       <div>
         <label className={cleanLabelClass}>
           Font

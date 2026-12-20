@@ -2250,6 +2250,12 @@ export default function LocalEditorTab({
         translatedCues.length !== sourceCues.length
       )
         throw new Error("Translation returned an invalid subtitle track.");
+      // Estimated word captions are available for opt-in timing, not a mode selection.
+      const targetTiming = normalizeSubtitleTimingMode(
+        existingTargetTrack?.subtitle_timing_mode,
+        existingTargetTrack?.use_word_level_subtitle_timing === true,
+      );
+      const singleWord = targetTiming === SUBTITLE_TIMING_MODES.SINGLE_WORD;
       const translatedTrack = {
         id: existingTargetTrack?.id || `translation-${targetLanguage}`,
         language: targetLanguage,
@@ -2281,10 +2287,14 @@ export default function LocalEditorTab({
           }
           return translated;
         }),
-        style: subtitleStyle,
+        style: {
+          ...subtitleStyle,
+          displayMode: singleWord ? "single-word" : "phrase",
+        },
         reactions: [],
         reactionStyle: DEFAULT_SUBTITLE_REACTION_STYLE,
-        use_word_level_subtitle_timing: false,
+        subtitle_timing_mode: targetTiming,
+        use_word_level_subtitle_timing: singleWord,
       };
       if (managedTracks) {
         onSubtitleTrackCreate(translatedTrack);
@@ -2294,6 +2304,9 @@ export default function LocalEditorTab({
           ...current,
           subtitleLanguage: targetLanguage,
           subtitleCues: translatedTrack.cues,
+          subtitleTimingMode: targetTiming,
+          useWordLevelSubtitleTiming: singleWord,
+          subtitleStyle: translatedTrack.style,
           subtitleCensors: [],
         }));
       }
