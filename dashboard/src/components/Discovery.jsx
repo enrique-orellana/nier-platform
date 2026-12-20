@@ -46,6 +46,8 @@ function analysisLabel(spec) {
     if (!source) return "Transcripción";
     return [
       source === "local" ? "Whisper local" : "OpenRouter",
+      opts["X-AI-Correction-Model"] &&
+        "Corrección: " + opts["X-AI-Correction-Model"],
       providers[opts["X-AI-Provider"]],
       opts["X-AI-Analyze-Model"] || opts["X-Clip-Ollama-Model"],
     ]
@@ -144,6 +146,44 @@ function groupTakes(rows) {
   }
   return groups;
 }
+function CorrectionReport({ id, onClose }) {
+  const [report, setReport] = useState(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    api("?corrections=" + encodeURIComponent(id), { signal: controller.signal })
+      .then(setReport)
+      .catch((error) => {
+        if (!controller.signal.aborted) setReport({ error: error.message });
+      });
+    return () => controller.abort();
+  }, [id]);
+  return (
+    <DiscoveryDialog title="Correcciones de transcripción" onClose={onClose}>
+      <div className="nc-config-scroll nc-fields">
+        {!report && <p>Cargando…</p>}
+        {report?.error && <p role="alert">{report.error}</p>}
+        {report?.changes?.length === 0 && (
+          <p>Se conservó la transcripción sin cambios.</p>
+        )}
+        {report?.changes?.map((edit, index) => (
+          <article className="nc-edit" key={index}>
+            <strong>
+              {clock(edit.start)} – {clock(edit.end)} ·{" "}
+              {edit.uncertain ? "Dudosa · se conservó el original" : "Aplicada"}
+            </strong>
+            <p>
+              <small>Whisper</small> {edit.original}
+            </p>
+            <p>
+              <small>Sugerencia</small> {edit.suggestion}
+            </p>
+          </article>
+        ))}
+      </div>
+    </DiscoveryDialog>
+  );
+}
+
 function Review({ task, clip, index, bucket, act, onProcess }) {
   const [a, start] = useState(clip.start),
     [b, end] = useState(clip.end);
@@ -314,6 +354,42 @@ export default function Discovery({
   });
   const spoken = spec.mode === "transcript";
   const [speech, chooseSpeech] = useState("local");
+  const [whisper, chooseWhisper] = useState("");
+  const localModel =
+    whisper || listing.discoveryWhisper || listing.localSpeechModel;
+  const [reportId, showReport] = useState("");
+  const [correction, setCorrection] = useState(() => ({
+    enabled: localStorage.getItem("discovery-correction"),
+    model: localStorage.getItem("discovery-correction-model"),
+    effort: localStorage.getItem("discovery-correction-effort"),
+    frames: localStorage.getItem("discovery-correction-frames") !== "0",
+  }));
+  const correct =
+    spoken &&
+    speech === "local" &&
+    (correction.enabled === null
+      ? !!listing.correctionModel
+      : correction.enabled === "1");
+  const editors = codexModels.models || [];
+  const editor = editors.find(
+    (m) =>
+      m.id === (correction.model || listing.correctionModel || "gpt-6.3-astra"),
+  );
+  const levels = editor?.efforts || [];
+  const correctionEffort =
+    levels.find((e) => e.id === correction.effort)?.id ||
+    levels.find((e) => e.id === "high")?.id ||
+    editor?.defaultEffort ||
+    "";
+  const sendFrames = correct && !!editor?.supportsVision && correction.frames;
+  function changeCorrection(key, value) {
+    setCorrection({ ...correction, [key]: value });
+    localStorage.setItem(
+      "discovery-correction" + (key === "enabled" ? "" : "-" + key),
+      typeof value === "boolean" ? (value ? "1" : "0") : value,
+    );
+    confirm(false);
+  }
   const [textProvider, chooseTextProvider] = useState(() => {
     const saved = localStorage.getItem("discovery-text-provider");
     return Object.hasOwn(providers, saved) ? saved : "ollama";
@@ -379,6 +455,9 @@ export default function Discovery({
   }
   const providerKey = (name) => keys[name] ?? "";
   const [rights, confirm] = useState(false);
+  useEffect(() => {
+    confirm(false);
+  }, [correct, sendFrames, editor?.id, correctionEffort, localModel]);
   const anchor = useRef(null);
   const patch = (values) => set((prev) => ({ ...prev, ...values }));
   const { root, bucket, items } = listing;
@@ -481,6 +560,13 @@ export default function Discovery({
         if (data.spec) {
           if (spoken) {
             headers["X-AI-Transcription-Language"] = transcriptionLanguage;
+            if (!needsRouter && listing.discoveryWhisper)
+              headers["X-AI-Transcription-Model"] = localModel;
+            if (correct) {
+              headers["X-AI-Correction-Model"] = editor.id;
+              headers["X-AI-Correction-Effort"] = correctionEffort;
+              headers["X-AI-Correction-Frames"] = sendFrames ? "1" : "0";
+            }
             if (needsRouter) {
               headers["X-AI-Transcription-Model"] = transcriptionModel;
               if (transcriptionRoute.trim())
@@ -666,7 +752,9 @@ export default function Discovery({
       return "Introduce tu clave de OpenRouter.";
     if (needsRouter && !transcriptionModel.trim())
       return "Elige un modelo de transcripción en Ajustes.";
-    if (isCodex && !codexConnected) return "Conecta ChatGPT en Ajustes.";
+    if ((isCodex || correct) && !codexConnected)
+      return "Conecta ChatGPT en Ajustes.";
+    if (correct && !editor) return "Elige un modelo de corrección disponible.";
     if (
       !analysisModel.trim() ||
       (catalogMode &&
@@ -1216,11 +1304,38 @@ export default function Discovery({
                               <option value="openrouter">OpenRouter</option>
                             </select>
                           </label>
-                          <small>
-                            {speech === "local"
-                              ? listing.localSpeechModel
-                              : transcriptionModel}
-                          </small>
+                          {speech === "local" &&
+                          listing.discoveryWhisper &&
+                          listing.discoveryWhisper !==
+                            listing.localSpeechModel ? (
+                            <label>
+                              Modelo de Whisper
+                              <select
+                                value={localModel}
+                                onChange={(e) => chooseWhisper(e.target.value)}
+                              >
+                                {[
+                                  listing.discoveryWhisper,
+                                  listing.localSpeechModel,
+                                ].map((id) => (
+                                  <option key={id} value={id}>
+                                    {id
+                                      .replace(
+                                        "Systran/faster-whisper-",
+                                        "Whisper ",
+                                      )
+                                      .replace("large-v3", "Large V3")}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          ) : (
+                            <small>
+                              {speech === "local"
+                                ? listing.localSpeechModel
+                                : transcriptionModel}
+                            </small>
+                          )}
                           {needsRouter && provider !== "openrouter" && (
                             <label>
                               Clave de OpenRouter para transcripción
@@ -1370,7 +1485,7 @@ export default function Discovery({
                             ? "El audio se enviará a OpenRouter. "
                             : "El audio se transcribe en este equipo. "}
                           {["ollama", "lmstudio"].includes(provider)
-                            ? "El texto se analiza en local. "
+                            ? "La selección de momentos se realiza en local. "
                             : "Se enviarán el texto y las instrucciones a " +
                               providers[provider] +
                               ". "}
@@ -1438,6 +1553,89 @@ export default function Discovery({
                         </label>
                       ))}
                     </div>
+                    {spoken && speech === "local" && (
+                      <div className="nc-correction">
+                        <label className="nc-consent">
+                          <input
+                            type="checkbox"
+                            checked={correct}
+                            onChange={(e) =>
+                              changeCorrection(
+                                "enabled",
+                                e.target.checked ? "1" : "0",
+                              )
+                            }
+                          />
+                          Corregir con ChatGPT
+                        </label>
+                        {correct && (
+                          <>
+                            <label>
+                              Modelo de corrección
+                              <select
+                                value={editor?.id || ""}
+                                onChange={(e) =>
+                                  changeCorrection("model", e.target.value)
+                                }
+                              >
+                                {!editor && (
+                                  <option value="" disabled>
+                                    Elige un modelo
+                                  </option>
+                                )}
+                                {editors.map((m) => (
+                                  <option key={m.id} value={m.id}>
+                                    {m.label || m.id}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                            {levels.length > 0 && (
+                              <label>
+                                Esfuerzo de corrección
+                                <select
+                                  value={correctionEffort}
+                                  onChange={(e) =>
+                                    changeCorrection("effort", e.target.value)
+                                  }
+                                >
+                                  {levels.map((e) => (
+                                    <option key={e.id} value={e.id}>
+                                      {e.label || e.id}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                            )}
+                            {editor?.supportsVision && (
+                              <label className="nc-consent">
+                                <input
+                                  type="checkbox"
+                                  checked={sendFrames}
+                                  onChange={(e) =>
+                                    changeCorrection("frames", e.target.checked)
+                                  }
+                                />{" "}
+                                Usar contexto visual
+                              </label>
+                            )}
+                            <small>
+                              ChatGPT recibirá el texto, el perfil y las
+                              instrucciones
+                              {sendFrames
+                                ? " y hasta 3 fotogramas por bloque"
+                                : ""}
+                              . Consume cuota. Revisa los cambios en Actividad.
+                            </small>
+                            {!codexConnected && (
+                              <button onClick={openSettings}>
+                                Conectar ChatGPT
+                              </button>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </fieldset>
               </div>
@@ -1454,6 +1652,10 @@ export default function Discovery({
                       onChange={(e) => confirm(e.target.checked)}
                     />{" "}
                     Tengo derechos para procesar este material.
+                    {correct &&
+                      (sendFrames
+                        ? " Autorizo enviar texto y fotogramas a ChatGPT."
+                        : " Autorizo enviar texto a ChatGPT.")}
                   </label>
                   <button
                     className="nc-primary"
@@ -1567,6 +1769,12 @@ export default function Discovery({
                 {t.spec.profile} · {analysisLabel(t.spec)}
               </small>
               {status[t.state]} {t.error}
+              {t.state === "done" &&
+                t.spec.options?.["X-AI-Correction-Model"] && (
+                  <button onClick={() => showReport(t.id)}>
+                    Ver correcciones
+                  </button>
+                )}
               {t.state === "done" && (
                 <button
                   onClick={() => {
@@ -1586,6 +1794,9 @@ export default function Discovery({
             </div>
           ))}
         </div>
+      )}
+      {reportId && (
+        <CorrectionReport id={reportId} onClose={() => showReport("")} />
       )}
       {playing && (
         <ClipPreview

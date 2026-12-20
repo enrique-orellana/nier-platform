@@ -28,7 +28,7 @@ afterEach(() => {
   sessionStorage.clear();
   localStorage.clear();
 });
-function mount(tasks = [], props = {}) {
+function mount(tasks = [], props = {}, speechDefaults = {}) {
   vi.stubGlobal(
     "IntersectionObserver",
     class {
@@ -48,6 +48,7 @@ function mount(tasks = [], props = {}) {
             ? {
                 root: "arthouse",
                 localSpeechModel: "Systran/faster-whisper-medium",
+                ...speechDefaults,
                 bucket: "discovery:arthouse",
                 items: url.endsWith("dir=")
                   ? [{ key: "todo", folder: true }]
@@ -72,6 +73,45 @@ function mount(tasks = [], props = {}) {
   );
   return { sent, process };
 }
+it("keeps local speech, correction and analysis independent and resets consent", async () => {
+  mount(
+    [],
+    {
+      codexConnected: true,
+      codexModels: {
+        models: [
+          {
+            id: "astra",
+            supportsVision: true,
+            efforts: [{ id: "high" }, { id: "medium" }],
+          },
+        ],
+      },
+    },
+    { discoveryWhisper: "large", correctionModel: "astra" },
+  );
+  fireEvent.click(await screen.findByText("todo"));
+  await screen.findByText(/a\.mp4/);
+  openAnalysis();
+  fireEvent.click(screen.getByText("Transcripción"));
+  expect(screen.getByLabelText("Modelo de Whisper")).toHaveValue("large");
+  expect(screen.getByLabelText("Esfuerzo de corrección")).toHaveValue("high");
+  expect(screen.getByLabelText("Usar contexto visual")).toBeChecked();
+  fireEvent.click(screen.getByLabelText(/Tengo derechos/));
+  fireEvent.click(screen.getByLabelText("Usar contexto visual"));
+  expect(screen.getByLabelText(/Tengo derechos/)).not.toBeChecked();
+  fireEvent.click(screen.getByLabelText(/Tengo derechos/));
+  fireEvent.click(screen.getByText("Analizar carpeta"));
+  expect(fetch.mock.calls.find(([, o]) => o?.body)[1].headers).toMatchObject({
+    "X-AI-Correction-Model": "astra",
+    "X-AI-Correction-Effort": "high",
+    "X-AI-Correction-Frames": "0",
+    "X-AI-Transcription-Model": "large",
+    "X-AI-Provider": "ollama",
+  });
+  await screen.findByText("Cola de análisis");
+});
+
 it("browses and submits only the checked Nextcloud videos", async () => {
   const { sent } = mount();
   fireEvent.click(await screen.findByText("todo"));

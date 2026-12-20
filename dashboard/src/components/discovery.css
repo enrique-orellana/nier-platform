@@ -731,6 +731,21 @@
 .nc-vision {
   gap: 12px;
 }
+.nc-correction,
+.nc-edit {
+  display: grid;
+  gap: 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  overflow-wrap: anywhere;
+}
+.nc-edit strong,
+.nc-correction .nc-consent:first-child {
+  color: var(--accent);
+}
+.nc-edit small {
+  display: block;
+}
 .nc-vision > button {
   padding: 4px;
   font-size: 13px;

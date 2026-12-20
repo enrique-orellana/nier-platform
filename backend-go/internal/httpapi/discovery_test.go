@@ -142,7 +142,31 @@ func TestDiscoveryNextcloud(t *testing.T) {
 	if w.Code != 200 || len(q.Tasks) != 1 || !q.step() || q.Tasks[0].State != "done" {
 		t.Fatalf("local scan did not run without keys: %d %s", w.Code, w.Body.String())
 	}
-
+	task := q.Tasks[0]
+	task.Spec.Options[correctionHeader] = "astra"
+	dir := q.cache(task.Item, task.Spec)
+	other := task.Spec
+	other.Prompt = "different vocabulary"
+	if dir == q.cache(task.Item, other) {
+		t.Fatal("corrections reused across directions")
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "corrected.json"), []byte(`{"text":"private","changes":[{"original":"test"}]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{task.ID, "../other"} {
+		w := httptest.NewRecorder()
+		q.handle(w, httptest.NewRequest("GET", "/api/discovery?corrections="+id, nil))
+		if id == task.ID {
+			if w.Code != 200 || strings.Contains(w.Body.String(), "private") || !strings.Contains(w.Body.String(), "original") {
+				t.Fatal("wrong correction report")
+			}
+		} else if w.Code != 400 {
+			t.Fatal("accepted unknown job")
+		}
+	}
 }
 
 func TestVisionProviders(t *testing.T) {
@@ -188,6 +212,34 @@ func (localSpeechRunner) Run(_ context.Context, id, op string, p map[string]any,
 		return nil, fmt.Errorf("wrong local route")
 	}
 	return json.RawMessage(`{"source_digest":"local","duration":10,"clips":[]}`), nil
+}
+
+func TestDiscoveryCorrection(t *testing.T) {
+	t.Setenv("AI_TRANSCRIPTION_PROVIDER", "openai-compatible")
+	t.Setenv("AI_TRANSCRIPTION_MODEL", "medium")
+	t.Setenv("AI_TRANSCRIPTION_BASE_URL", "http://speaches:8000/v1")
+	t.Setenv("DISCOVERY_WHISPER_MODEL", "large")
+	spec := discoverySpec{Mode: "transcript", Options: map[string]string{}}
+	r := httptest.NewRequest("POST", "/api/discovery", nil)
+	r.Header.Set(speechHeader, "local")
+	r.Header.Set("X-AI-Transcription-Model", "large")
+	r.Header.Set(correctionHeader, "astra")
+	r.Header.Set("X-AI-Correction-Effort", "high")
+	if spec.configureSpeech(r) == nil {
+		t.Fatal("missing frame preference")
+	}
+	r.Header.Set("X-AI-Correction-Frames", "0")
+	if spec.configureSpeech(r) != nil || spec.Options[correctionHeader] != "astra" || spec.Options["X-AI-Transcription-Model"] != "large" {
+		t.Fatal("wrong correction settings")
+	}
+	r.Header.Set("X-AI-Transcription-Model", "unapproved")
+	if spec.configureSpeech(r) == nil {
+		t.Fatal("arbitrary model download")
+	}
+	r.Header.Set(speechHeader, "openrouter")
+	if spec.configureSpeech(r) == nil {
+		t.Fatal("correction for nonlocal speech")
+	}
 }
 
 func TestDiscoveryTextEffort(t *testing.T) {

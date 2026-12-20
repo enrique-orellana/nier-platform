@@ -203,6 +203,15 @@ func (q *discoveryQueue) enqueue(spec discoverySpec, files []storage.CloudItem, 
 }
 
 const speechHeader = "X-AI-Transcription-Provider"
+const correctionHeader = "X-AI-Correction-Model"
+
+func validEffort(value string) bool {
+	switch value {
+	case "", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra":
+		return true
+	}
+	return false
+}
 
 // Local mode is only offered for the configured Speaches service.
 func localSpeechModel() string {
@@ -252,9 +261,14 @@ func (s *discoverySpec) configureSpeech(r *http.Request) error {
 	model := strings.TrimSpace(r.Header.Get("X-AI-Transcription-Model"))
 	switch source {
 	case "local":
-		model = localSpeechModel()
-		if model == "" {
+		base := localSpeechModel()
+		if base == "" {
 			return fmt.Errorf("Whisper local no está configurado")
+		}
+		if model == "" {
+			model = base
+		} else if model != base && model != os.Getenv("DISCOVERY_WHISPER_MODEL") {
+			return fmt.Errorf("Modelo de Whisper no configurado")
 		}
 	case "openrouter":
 		if model == "" || len(model) > 200 {
@@ -265,6 +279,16 @@ func (s *discoverySpec) configureSpeech(r *http.Request) error {
 		}
 	default:
 		return fmt.Errorf("Proveedor de transcripción desconocido")
+	}
+	if correction := r.Header.Get(correctionHeader); correction != "" {
+		effort := r.Header.Get("X-AI-Correction-Effort")
+		frames := r.Header.Get("X-AI-Correction-Frames")
+		if source != "local" || len(correction) > 160 || strings.TrimSpace(correction) == "" || !validEffort(effort) || (frames != "0" && frames != "1") {
+			return fmt.Errorf("Comprueba las opciones de corrección")
+		}
+		s.Options[correctionHeader] = correction
+		s.Options["X-AI-Correction-Effort"] = effort
+		s.Options["X-AI-Correction-Frames"] = frames
 	}
 	s.Options[speechHeader] = source
 	s.Options["X-AI-Transcription-Model"] = model
@@ -302,12 +326,12 @@ func (s *discoverySpec) configureAnalysis(r *http.Request) error {
 	s.Options = map[string]string{"X-AI-Provider": provider, modelHeader: model}
 	if provider == "openai-codex" && s.Mode == "transcript" {
 		const header = "X-AI-Analyze-Reasoning-Effort"
-		switch effort := r.Header.Get(header); effort {
-		case "":
-		case "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra":
-			s.Options[header] = effort
-		default:
+		effort := r.Header.Get(header)
+		if !validEffort(effort) {
 			return fmt.Errorf("Esfuerzo de razonamiento desconocido")
+		}
+		if effort != "" {
+			s.Options[header] = effort
 		}
 	}
 	switch provider {
@@ -338,7 +362,33 @@ func (q *discoveryQueue) handle(w http.ResponseWriter, r *http.Request) {
 				fail(err.Error())
 				return
 			}
-			writeJSON(w, 200, map[string]any{"items": rows, "localSpeechModel": localSpeechModel(), "root": q.cloud.DiscoveryRoot(), "bucket": q.cloud.SourceBucketName()})
+			writeJSON(w, 200, map[string]any{
+				"items": rows, "root": q.cloud.DiscoveryRoot(), "bucket": q.cloud.SourceBucketName(),
+				"localSpeechModel": localSpeechModel(), "discoveryWhisper": os.Getenv("DISCOVERY_WHISPER_MODEL"),
+				"correctionModel": os.Getenv("DISCOVERY_CORRECTION_MODEL"),
+			})
+			return
+		}
+		if id := r.URL.Query().Get("corrections"); id != "" {
+			q.mu.Lock()
+			var file string
+			for _, job := range q.Tasks {
+				if job.ID == id && job.State == "done" && job.Spec.Options[correctionHeader] != "" {
+					file = filepath.Join(q.cache(job.Item, job.Spec), "corrected.json")
+					break
+				}
+			}
+			q.mu.Unlock()
+			var report struct {
+				Changes json.RawMessage `json:"changes"`
+			}
+			data, err := os.ReadFile(file)
+			if err != nil || json.Unmarshal(data, &report) != nil || report.Changes == nil {
+				fail("No hay correcciones disponibles")
+				return
+			}
+			w.Header().Set("Cache-Control", "no-store")
+			writeJSON(w, 200, report)
 			return
 		}
 		q.mu.Lock()
@@ -653,10 +703,18 @@ func (q *discoveryQueue) approved(ctx context.Context, p processRequest) (map[st
 	}
 	plan := map[string]any{"clip": selected, "source_digest": sourceDigest}
 	if spec.Mode == "transcript" {
-		plan["transcript"] = filepath.Join(q.cache(item, spec), "transcript.json")
+		name := "transcript.json"
+		if spec.Options[correctionHeader] != "" {
+			name = "corrected.json"
+		}
+		plan["transcript"] = filepath.Join(q.cache(item, spec), name)
 	}
 	return plan, nil
 }
 func (q *discoveryQueue) cache(item storage.CloudItem, spec discoverySpec) string {
-	return filepath.Join(filepath.Dir(q.file), "features", digest([]any{q.cloud.DiscoveryScope(), item, spec.Mode, spec.Options}))
+	key := []any{q.cloud.DiscoveryScope(), item, spec.Mode, spec.Options}
+	if spec.Options[correctionHeader] != "" {
+		key = append(key, spec.Profile, spec.Prompt)
+	}
+	return filepath.Join(filepath.Dir(q.file), "features", digest(key))
 }

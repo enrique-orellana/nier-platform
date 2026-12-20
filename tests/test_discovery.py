@@ -6,6 +6,56 @@ import pytest
 from openshorts.analysis.discovery import approved_plan, candidates, discover, rank
 
 
+def test_correction_preserves_timing_and_sends_only_selected_context(tmp_path):
+    import json
+    from openshorts.analysis.discovery import spoken
+    headers = {"X-AI-Transcription-Provider": "local", "X-AI-Provider": "ollama",
+               "X-Clip-Ollama-Base-Url": "local", "X-Clip-Ollama-Model": "other",
+               "X-AI-Correction-Model": "astra", "X-AI-Correction-Frames": "1",
+               "X-AI-Correction-Effort": "high", "X-AI-Api-Key": "private"}
+    original = {"text": "lightning tea", "segments": [
+        {"start": 1, "end": 2, "text": "lightning", "words": [{"word": "lightning", "start": 1, "end": 2}]},
+        {"start": 2, "end": 3, "text": "tea"}]}
+    (tmp_path / "transcript.json").write_text(json.dumps(original))
+    spec = dict(profile="BTS", prompt="film set", min=1, max=6, limit=1)
+    with patch("openshorts.analysis.video_frames.sample_video_frames", return_value=[(2, b"jpeg")]) as frames, \
+         patch("openshorts.ai.ai_client.chat_json", return_value={"changes": [
+             {"id": 0, "text": "lighting", "uncertain": False, "start": 555},
+             {"id": 1, "text": "tree", "uncertain": True}]}) as ai, \
+         patch("openshorts.ai.ai_client.ollama_chat_json", return_value={"clips": []}) as clips:
+        for _ in range(2):
+            spoken("secret.mp4", tmp_path, spec, headers, 4)
+        frames.assert_called_once()
+        ai.assert_called_once()
+        assert ai.call_args.kwargs == dict(model="astra", images=[b"jpeg"], reasoning_effort="high")
+        config, prompt = ai.call_args.args
+        assert config.provider == "openai-codex" and not config.api_key and "secret.mp4" not in prompt
+        assert "lighting" in clips.call_args.args[-1] and "tree" not in clips.call_args.args[-1]
+    corrected = json.loads((tmp_path / "corrected.json").read_text())
+    assert corrected["segments"][0]["words"] == [{"word": "lighting", "start": 1, "end": 2}]
+    assert corrected["segments"][0]["start"] == 1
+    assert corrected["text"] == "lighting tea" and corrected["changes"][1]["uncertain"]
+    assert json.loads((tmp_path / "transcript.json").read_text()) == original
+
+
+def test_correction_rejects_bad_indices_and_never_guesses_word_times():
+    from openshorts.analysis.discovery import correct_transcript
+    transcript = {"segments": [{"start": 0, "end": 1, "text": "hello", "words": [{"word":"hello"}]}]}
+    headers = {"X-AI-Correction-Model":"astra","X-AI-Correction-Frames":"0"}
+    spec = dict(profile="BTS", prompt="")
+    with patch("openshorts.analysis.video_frames.sample_video_frames") as frames, \
+         patch("openshorts.ai.ai_client.chat_json") as ai:
+        for index in (-1, 1, False):
+            ai.return_value = {"changes": [{"id":index, "text":"oops", "uncertain":False}]}
+            with pytest.raises(ValueError, match="segment"):
+                correct_transcript("video", transcript, spec, headers)
+        ai.return_value = {"changes": [{"id":0, "text":"hello world", "uncertain":False}]}
+        result = correct_transcript("video", transcript, spec, headers)
+        assert result["text"] == "hello" and result["changes"][0]["uncertain"]
+        frames.assert_not_called()
+        assert not ai.call_args.kwargs["images"]
+
+
 def test_replaced_source_stops_generation(tmp_path):
     from openshorts.analysis.discovery import source_digest
     from python_worker import build_clip_generation_environment
