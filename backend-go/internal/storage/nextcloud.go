@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -169,6 +170,10 @@ func (s *NextcloudStore) DirectDownloadURL(_ context.Context, key, filename stri
 	return storageContentURL(s.artifactBucket, key, filename), nil
 }
 
+func DiscoveryMasterURL(port int, bucket, jobID string) string {
+	return fmt.Sprintf("http://127.0.0.1:%d%s", port, storageContentURL(bucket, jobID+"/master/source.mp4", ""))
+}
+
 func storageContentURL(bucket, key, filename string) string {
 	values := url.Values{}
 	values.Set("bucket", bucket)
@@ -281,13 +286,34 @@ func (s *NextcloudStore) OpenObject(ctx context.Context, bucket, key string) (io
 }
 
 func (s *NextcloudStore) OpenObjectWithRange(ctx context.Context, bucket, key, rangeHeader string) (ObjectContent, error) {
+	return s.openVersion(ctx, bucket, key, rangeHeader, "")
+}
+
+var ErrSourceChanged = errors.New("Nextcloud source changed")
+
+// Keep all seeks pinned to the same file version, even if a path is reused.
+func (s *NextcloudStore) OpenDiscoveryVideo(ctx context.Context, key, rangeHeader, etag string) (ObjectContent, error) {
+	if !VideoKey(key) || etag == "" || etag == "*" || strings.ContainsAny(etag, "\r\n,") {
+		return ObjectContent{}, ErrSourceChanged
+	}
+	return s.openVersion(ctx, s.sourceBucket, key, rangeHeader, etag)
+}
+
+func (s *NextcloudStore) openVersion(ctx context.Context, bucket, key, rangeHeader, etag string) (ObjectContent, error) {
 	headers := make(http.Header)
+	if etag != "" {
+		headers.Set("If-Match", etag)
+	}
 	if rangeHeader != "" {
 		headers.Set("Range", rangeHeader)
 	}
 	response, err := s.request(ctx, http.MethodGet, bucket, key, headers, nil)
 	if err != nil {
 		return ObjectContent{}, err
+	}
+	if etag != "" && (response.StatusCode == http.StatusPreconditionFailed || (response.StatusCode == 200 || response.StatusCode == 206) && response.Header.Get("ETag") != etag) {
+		response.Body.Close()
+		return ObjectContent{}, ErrSourceChanged
 	}
 	if response.StatusCode == http.StatusNotFound {
 		response.Body.Close()

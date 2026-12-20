@@ -17,9 +17,9 @@ func (s *Server) storageContent(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 503, map[string]string{"detail": "Storage is not configured"})
 		return
 	}
-	serveObject(w, r, s.objectStorage, s.objectStorage.ArtifactBucket())
+	s.serveObject(w, r, s.objectStorage, s.objectStorage.ArtifactBucket())
 }
-func serveObject(w http.ResponseWriter, r *http.Request, store storage.Store, allowed string) {
+func (s *Server) serveObject(w http.ResponseWriter, r *http.Request, store storage.Store, allowed string) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"detail": "Method not allowed"})
 		return
@@ -37,13 +37,37 @@ func serveObject(w http.ResponseWriter, r *http.Request, store storage.Store, al
 
 	var content storage.ObjectContent
 	var err error
-	if rangeStore, ok := store.(storage.RangeObjectStore); ok {
+	preview := r.URL.Path == "/api/discovery/preview"
+	jobID, master := strings.CutSuffix(key, "/master/source.mp4")
+	var source, etag string
+	if preview {
+		source, etag = key, r.URL.Query().Get("version")
+	} else if master && validProjectJobID(jobID) {
+		if job, ok := s.store.Get(r.Context(), jobID); ok && job.Metadata["discovery_scope"] != nil {
+			if s.discovery == nil {
+				writeJSON(w, 503, map[string]string{"detail": "Discovery is unavailable"})
+				return
+			}
+			source, etag = s.discovery.masterSource(job)
+			if etag == "" {
+				writeJSON(w, 404, map[string]string{"detail": "Discovery source unavailable"})
+				return
+			}
+		}
+	}
+	if etag != "" {
+		content, err = s.discovery.cloud.OpenDiscoveryVideo(r.Context(), source, r.Header.Get("Range"), etag)
+	} else if rangeStore, ok := store.(storage.RangeObjectStore); ok {
 		content, err = rangeStore.OpenObjectWithRange(r.Context(), bucket, key, r.Header.Get("Range"))
 	} else {
 		content.Body, content.Length, content.ContentType, err = store.OpenObject(r.Context(), bucket, key)
 		content.StatusCode = http.StatusOK
 	}
 	if err != nil {
+		if errors.Is(err, storage.ErrSourceChanged) {
+			writeJSON(w, 412, map[string]string{"detail": "Nextcloud source changed. Scan again."})
+			return
+		}
 		if errors.Is(err, storage.ErrObjectNotFound) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"detail": "Storage object not found"})
 			return
@@ -65,8 +89,8 @@ func serveObject(w http.ResponseWriter, r *http.Request, store storage.Store, al
 		return
 	}
 	contentType := strings.TrimSpace(content.ContentType)
-	if r.URL.Path == "/api/discovery/preview" {
-		contentType = mime.TypeByExtension(path.Ext(key))
+	if preview || source != "" {
+		contentType = mime.TypeByExtension(path.Ext(source))
 		w.Header().Set("Accept-Ranges", "bytes")
 	}
 	if contentType == "" {

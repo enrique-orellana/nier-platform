@@ -605,6 +605,38 @@ def test_cleanup_generation_scratch_preserves_selected_source(tmp_path):
     assert not scratch.exists()
 
 
+def test_discovery_stream_rejects_truncated_video():
+    from io import BytesIO
+    from openshorts.analysis.discovery import source_digest
+
+    with patch("urllib.request.urlopen", return_value=BytesIO(b"abcd")):
+        with pytest.raises(ValueError, match="Incomplete discovery source"):
+            source_digest("http://127.0.0.1:8000/api/discovery/preview", 5)
+
+
+def test_discovery_approval_only_publishes_metadata(tmp_path):
+    root = tmp_path / "project"
+    root.mkdir()
+    stream = "http://127.0.0.1:8000/api/storage/content?bucket=out&key=project%2Fmaster%2Fsource.mp4"
+    request = {
+        "id": "project", "operation": "clip_generation", "output_dir": str(root),
+        "source_path": stream, "defer_render": True,
+        "discovery_stream": {"sha256": "a" * 64, "size_bytes": 17, "source_object": {"bucket": "discovery:media", "key": "video.mp4"}},
+        "approved_cut": {"source_digest": "a" * 64},
+    }
+    (root / "source_metadata.json").write_text('{"shorts":[]}', encoding="utf-8")
+    (root / "source.mp4").write_bytes(b"old cache")
+    with patch("python_worker.subprocess.Popen") as process, patch("python_worker.upload_generation_artifacts",return_value=True) as upload:
+        process.return_value.wait.return_value = 0
+        assert _run_clip_generation(request)[0] == 0
+        assert upload.call_args.kwargs["include_paths"] == {"source_metadata.json"}
+        assert (root / "source.mp4").read_bytes() == b"old cache"
+        assert len(list(root.iterdir())) == 2
+    request["discovery_stream"]["sha256"] = "b" * 64
+    with pytest.raises(ValueError, match="Source changed"):
+        build_clip_generation_environment(request)
+
+
 def test_clip_generation_cleanup_retains_master_source(tmp_path, monkeypatch):
     output_dir = tmp_path / "job-1"
     output_dir.mkdir()

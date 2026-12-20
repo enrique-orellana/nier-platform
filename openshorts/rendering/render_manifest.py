@@ -54,11 +54,15 @@ def register_remote_asset(path: Path, probe: MediaProbe, source_object: dict) ->
     resolved_path = path.resolve()
     if not resolved_path.is_file():
         raise ValueError(f"asset does not exist: {resolved_path}")
+    return remote_asset(probe, source_object, sha256_file(resolved_path), resolved_path.stat().st_size)
+
+
+def remote_asset(probe: MediaProbe, source_object: dict, checksum: str, size: int) -> dict:
     return {
-        "asset_id": sha256_file(resolved_path)[:16],
+        "asset_id": checksum[:16],
         "relative_path": "",
-        "sha256": sha256_file(resolved_path),
-        "size_bytes": resolved_path.stat().st_size,
+        "sha256": checksum,
+        "size_bytes": size,
         "source_object": dict(source_object),
         "probe": {
             "width": probe.display_width,

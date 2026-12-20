@@ -148,6 +148,7 @@ func (ExecProtocolRunner) RunProtocol(ctx context.Context, spec CommandSpec, req
 }
 
 type PythonWorkerAdapter struct {
+	DiscoveryMasterURL     func(string) string
 	PythonBinary           string
 	WorkerScript           string
 	Runner                 ProtocolRunner
@@ -228,82 +229,63 @@ func (a PythonWorkerAdapter) RunResult(ctx context.Context, job domain.Job, outp
 	if job.SourceURL != "" {
 		request["source_url"] = job.SourceURL
 	}
-	sourcePath, hasSourcePath := job.Metadata["source_path"].(string)
-	hasSourcePath = hasSourcePath && strings.TrimSpace(sourcePath) != ""
-	if hasSourcePath && sourcePath != "" {
-		request["source_path"] = sourcePath
-	}
-	sourceParentJobID, _ := job.Metadata["source_parent_job_id"].(string)
-	if operation == "clip_render" && strings.TrimSpace(job.ParentJobID) != "" {
-		sourceParentJobID = job.ParentJobID
-	}
-	needsSourceRestore := !hasSourcePath
-	if hasSourcePath {
-		if _, err := os.Stat(sourcePath); err != nil {
-			needsSourceRestore = true
+	if job.Metadata["discovery_scope"] != nil {
+		if a.DiscoveryMasterURL == nil {
+			return nil, errors.New("Discovery streaming is not configured")
 		}
-	}
-	if needsSourceRestore && strings.TrimSpace(sourceParentJobID) != "" && a.ArtifactDownloader != nil {
-		masterDestination := filepath.Join(outputDir, "source.mp4")
-		maxBytes := a.SourceMaxBytes
-		if maxBytes <= 0 {
-			maxBytes = 16 * 1024 * 1024 * 1024
+		id := job.ID
+		if operation == "clip_render" {
+			id = job.ParentJobID
 		}
-		auditID := a.startExternalAudit(ctx, job.ID, "artifact.download", map[string]any{"parent_job_id": strings.TrimSpace(sourceParentJobID)})
-		if err := a.ArtifactDownloader.DownloadJobSourceArtifact(ctx, strings.TrimSpace(sourceParentJobID), masterDestination, maxBytes); err == nil {
-			a.finishExternalAudit(ctx, job.ID, auditID, domain.AuditEventStatusCompleted, "")
-			request["source_path"] = masterDestination
-			sourcePath = masterDestination
-			hasSourcePath = true
-		} else {
-			a.finishExternalAudit(ctx, job.ID, auditID, domain.AuditEventStatusFailed, err.Error())
+		plan, _ := job.Metadata["approved_cut"].(map[string]any)
+		if plan == nil {
+			plan, _ = job.Metadata["discovery_version"].(map[string]any)
 		}
-	}
-	if sourceObject, ok := job.Metadata["source_object"].(map[string]any); ok && !hasSourcePath {
-		if a.SourceDownloader == nil {
-			request["source_object"] = sourceObject
-		} else {
-			bucket, _ := sourceObject["bucket"].(string)
-			key, _ := sourceObject["key"].(string)
-			destination := filepath.Join(outputDir, "source"+filepath.Ext(filepath.Base(key)))
-			maxBytes := a.SourceMaxBytes
-			if maxBytes <= 0 {
-				maxBytes = 16 * 1024 * 1024 * 1024
+		request["source_path"] = a.DiscoveryMasterURL(id)
+		request["discovery_stream"] = map[string]any{"sha256": plan["source_digest"], "size_bytes": plan["size_bytes"], "source_object": job.Metadata["source_object"]}
+	} else {
+		sourcePath, hasSourcePath := job.Metadata["source_path"].(string)
+		hasSourcePath = hasSourcePath && strings.TrimSpace(sourcePath) != ""
+		if hasSourcePath && sourcePath != "" {
+			request["source_path"] = sourcePath
+		}
+		sourceParentJobID, _ := job.Metadata["source_parent_job_id"].(string)
+		if operation == "clip_render" && strings.TrimSpace(job.ParentJobID) != "" {
+			sourceParentJobID = job.ParentJobID
+		}
+		needsSourceRestore := !hasSourcePath
+		if hasSourcePath {
+			if _, err := os.Stat(sourcePath); err != nil {
+				needsSourceRestore = true
 			}
-			auditID := a.startExternalAudit(ctx, job.ID, "source.download", map[string]any{"bucket": bucket, "key": key})
-			if err := a.SourceDownloader.DownloadSourceObject(ctx, bucket, key, destination, maxBytes); err != nil {
-				a.finishExternalAudit(ctx, job.ID, auditID, domain.AuditEventStatusFailed, err.Error())
-				return nil, err
-			}
-			a.finishExternalAudit(ctx, job.ID, auditID, domain.AuditEventStatusCompleted, "")
-			request["source_path"] = destination
 		}
-	} else if sourceObject, ok := job.Metadata["source_object"].(map[string]any); ok && hasSourcePath {
-		if _, err := os.Stat(sourcePath); err != nil {
-			bucket, _ := sourceObject["bucket"].(string)
-			key, _ := sourceObject["key"].(string)
-			destination := filepath.Join(outputDir, "source"+filepath.Ext(filepath.Base(key)))
-			maxBytes := a.SourceMaxBytes
-			if maxBytes <= 0 {
-				maxBytes = 16 * 1024 * 1024 * 1024
-			}
-			restoredFromMaster := false
+		if needsSourceRestore && strings.TrimSpace(sourceParentJobID) != "" && a.ArtifactDownloader != nil {
 			masterDestination := filepath.Join(outputDir, "source.mp4")
-			if operation == "clip_render" && a.ArtifactDownloader != nil && job.ParentJobID != "" {
-				auditID := a.startExternalAudit(ctx, job.ID, "artifact.download", map[string]any{"parent_job_id": job.ParentJobID})
-				if err := a.ArtifactDownloader.DownloadJobSourceArtifact(ctx, job.ParentJobID, masterDestination, maxBytes); err == nil {
-					a.finishExternalAudit(ctx, job.ID, auditID, domain.AuditEventStatusCompleted, "")
-					restoredFromMaster = true
-				} else {
-					a.finishExternalAudit(ctx, job.ID, auditID, domain.AuditEventStatusFailed, err.Error())
-				}
+			maxBytes := a.SourceMaxBytes
+			if maxBytes <= 0 {
+				maxBytes = 16 * 1024 * 1024 * 1024
 			}
-			if restoredFromMaster {
+			auditID := a.startExternalAudit(ctx, job.ID, "artifact.download", map[string]any{"parent_job_id": strings.TrimSpace(sourceParentJobID)})
+			if err := a.ArtifactDownloader.DownloadJobSourceArtifact(ctx, strings.TrimSpace(sourceParentJobID), masterDestination, maxBytes); err == nil {
+				a.finishExternalAudit(ctx, job.ID, auditID, domain.AuditEventStatusCompleted, "")
 				request["source_path"] = masterDestination
-			} else if a.SourceDownloader == nil {
-				delete(request, "source_path")
+				sourcePath = masterDestination
+				hasSourcePath = true
+			} else {
+				a.finishExternalAudit(ctx, job.ID, auditID, domain.AuditEventStatusFailed, err.Error())
+			}
+		}
+		if sourceObject, ok := job.Metadata["source_object"].(map[string]any); ok && !hasSourcePath {
+			if a.SourceDownloader == nil {
 				request["source_object"] = sourceObject
 			} else {
+				bucket, _ := sourceObject["bucket"].(string)
+				key, _ := sourceObject["key"].(string)
+				destination := filepath.Join(outputDir, "source"+filepath.Ext(filepath.Base(key)))
+				maxBytes := a.SourceMaxBytes
+				if maxBytes <= 0 {
+					maxBytes = 16 * 1024 * 1024 * 1024
+				}
 				auditID := a.startExternalAudit(ctx, job.ID, "source.download", map[string]any{"bucket": bucket, "key": key})
 				if err := a.SourceDownloader.DownloadSourceObject(ctx, bucket, key, destination, maxBytes); err != nil {
 					a.finishExternalAudit(ctx, job.ID, auditID, domain.AuditEventStatusFailed, err.Error())
@@ -311,6 +293,41 @@ func (a PythonWorkerAdapter) RunResult(ctx context.Context, job domain.Job, outp
 				}
 				a.finishExternalAudit(ctx, job.ID, auditID, domain.AuditEventStatusCompleted, "")
 				request["source_path"] = destination
+			}
+		} else if sourceObject, ok := job.Metadata["source_object"].(map[string]any); ok && hasSourcePath {
+			if _, err := os.Stat(sourcePath); err != nil {
+				bucket, _ := sourceObject["bucket"].(string)
+				key, _ := sourceObject["key"].(string)
+				destination := filepath.Join(outputDir, "source"+filepath.Ext(filepath.Base(key)))
+				maxBytes := a.SourceMaxBytes
+				if maxBytes <= 0 {
+					maxBytes = 16 * 1024 * 1024 * 1024
+				}
+				restoredFromMaster := false
+				masterDestination := filepath.Join(outputDir, "source.mp4")
+				if operation == "clip_render" && a.ArtifactDownloader != nil && job.ParentJobID != "" {
+					auditID := a.startExternalAudit(ctx, job.ID, "artifact.download", map[string]any{"parent_job_id": job.ParentJobID})
+					if err := a.ArtifactDownloader.DownloadJobSourceArtifact(ctx, job.ParentJobID, masterDestination, maxBytes); err == nil {
+						a.finishExternalAudit(ctx, job.ID, auditID, domain.AuditEventStatusCompleted, "")
+						restoredFromMaster = true
+					} else {
+						a.finishExternalAudit(ctx, job.ID, auditID, domain.AuditEventStatusFailed, err.Error())
+					}
+				}
+				if restoredFromMaster {
+					request["source_path"] = masterDestination
+				} else if a.SourceDownloader == nil {
+					delete(request, "source_path")
+					request["source_object"] = sourceObject
+				} else {
+					auditID := a.startExternalAudit(ctx, job.ID, "source.download", map[string]any{"bucket": bucket, "key": key})
+					if err := a.SourceDownloader.DownloadSourceObject(ctx, bucket, key, destination, maxBytes); err != nil {
+						a.finishExternalAudit(ctx, job.ID, auditID, domain.AuditEventStatusFailed, err.Error())
+						return nil, err
+					}
+					a.finishExternalAudit(ctx, job.ID, auditID, domain.AuditEventStatusCompleted, "")
+					request["source_path"] = destination
+				}
 			}
 		}
 	}

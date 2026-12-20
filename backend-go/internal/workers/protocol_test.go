@@ -191,6 +191,27 @@ func TestPythonWorkerAdapterDownloadsSourceObjectsBeforeStartingPython(t *testin
 	}
 }
 
+func TestDiscoveryUsesRemoteMasterForApprovalAndRendering(t *testing.T) {
+	for _, kind := range []string{"clip-generation", "clip-render"} {
+		runner := &recordingProtocolRunner{}
+		downloader := &recordingSourceDownloader{}
+		adapter := PythonWorkerAdapter{Runner: runner, SourceDownloader: downloader, DiscoveryMasterURL: func(id string) string { return "stream/" + id }}
+		job := domain.Job{ID: "project", Kind: kind, Metadata: map[string]any{
+			"discovery_scope": "account", "discovery_source": "identity", "approved_cut": map[string]any{"source_digest": "hash"},
+			"source_object": map[string]any{"bucket": "discovery:media", "key": "a.mp4"}}}
+		if kind == "clip-render" {
+			job.ID = "child"
+			job.ParentJobID = "project"
+		}
+		if err := adapter.Run(context.Background(), job, t.TempDir(), nil); err != nil {
+			t.Fatal(err)
+		}
+		if downloader.key != "" || runner.request["source_path"] != "stream/project" || runner.request["discovery_stream"] == nil || runner.request["source_object"] != nil {
+			t.Fatalf("expected stream, got %+v", runner.request)
+		}
+	}
+}
+
 func TestPythonWorkerAdapterRehydratesMissingPersistedSourcePath(t *testing.T) {
 	runner := &recordingProtocolRunner{}
 	sourceDownloader := &recordingSourceDownloader{}

@@ -49,8 +49,8 @@ func TestDiscoveryLanguageAndEmptyMaster(t *testing.T) {
 }
 
 func (fakeDiscoveryRunner) Run(_ context.Context, id, op string, p map[string]any, h map[string]string) (json.RawMessage, error) {
-	b, err := os.ReadFile(p["source_path"].(string))
-	if err != nil || string(b) != "test" || op != "discovery" || h["X-AI-Api-Key"] != "private-value" {
+	src := p["source_path"].(string)
+	if !strings.HasPrefix(src, "http://127.0.0.1:8000/api/discovery/preview?") || !strings.Contains(src, "version=v1") || op != "discovery" || h["X-AI-Api-Key"] != "private-value" {
 		return nil, fmt.Errorf("bad worker request")
 	}
 	return json.RawMessage(`{"source_digest":"original","duration":10,"fps":25,"clips":[{"start":2,"end":6,"title":"Cut","score":75}]}`), nil
@@ -95,7 +95,7 @@ func TestDiscoveryNextcloud(t *testing.T) {
 	if _, err = view.Browse(context.Background(), "../Apps"); err == nil {
 		t.Fatal("escaped root")
 	}
-	q := &discoveryQueue{cloud: view, runner: fakeDiscoveryRunner{}, file: filepath.Join(t.TempDir(), "state.json"), secrets: map[string]map[string]string{}}
+	q := &discoveryQueue{port: 8000, cloud: view, runner: fakeDiscoveryRunner{}, file: filepath.Join(t.TempDir(), "state.json"), secrets: map[string]map[string]string{}}
 	post := func(body string) {
 		r := httptest.NewRequest("POST", "/api/discovery", strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")

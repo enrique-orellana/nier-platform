@@ -128,7 +128,12 @@ func (s *Server) transcribeProjectClip(w http.ResponseWriter, r *http.Request, j
 		writeJSON(w, http.StatusBadRequest, map[string]string{"detail": "Invalid cached master path"})
 		return
 	}
-	if _, err := os.Stat(sourcePath); errors.Is(err, os.ErrNotExist) {
+	if stream, streamErr := s.discoveryStream(job); streamErr != nil {
+		writeJSON(w, 503, map[string]string{"detail": streamErr.Error()})
+		return
+	} else if stream != "" {
+		sourcePath = stream
+	} else if _, err := os.Stat(sourcePath); errors.Is(err, os.ErrNotExist) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"detail": "Project master is not cached"})
 		return
 	} else if err != nil {
@@ -191,7 +196,12 @@ func (s *Server) transcribeProjectSource(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	if info, statErr := os.Stat(sourcePath); statErr == nil {
+	if stream, streamErr := s.discoveryStream(job); streamErr != nil {
+		writeJSON(w, 503, map[string]string{"detail": streamErr.Error()})
+		return
+	} else if stream != "" {
+		sourcePath = stream
+	} else if info, statErr := os.Stat(sourcePath); statErr == nil {
 		if info.IsDir() {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"detail": "Project source path is not a video file"})
 			return

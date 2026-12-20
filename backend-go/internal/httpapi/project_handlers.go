@@ -145,7 +145,10 @@ func (s *Server) rediscoverProjectClips(w http.ResponseWriter, r *http.Request, 
 		outputRoot = "output"
 	}
 	projectOutputDir := s.sourceTranscriptOutputDir(r.Context(), sourceJob.ID)
-	sourcePath := projectSourcePathForRediscovery(projectOutputDir, sourceVideoFilename(projectMetadata))
+	sourcePath := ""
+	if sourceJob.Metadata["discovery_scope"] == nil {
+		sourcePath = projectSourcePathForRediscovery(projectOutputDir, sourceVideoFilename(projectMetadata))
+	}
 	sourceObject, _ := projectMetadata["source_object"].(map[string]any)
 	if len(sourceObject) == 0 {
 		sourceObject, _ = sourceJob.Metadata["source_object"].(map[string]any)
@@ -189,6 +192,26 @@ func (s *Server) rediscoverProjectClips(w http.ResponseWriter, r *http.Request, 
 	}
 	if len(sourceObject) > 0 {
 		clipMetadata["source_object"] = sourceObject
+	}
+	// A re-analysis inherits the immutable video reference, not the approved cut.
+	if sourceJob.Metadata["discovery_scope"] != nil {
+		if s.discovery == nil {
+			writeJSON(w, 409, map[string]string{"detail": "Discovery is unavailable"})
+			return
+		}
+		key, tag := s.discovery.masterSource(sourceJob)
+		if tag == "" {
+			writeJSON(w, 409, map[string]string{"detail": "Discovery source unavailable"})
+			return
+		}
+		plan, _ := sourceJob.Metadata["approved_cut"].(map[string]any)
+		if plan == nil {
+			plan, _ = sourceJob.Metadata["discovery_version"].(map[string]any)
+		}
+		clipMetadata["discovery_scope"] = sourceJob.Metadata["discovery_scope"]
+		clipMetadata["discovery_version"] = map[string]any{"etag": tag, "source_digest": plan["source_digest"], "size_bytes": plan["size_bytes"]}
+		clipMetadata["source_object"] = map[string]any{"bucket": s.discovery.cloud.SourceBucketName(), "key": key}
+		sourceObject = nil
 	}
 
 	job, err := s.store.Create(r.Context(), domain.CreateJobInput{

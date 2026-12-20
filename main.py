@@ -68,7 +68,7 @@ from openshorts.analysis.analysis_providers import (
 from openshorts.subtitles.transcription import transcribe_video_with_config
 from openshorts.rendering.master_policy import master_video_encode_args, choose_master_spec, master_video_filter
 from openshorts.rendering.media_probe import probe_media
-from openshorts.rendering.render_manifest import register_asset, register_remote_asset, save_manifest_atomic
+from openshorts.rendering.render_manifest import register_asset, register_remote_asset, remote_asset, save_manifest_atomic
 from openshorts.storage.provider import load_storage_selection
 from openshorts.storage.source_objects import validate_source_object
 from openshorts.rendering.crop_track import CropKeyframe, CropRect, CropScene, CropTrack
@@ -669,8 +669,8 @@ def analyze_face_tracking(
     renderer. The result is section-relative and safe to consume directly in
     a Remotion composition.
     """
-    source = Path(source_path).resolve()
-    if not source.is_file():
+    source = str(source_path) if str(source_path).startswith("http://127.0.0.1:") else Path(source_path).resolve()
+    if isinstance(source, Path) and not source.is_file():
         raise FileNotFoundError(f"face tracking source was not found: {source}")
     media = probe_media(str(source))
     width = int(media.width)
@@ -1017,7 +1017,8 @@ def build_source_analysis_for_job(
     frame_end: int | None = None,
 ) -> SourceAnalysis:
     """Build or load the expensive source analysis shared by all clip renders."""
-    source_path = Path(input_video).resolve()
+    stream = json.loads(os.environ.get("OPENSHORTS_DISCOVERY_STREAM", "null")) if str(input_video).startswith("http://127.0.0.1:") else None
+    source_path = input_video if stream else Path(input_video).resolve()
     source_media = probe_media(source_path)
     scene_frame_skip = scene_detection_frame_skip()
     scene_strategy_max_dimension = SCENE_STRATEGY_MAX_DIMENSION
@@ -1035,11 +1036,11 @@ def build_source_analysis_for_job(
     if source_fps <= 0 or total_frames <= 0 or width <= 0 or height <= 0:
         raise ValueError("source video metadata is incomplete or invalid")
 
-    stat = source_path.stat()
+    stat = None if stream else source_path.stat()
     source_fingerprint = {
-        "path": str(source_path),
-        "size": int(stat.st_size),
-        "mtime_ns": int(stat.st_mtime_ns),
+        "path": stream["sha256"] if stream else str(source_path),
+        "size": stream.get("size_bytes") if stream else int(stat.st_size),
+        "mtime_ns": 0 if stream else int(stat.st_mtime_ns),
         "codec": source_media.codec,
         "fps": source_fps,
         "frame_count": total_frames,
@@ -1127,13 +1128,14 @@ def build_clip_source_analysis_for_job(
 ) -> SourceAnalysis:
     """Build a cached analysis limited to one candidate clip's frame range."""
     media = probe_media(input_video)
-    if media.fps <= 0 or media.frame_count <= 0:
+    total_frames = media.frame_count or round(media.duration_seconds * media.fps)
+    if media.fps <= 0 or total_frames <= 0:
         raise ValueError("clip source metadata is incomplete or invalid")
     trim = resolve_clip_frame_range(
         start_sec,
         end_sec,
         source_fps=float(media.fps),
-        total_frames=int(media.frame_count),
+        total_frames=int(total_frames),
     )
     return build_source_analysis_for_job(
         input_video,
@@ -2131,10 +2133,10 @@ def persist_discovered_clip_plan(
     for clip in clips_data.get("shorts", []):
         clip["render_status"] = "found"
         clip["render_job_id"] = None
-        clip["source_video_filename"] = source_asset.get("relative_path", "")
+        clip["source_video_filename"] = source_asset.get("discovery_alias") or source_asset.get("relative_path", "")
         clip["source_video_url"] = (
-            f"/videos/{os.path.basename(output_dir)}/{source_asset.get('relative_path', '')}"
-            if source_asset.get("relative_path")
+            f"/videos/{os.path.basename(output_dir)}/{clip['source_video_filename']}"
+            if clip["source_video_filename"]
             else ""
         )
         clip["output_width"] = master_spec.width
@@ -2254,7 +2256,7 @@ def render_clip_plan(
     """Render a clip plan; subtitles are opt-in and disabled for plain Render."""
     layout_options = normalize_clip_layout(layout_format, facecam_size)
     rendered_clips = []
-    source_video_filename = source_asset.get("relative_path", "")
+    source_video_filename = source_asset.get("discovery_alias") or source_asset.get("relative_path", "")
     source_video_url = (
         f"/videos/{os.path.basename(output_dir)}/{source_video_filename}"
         if source_video_filename
@@ -3216,7 +3218,10 @@ if __name__ == '__main__':
         if saved_title:
             video_title = sanitize_filename(saved_title) or video_title
 
-    if not os.path.exists(input_video):
+    stream = json.loads(os.environ.get("OPENSHORTS_DISCOVERY_STREAM", "null"))
+    if stream:
+        video_title = "source"
+    elif not os.path.exists(input_video):
         print(f"❌ Input file not found: {input_video}")
         exit(1)
 
@@ -3227,11 +3232,18 @@ if __name__ == '__main__':
             processing_video = input_video
         else:
             processing_video = prepare_opencv_video(input_video)
-        manifest_source_path, source_asset, source_media = _prepare_manifest_source(
-            input_video,
-            output_dir,
-            source_object,
-        )
+        if stream:
+            source_media = probe_media(input_video)
+            source_asset = remote_asset(source_media, stream["source_object"], stream["sha256"], stream["size_bytes"])
+            # A stable API alias for existing clip manifests, never a disk copy.
+            source_asset["discovery_alias"] = "source.mp4"
+            manifest_source_path = input_video if args.render_clip is not None else os.path.join(output_dir, "source.mp4")
+        else:
+            manifest_source_path, source_asset, source_media = _prepare_manifest_source(
+                input_video,
+                output_dir,
+                source_object,
+            )
     source_analysis = None
     if not args.defer_render and args.render_clip is None:
         source_analysis = build_source_analysis_for_job(

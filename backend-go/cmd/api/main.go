@@ -83,6 +83,9 @@ func main() {
 	runner := &jobs.Runner{
 		Store: store,
 		Worker: workers.PythonWorkerAdapter{
+			DiscoveryMasterURL: func(id string) string {
+				return storage.DiscoveryMasterURL(cfg.Port, objectStorage.ArtifactBucket(), id)
+			},
 			PythonBinary:           os.Getenv("PYTHON_BINARY"),
 			WorkerScript:           os.Getenv("PYTHON_WORKER_SCRIPT"),
 			SourceDownloader:       sourceDownloader,

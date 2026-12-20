@@ -96,12 +96,15 @@ func (s *Server) analyzeFaceTracking(w http.ResponseWriter, r *http.Request, job
 		writeJSON(w, http.StatusBadRequest, map[string]string{"detail": "Face tracking range is outside the project clip"})
 		return
 	}
-	fileInfo, err := os.Stat(sourcePath)
-	if err != nil {
-		writeJSON(w, http.StatusNotFound, map[string]string{"detail": "Project master is not cached"})
-		return
+	sourceFingerprint := sourcePath
+	if !strings.HasPrefix(sourcePath, "http://127.0.0.1:") {
+		fileInfo, err := os.Stat(sourcePath)
+		if err != nil {
+			writeJSON(w, http.StatusNotFound, map[string]string{"detail": "Project master is not cached"})
+			return
+		}
+		sourceFingerprint = fmt.Sprintf("%s:%d:%d", sourcePath, fileInfo.Size(), fileInfo.ModTime().UnixNano())
 	}
-	sourceFingerprint := fmt.Sprintf("%s:%d:%d", sourcePath, fileInfo.Size(), fileInfo.ModTime().UnixNano())
 	cacheKey := faceTrackingCacheKey(sourceFingerprint, request)
 	cachePath := filepath.Join(jobRoot, "render-cache", "face-tracking", cacheKey+".json")
 	if cached, ok := readFaceTrackingCache(cachePath, cacheKey, sourceFingerprint, request); ok {
@@ -174,7 +177,11 @@ func (s *Server) resolveFaceTrackingSource(ctx context.Context, jobID string, cl
 	if err != nil || !safePath(jobRoot, sourcePath) {
 		return "", "", 0, 0, errFaceTrackingInvalidRequest
 	}
-	if _, err := os.Stat(sourcePath); err != nil {
+	if stream, streamErr := s.discoveryStream(job); streamErr != nil {
+		return "", "", 0, 0, streamErr
+	} else if stream != "" {
+		sourcePath = stream
+	} else if _, err := os.Stat(sourcePath); err != nil {
 		return "", "", 0, 0, errors.New("Project master is not cached")
 	}
 	return sourcePath, jobRoot, clip.Start, clip.End, nil

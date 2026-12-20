@@ -112,7 +112,7 @@ func (s *Server) setupDiscovery() {
 			http.Error(w, "Invalid video", 400)
 			return
 		}
-		serveObject(w, r, view, view.SourceBucketName())
+		s.serveObject(w, r, view, view.SourceBucketName())
 	})
 	if q.runner != nil {
 		go q.loop()
@@ -770,22 +770,17 @@ func (q *discoveryQueue) step() bool {
 }
 func (q *discoveryQueue) analyze(ctx context.Context, job *discoveryTask, headers map[string]string) (discoveryTask, error) {
 	var result discoveryTask
-	dir, err := os.MkdirTemp("", "openshorts-discovery-")
-	if err != nil {
-		return result, err
-	}
-	defer os.RemoveAll(dir)
 	key := job.Item.Key
-	file := filepath.Join(dir, "input"+path.Ext(key))
-	err = q.cloud.DownloadSourceObject(ctx, q.cloud.SourceBucketName(), key, file, 16<<30)
-	if err != nil {
-		return result, err
+	if job.Item.ETag == "" || job.Item.Size <= 0 || job.Item.Size > 16<<30 {
+		return result, fmt.Errorf("Missing Nextcloud version or invalid source size")
 	}
+	params := url.Values{"bucket": {q.cloud.SourceBucketName()}, "key": {key}, "version": {job.Item.ETag}}
+	file := fmt.Sprintf("http://127.0.0.1:%d/api/discovery/preview?%s", q.port, params.Encode())
 	rows, err := q.scan(ctx, job.Spec, []string{key})
 	if err != nil || len(rows) != 1 || rows[0] != job.Item {
-		return result, fmt.Errorf("Source changed during download. Scan again.")
+		return result, fmt.Errorf("Source changed. Scan again.")
 	}
-	raw, err := q.runner.Run(ctx, job.ID, "discovery", map[string]any{"source_path": file, "spec": job.Spec, "cache": q.cache(job.Item, job.Spec)}, headers)
+	raw, err := q.runner.Run(ctx, job.ID, "discovery", map[string]any{"source_path": file, "source_size": job.Item.Size, "spec": job.Spec, "cache": q.cache(job.Item, job.Spec)}, headers)
 	if err != nil {
 		return result, discoveryWorkerError(err)
 	}
@@ -833,7 +828,7 @@ func (q *discoveryQueue) approved(ctx context.Context, p processRequest) (map[st
 	if err != nil || len(rows) != 1 || rows[0] != item {
 		return nil, fmt.Errorf("Source changed. Scan again.")
 	}
-	plan := map[string]any{"clip": selected, "source_digest": sourceDigest}
+	plan := map[string]any{"clip": selected, "source_digest": sourceDigest, "etag": item.ETag, "size_bytes": item.Size}
 	if file := q.projectTranscript(item, spec); file != "" {
 		plan["transcript"] = file
 	}

@@ -11,7 +11,47 @@ import (
 	"time"
 
 	"github.com/mutonby/openshorts/backend-go/internal/domain"
+	"github.com/mutonby/openshorts/backend-go/internal/storage"
 )
+
+func (s *Server) discoveryStream(job domain.Job) (string, error) {
+	if job.Metadata["discovery_scope"] == nil {
+		return "", nil
+	}
+	if s.discovery == nil || s.objectStorage == nil {
+		return "", fmt.Errorf("Discovery is unavailable")
+	}
+	if _, tag := s.discovery.masterSource(job); tag == "" {
+		return "", fmt.Errorf("Discovery source unavailable")
+	}
+	return storage.DiscoveryMasterURL(s.config.Port, s.objectStorage.ArtifactBucket(), job.ID), nil
+}
+
+// Only resolve a project's recorded source in the account that approved it.
+// Older projects have the original file version in the Discovery queue.
+func (q *discoveryQueue) masterSource(job domain.Job) (string, string) {
+	object, _ := job.Metadata["source_object"].(map[string]any)
+	plan, _ := job.Metadata["approved_cut"].(map[string]any)
+	if plan == nil {
+		plan, _ = job.Metadata["discovery_version"].(map[string]any)
+	}
+	key, _ := object["key"].(string)
+	hash, _ := plan["source_digest"].(string)
+	if job.Kind != "clip-generation" || hash == "" || !storage.VideoKey(key) || object["bucket"] != q.cloud.SourceBucketName() || job.Metadata["discovery_scope"] != digest(q.cloud.DiscoveryScope()) {
+		return "", ""
+	}
+	if tag, _ := plan["etag"].(string); tag != "" {
+		return key, tag
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for _, task := range q.Tasks {
+		if task.State == "done" && task.Item.Key == key && task.SourceDigest == hash && task.ProjectKey == job.Metadata["discovery_source"] {
+			return key, task.Item.ETag
+		}
+	}
+	return "", ""
+}
 
 // One project per immutable source in the scope of this Discovery queue.
 // Pending is durable, so closing the dashboard doesn't interrupt an approval.
@@ -231,8 +271,7 @@ func (s *Server) startDiscoveryProject(ctx context.Context, key string, first ap
 	if root == "" {
 		root = "output"
 	}
-	// The existing worker verifies the source digest, prepares the master and
-	// reuses the approved transcript. Additional cuts reuse that master.
+	// All cuts share the approved Nextcloud version and transcript.
 	job, err := s.store.Create(ctx, domain.CreateJobInput{
 		Kind: "clip-generation", ClipCount: 1, OutputDir: filepath.Join(root, "pending"),
 		Metadata: map[string]any{"defer_render": true, "layout_format": "standard", "facecam_size": "medium",

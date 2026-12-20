@@ -329,11 +329,25 @@ def spoken(path, cache, spec, headers, duration):
     return rank(pool, spec["limit"])
 
 
-def source_digest(path):
+def source_digest(path, expected_size=None):
     digest = hashlib.sha256()
-    with open(path, "rb") as source:
+    if expected_size is not None:
+        from urllib.request import urlopen
+
+        if not str(path).startswith("http://127.0.0.1:") or not 0 < expected_size <= 16 << 30:
+            raise ValueError("Invalid discovery stream")
+        stream = urlopen(path, timeout=300)
+    else:
+        stream = open(path, "rb")
+    total = 0
+    with stream as source:
         for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            total += len(chunk)
+            if expected_size is not None and total > expected_size:
+                raise ValueError("Discovery source grew during analysis")
             digest.update(chunk)
+    if expected_size is not None and total != expected_size:
+        raise ValueError("Incomplete discovery source")
     return digest.hexdigest()
 
 
@@ -346,7 +360,7 @@ def discover(payload, headers):
     if duration <= 0:
         raise ValueError("Invalid media duration")
     analyze = {"vision": visual, "transcript": spoken}[spec["mode"]]
-    return {"source_digest": source_digest(path),
+    return {"source_digest": source_digest(path, payload.get("source_size")),
             "duration": duration, "fps": media.fps,
             "width": media.display_width, "height": media.display_height,
             "clips": analyze(path, cache, spec, headers, duration)}

@@ -100,7 +100,7 @@ def plan_transcription_chunks(
 
 
 def _extract_transcription_audio_chunk(
-    source_path: Path, start: float, end: float, destination: Path
+    source_path: Path | str, start: float, end: float, destination: Path
 ) -> None:
     destination.parent.mkdir(parents=True, exist_ok=True)
     _run_ffmpeg(
@@ -195,7 +195,7 @@ class ChunkedTranscriptionService:
                         )
                     chunk_path = directory_path / f"chunk-{index:04d}.mp3"
                     self.extract_chunk(
-                        Path(video_path),
+                        video_path if str(video_path).startswith("http://127.0.0.1:") else Path(video_path),
                         range_start + chunk_start,
                         range_start + chunk_end,
                         chunk_path,

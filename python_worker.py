@@ -232,11 +232,17 @@ def build_clip_generation_environment(request: Mapping[str, Any]) -> dict[str, s
     for key, value in (request.get("environment") or {}).items():
         if value is not None:
             environment[str(key)] = str(value)
+    stream = request.get("discovery_stream")
+    environment.pop("OPENSHORTS_DISCOVERY_STREAM", None)
+    if stream:
+        if not str(request.get("source_path")).startswith("http://127.0.0.1:"):
+            raise ValueError("Invalid Discovery stream")
+        environment["OPENSHORTS_DISCOVERY_STREAM"] = json.dumps(stream)
     if request.get("approved_cut"):
         from openshorts.analysis.discovery import source_digest
 
         source = request.get("source_path")
-        if not source or source_digest(source) != request["approved_cut"].get("source_digest"):
+        if not source or (stream.get("sha256") if stream else source_digest(source)) != request["approved_cut"].get("source_digest"):
             raise ValueError("Source changed after approval. Scan again.")
         environment["OPENSHORTS_APPROVED_CUT"] = json.dumps(request["approved_cut"])
     return environment
@@ -269,7 +275,7 @@ def _run_clip_generation(request: Mapping[str, Any]) -> tuple[int, dict[str, Any
     excluded_paths = set()
     output_root = Path(output_dir).resolve()
     preserve_paths = [str(output_root / "source.mp4")]
-    if operation == "clip_render" and source_path:
+    if operation == "clip_render" and source_path and not request.get("discovery_stream"):
         candidate = Path(source_path).resolve()
         try:
             excluded_paths.add(candidate.relative_to(output_root).as_posix())
@@ -278,7 +284,7 @@ def _run_clip_generation(request: Mapping[str, Any]) -> tuple[int, dict[str, Any
             pass
     emitter = get_audit_emitter()
     with emitter.stage("source.download", metadata={"operation": operation}):
-        if operation == "clip_render":
+        if operation == "clip_render" and not request.get("discovery_stream"):
             from openshorts.storage.artifacts import hydrate_job_artifacts
 
             hydrate_job_artifacts(output_dir, artifact_job_id)
@@ -309,7 +315,8 @@ def _run_clip_generation(request: Mapping[str, Any]) -> tuple[int, dict[str, Any
         transcript_path = Path(reuse_transcript_path).resolve()
         if transcript_path.parent == output_root and transcript_path.name == "rediscovery-input.json":
             transcript_path.unlink(missing_ok=True)
-    include_paths = None
+    # Nextcloud owns the source. Never walk and republish a legacy cached master.
+    include_paths = {"source_metadata.json"} if request.get("discovery_stream") else None
     clip_id = None
     if operation == "clip_render":
         clip_index = int(request.get("clip_index") or 0)
@@ -946,10 +953,13 @@ def handle_request(request: Mapping[str, Any]) -> None:
                 source_width=payload.get("source_width"),
                 source_height=payload.get("source_height"),
             )
-            source = Path(source_path).resolve()
-            stat = source.stat()
             result["algorithm_version"] = FACE_TRACKING_ALGORITHM_VERSION
-            result["source_fingerprint"] = f"{source}:{stat.st_size}:{stat.st_mtime_ns}"
+            if source_path.startswith("http://127.0.0.1:"):
+                result["source_fingerprint"] = source_path
+            else:
+                source = Path(source_path).resolve()
+                stat = source.stat()
+                result["source_fingerprint"] = f"{source}:{stat.st_size}:{stat.st_mtime_ns}"
             _emit({"id": request_id, "type": "result", "result": result})
             return
         if operation == "legacy_api":
