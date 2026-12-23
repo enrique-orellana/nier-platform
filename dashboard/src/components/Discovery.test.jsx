@@ -535,6 +535,45 @@ it("uses the current Codex text model's efforts and ignores stale choices", asyn
   await screen.findByText("Cola de análisis");
 });
 
+it("lets visual Codex analysis choose and submit a reasoning effort", async () => {
+  localStorage.setItem("discovery-text-effort-astra", "low");
+  const { sent } = mount([], {
+    codexConnected: true,
+    codexModels: {
+      models: [
+        {
+          id: "astra",
+          supportsVision: true,
+          defaultEffort: "medium",
+          efforts: [{ id: "low" }, { id: "medium" }, { id: "high" }],
+        },
+        { id: "other", supportsVision: true, efforts: [{ id: "high" }] },
+      ],
+    },
+  });
+  fireEvent.click(await screen.findByText("todo"));
+  await screen.findByText(/a\.mp4/);
+  openAnalysis();
+  fireEvent.change(screen.getByLabelText("Proveedor visual"), {
+    target: { value: "openai-codex" },
+  });
+
+  const effort = screen.getByLabelText("Esfuerzo de razonamiento");
+  expect(effort).toHaveValue("medium");
+  fireEvent.change(effort, { target: { value: "high" } });
+  fireEvent.click(screen.getByLabelText(/Tengo derechos/));
+  fireEvent.click(screen.getByText("Analizar carpeta"));
+
+  await waitFor(() => expect(sent).toHaveLength(1));
+  const post = fetch.mock.calls.find(([, options]) => options?.body)[1];
+  expect(post.headers).toMatchObject({
+    "X-AI-Provider": "openai-codex",
+    "X-AI-Vision-Model": "astra",
+    "X-AI-Analyze-Reasoning-Effort": "high",
+  });
+  await screen.findByText("Cola de análisis");
+});
+
 it("sends the chosen ChatGPT model without forwarding unrelated credentials", async () => {
   const { sent } = mount([], {
     settingsProvider: "openrouter",

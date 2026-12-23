@@ -345,9 +345,10 @@ export default function Discovery({
     defaults[provider] ??
     "";
   const effortModel =
-    spoken && isCodex && suggestions.find((m) => m.id === analysisModel);
+    isCodex && suggestions.find((m) => m.id === analysisModel);
   const efforts = effortModel?.efforts || [];
-  const effortKey = "discovery-text-effort-" + analysisModel;
+  const effortKey =
+    "discovery-" + (spoken ? "text" : "vision") + "-effort-" + analysisModel;
   const savedEffort = models[effortKey] ?? localStorage.getItem(effortKey);
   const effort =
     efforts.find((e) => e.id === savedEffort)?.id ||
