@@ -51,6 +51,7 @@ export default function ClipControlsModal({
   onEditorOpen,
   setShowClipEditor,
   handleDownload,
+  cleanClipUrl,
   setShowClipRangeEditor,
   onSaveClipRange,
 }) {
@@ -163,6 +164,7 @@ export default function ClipControlsModal({
                 editError={editError}
                 setShowClipEditor={onEditorOpen || setShowClipEditor}
                 handleDownload={handleDownload}
+                cleanClipUrl={cleanClipUrl}
                 setShowClipRangeEditor={setShowClipRangeEditor}
                 hasClipRangeEditor={Boolean(onSaveClipRange)}
               />

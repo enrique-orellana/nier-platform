@@ -736,6 +736,13 @@ export default function ResultCard({
     }
   };
 
+  const cleanClipUrl =
+    jobId && Number(clip.end) > Number(clip.start)
+      ? getApiUrl(
+          `/api/projects/${encodeURIComponent(jobId)}/clips/${index}/clean.mp4`,
+        )
+      : undefined;
+
   const handleDownload = async (event) => {
     event?.preventDefault?.();
     try {
@@ -864,6 +871,7 @@ export default function ResultCard({
         onEditorOpen={onEditorOpen}
         setShowClipEditor={setShowClipEditor}
         handleDownload={handleDownload}
+        cleanClipUrl={cleanClipUrl}
         setShowClipRangeEditor={setShowClipRangeEditor}
         onSaveClipRange={onSaveClipRange}
       />
@@ -1012,6 +1020,7 @@ export default function ResultCard({
           isTranslating,
           onPost: () => setShowModal(true),
           onDownload: handleDownload,
+          cleanClipUrl,
           editError,
         }}
       />

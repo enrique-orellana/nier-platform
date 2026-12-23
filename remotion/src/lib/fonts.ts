@@ -31,6 +31,18 @@ const addColorEmojiFallback = (fontStack: string): string => {
  * generic family, where the browser would otherwise resolve the glyph first.
  */
 export function getHookFontStack(fontFamily = ""): string {
+  // Keep spaces in the text font even when the host lacks Arial.
+  if (/^['"]?(Arial|Helvetica|Verdana)['"]?(?:,|$)/i.test(fontFamily.trim())) {
+    const families = fontFamily.split(",").map((family) => family.trim());
+    const fallback = families.findIndex((family) =>
+      /emoji|^sans-serif$/i.test(family),
+    );
+    if (!fontFamily.includes("OpenShortsSans")) {
+      families.splice(fallback < 0 ? families.length : fallback, 0, "OpenShortsSans");
+    }
+    if (fallback < 0) families.push("sans-serif");
+    return addColorEmojiFallback(families.join(", "));
+  }
   const baseStack = fontFamily.trim()
     ? fontFamily
     : `'${NOTO_SERIF_FONT_FAMILY}', 'Noto Serif', ${COLOR_EMOJI_FONT_STACK}, Georgia, serif`;

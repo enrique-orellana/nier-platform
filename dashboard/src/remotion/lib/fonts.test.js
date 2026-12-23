@@ -12,7 +12,7 @@ describe("emoji font fallback", () => {
 
   it("keeps configured hook fonts and adds emoji fonts before a generic fallback", () => {
     expect(getHookFontStack("Arial, Helvetica, sans-serif")).toBe(
-      "Arial, Helvetica, 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif",
+      "Arial, Helvetica, OpenShortsSans, 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif",
     );
   });
 

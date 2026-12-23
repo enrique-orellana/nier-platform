@@ -10,6 +10,7 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/openshorts-control
 
 FROM alpine:3.22
 
+RUN apk add --no-cache ffmpeg
 RUN addgroup -S appuser && adduser -S -G appuser appuser
 COPY --from=build /out/openshorts-control-plane /usr/local/bin/openshorts-control-plane
 

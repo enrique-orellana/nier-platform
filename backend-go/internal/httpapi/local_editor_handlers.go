@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -163,12 +164,78 @@ func (s *Server) transcribeProjectSource(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	metadata, _, err := s.loadProjectSourceMetadata(r.Context(), job.ID)
-	if err != nil {
-		writeJSON(w, http.StatusNotFound, map[string]string{"detail": "Project source metadata is unavailable"})
+	s.withProjectMaster(w, r, job, "", func(sourcePath string) {
+		workerResult, err := s.translationRunner.Run(r.Context(), "project-"+job.ID+"-source-transcription", "transcribe", map[string]any{"source_path": sourcePath}, translationHeaders(r))
+		if err != nil {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"detail": fmt.Sprintf("Subtitle generation failed: %s", err)})
+			return
+		}
+		var payload map[string]any
+		if err := json.Unmarshal(workerResult, &payload); err != nil {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"detail": "Invalid subtitle worker result"})
+			return
+		}
+		writeJSON(w, http.StatusOK, payload)
+	})
+}
+
+func (s *Server) downloadCleanClip(w http.ResponseWriter, r *http.Request, job domain.Job, rawIndex string) {
+	clipIndex, err := strconv.Atoi(rawIndex)
+	if err != nil || clipIndex < 0 {
+		writeJSON(w, http.StatusNotFound, map[string]string{"detail": "Clip not found"})
 		return
 	}
-	sourceFilename := sourceVideoFilename(metadata)
+	var result struct {
+		Clips []struct {
+			Start               float64 `json:"start"`
+			End                 float64 `json:"end"`
+			SourceVideoFilename string  `json:"source_video_filename"`
+		} `json:"clips"`
+	}
+	if json.Unmarshal(job.Result, &result) != nil || clipIndex >= len(result.Clips) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"detail": "Clip not found"})
+		return
+	}
+	clip := result.Clips[clipIndex]
+	if clip.Start < 0 || clip.End <= clip.Start {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"detail": "Clip has no valid source range"})
+		return
+	}
+
+	s.withProjectMaster(w, r, job, clip.SourceVideoFilename, func(sourcePath string) {
+		dir, err := os.MkdirTemp("", "clean-clip-")
+		if err != nil {
+			writeJSON(w, 500, map[string]string{"detail": "Could not prepare clean clip"})
+			return
+		}
+		defer os.RemoveAll(dir)
+		output := filepath.Join(dir, "clip.mp4")
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, "ffmpeg", "-nostdin", "-v", "error",
+			"-abort_on", "empty_output_stream",
+			"-ss", strconv.FormatFloat(clip.Start, 'f', 6, 64), "-i", sourcePath,
+			"-t", strconv.FormatFloat(clip.End-clip.Start, 'f', 6, 64),
+			"-map", "0:v:0", "-map", "0:a:0?", "-map_metadata", "-1", "-map_chapters", "-1",
+			"-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p",
+			"-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", output)
+		if err := cmd.Run(); err != nil {
+			writeJSON(w, 500, map[string]string{"detail": "Could not export clean clip from master"})
+			return
+		}
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="clip-%d-clean.mp4"`, clipIndex+1))
+		w.Header().Set("Cache-Control", "private, no-store")
+		http.ServeFile(w, r, output)
+	})
+}
+
+func (s *Server) withProjectMaster(w http.ResponseWriter, r *http.Request, job domain.Job, sourceFilename string, use func(string)) {
+	if strings.TrimSpace(sourceFilename) == "" {
+		metadata, _, err := s.loadProjectSourceMetadata(r.Context(), job.ID)
+		if err == nil {
+			sourceFilename = sourceVideoFilename(metadata)
+		}
+	}
 	if strings.TrimSpace(sourceFilename) == "" {
 		sourceFilename = s.sourceVideoFilenameFromResult(r.Context(), job.ID)
 	}
@@ -217,12 +284,12 @@ func (s *Server) transcribeProjectSource(w http.ResponseWriter, r *http.Request,
 		}
 		uploadDirectory = filepath.Join(uploadDirectory, ".uploads")
 		if err := os.MkdirAll(uploadDirectory, 0o755); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"detail": "Could not prepare the source video for transcription"})
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"detail": "Could not prepare the source video for processing"})
 			return
 		}
-		temporaryDirectory, err := os.MkdirTemp(uploadDirectory, "source-transcription-")
+		temporaryDirectory, err := os.MkdirTemp(uploadDirectory, "project-source-")
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"detail": "Could not prepare the source video for transcription"})
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"detail": "Could not prepare the source video for processing"})
 			return
 		}
 		defer os.RemoveAll(temporaryDirectory)
@@ -236,17 +303,7 @@ func (s *Server) transcribeProjectSource(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	workerResult, err := s.translationRunner.Run(r.Context(), "project-"+job.ID+"-source-transcription", "transcribe", map[string]any{"source_path": sourcePath}, translationHeaders(r))
-	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"detail": fmt.Sprintf("Subtitle generation failed: %s", err)})
-		return
-	}
-	var payload map[string]any
-	if err := json.Unmarshal(workerResult, &payload); err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"detail": "Invalid subtitle worker result"})
-		return
-	}
-	writeJSON(w, http.StatusOK, payload)
+	use(sourcePath)
 }
 
 func (s *Server) generateHashtags(w http.ResponseWriter, r *http.Request) {

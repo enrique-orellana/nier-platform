@@ -6,7 +6,11 @@ import {
   useVideoConfig,
 } from "remotion";
 import type { HookConfig } from "../lib/types";
-import { getHookFontStack, notoSerifFontFace } from "../lib/fonts";
+import {
+  getHookFontStack,
+  notoSerifFontFace,
+  subtitleFontFace,
+} from "../lib/fonts";
 import {
   getHookAnimationStyle,
   getHookBoxStyle,
@@ -70,7 +74,7 @@ export const HookOverlay: React.FC<HookOverlayProps> = ({
 
   return (
     <AbsoluteFill style={{ pointerEvents: "none" }}>
-      <style>{notoSerifFontFace}</style>
+      <style>{notoSerifFontFace + subtitleFontFace}</style>
       {resolvedPreviewTimeMs === null ? (
         <Sequence
           from={fromFrames}

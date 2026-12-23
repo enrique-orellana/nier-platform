@@ -26,6 +26,7 @@ export default function EditorActionToolbar({
   isTranslating = false,
   onPost,
   onDownload,
+  cleanClipUrl,
   editError,
 }) {
   return (
@@ -131,6 +132,18 @@ export default function EditorActionToolbar({
         >
           <Download size={14} /> Download
         </Button>
+
+        {cleanClipUrl && (
+          <Button asChild variant="outline" className="col-span-full w-full">
+            <a
+              href={cleanClipUrl}
+              download
+              title="Original framing and audio without edits or effects"
+            >
+              <Download size={14} /> Download clean clip
+            </a>
+          </Button>
+        )}
       </div>
     </div>
   );

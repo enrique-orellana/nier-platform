@@ -67,6 +67,8 @@ func (s *Server) projectRoutes(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.getProjectAudit(w, r, jobID)
+	case r.Method == http.MethodGet && len(parts) == 4 && parts[1] == "clips" && parts[3] == "clean.mp4":
+		s.downloadCleanClip(w, r, job, parts[2])
 	case r.Method == http.MethodPost && len(parts) == 4 && parts[1] == "clips" && parts[3] == "transcribe":
 		s.transcribeProjectClip(w, r, job, parts[2])
 	case r.Method == http.MethodPatch && len(parts) == 4 && parts[1] == "clips" && parts[3] == "status":

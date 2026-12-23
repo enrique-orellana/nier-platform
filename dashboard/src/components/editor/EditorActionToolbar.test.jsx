@@ -37,6 +37,17 @@ describe("EditorActionToolbar", () => {
     );
   });
 
+  it("offers a clean download only when the clip has a source URL", () => {
+    const { rerender } = render(<EditorActionToolbar />);
+    const name = "Download clean clip";
+    expect(screen.queryByRole("link", { name })).toBeNull();
+    const url = "/api/projects/example/clips/0/clean.mp4";
+    rerender(<EditorActionToolbar cleanClipUrl={url} />);
+    const link = screen.getByRole("link", { name });
+    expect(link).toHaveAttribute("href", url);
+    expect(link).toHaveAttribute("download");
+  });
+
   it("renders as a compact Actions inspector card", () => {
     render(
       <EditorActionToolbar
@@ -54,7 +65,7 @@ describe("EditorActionToolbar", () => {
     expect(
       screen.getByRole("heading", { name: "Actions" }),
     ).toBeInTheDocument();
-    expect(region).toHaveClass("rounded-xl", "border", "p-3");
+    expect(region).toHaveClass("rounded-lg", "border", "p-4");
     expect(region).not.toHaveClass("fixed", "top-[4.5rem]", "z-[70]");
   });
 

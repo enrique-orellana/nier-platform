@@ -31,6 +31,7 @@ export default function CardActions({
   editError,
   setShowClipEditor,
   handleDownload,
+  cleanClipUrl,
   setShowClipRangeEditor,
   hasClipRangeEditor = false,
 }) {
@@ -238,6 +239,17 @@ export default function CardActions({
           <span className="truncate">Download</span>
         </Button>
       </div>
+      {cleanClipUrl && (
+        <Button asChild variant="outline" className="col-span-full w-full">
+          <a
+            href={cleanClipUrl}
+            download
+            title="Original framing and audio without edits or effects"
+          >
+            <Download size={14} /> Download clean clip
+          </a>
+        </Button>
+      )}
     </div>
   );
 }
