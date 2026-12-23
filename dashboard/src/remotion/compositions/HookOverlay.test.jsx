@@ -1,8 +1,18 @@
 import React from "react";
+import { HookText } from "./HookText";
 import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const frameState = vi.hoisted(() => ({ value: 0 }));
+
+it("keeps emoji clusters together and preserves text, spaces and line breaks", () => {
+  const text = "A 1! 👩🏽‍💻\n🇮🇹❤️ 2️⃣ B";
+  const { container } = render(<HookText text={text} />);
+  expect(container.textContent).toBe(text);
+  expect(
+    Array.from(container.querySelectorAll("span"), (el) => el.textContent),
+  ).toEqual(["👩🏽‍💻", "🇮🇹", "❤️", "2️⃣"]);
+});
 
 vi.mock("remotion", () => ({
   AbsoluteFill: ({ children, ...props }) => (
@@ -150,13 +160,17 @@ describe("HookOverlay visual contract", () => {
       />,
     );
 
-    const text = screen.getByText("Therapy Session Gone Wrong? 😱");
+    const face = screen.getByText("\u{1F631}");
+    expect(face.style.fontFamily).toContain("Segoe UI Emoji");
+    expect(face.style.fontWeight).toBe("400");
+    const text = face.parentElement;
+    expect(text.textContent).toBe("Therapy Session Gone Wrong? \u{1F631}");
     const box = text.parentElement;
     expect(box).toHaveStyle({
       color: "#ffffff",
       backgroundColor: "#111111",
       fontFamily:
-        "Arial, Helvetica, 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif",
+        "Arial, Helvetica, OpenShortsSans, 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif",
       fontSize: "18.46153846153846px",
     });
   });

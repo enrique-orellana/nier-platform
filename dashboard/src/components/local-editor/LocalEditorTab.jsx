@@ -1,3 +1,4 @@
+import { HookText } from "../../remotion/compositions/HookText";
 import React, {
   useCallback,
   useEffect,
@@ -3537,34 +3538,36 @@ export default function LocalEditorTab({
                               }}
                             >
                               {normalizeHookBoxStyle(activeHook.boxStyle) ===
-                              "headline_cards"
-                                ? getHookTextLines(
-                                    activeHook.text,
-                                    activeHook.boxStyle,
-                                  ).map((line, index) => (
-                                    <div
-                                      key={`${index}-${line}`}
-                                      style={{
-                                        maxWidth: "100%",
-                                        ...getHookBoxStyle(activeHook),
-                                        borderRadius: getHookCardBorderRadius(
+                              "headline_cards" ? (
+                                getHookTextLines(
+                                  activeHook.text,
+                                  activeHook.boxStyle,
+                                ).map((line, index) => (
+                                  <div
+                                    key={`${index}-${line}`}
+                                    style={{
+                                      maxWidth: "100%",
+                                      ...getHookBoxStyle(activeHook),
+                                      borderRadius: getHookCardBorderRadius(
+                                        activeHook.boxStyle,
+                                        index,
+                                        getHookTextLines(
+                                          activeHook.text,
                                           activeHook.boxStyle,
-                                          index,
-                                          getHookTextLines(
-                                            activeHook.text,
-                                            activeHook.boxStyle,
-                                          ).length,
-                                        ),
-                                        marginTop:
-                                          index === 0
-                                            ? "0px"
-                                            : `-${getHookCardOverlap(activeHook.boxStyle)}px`,
-                                      }}
-                                    >
-                                      {line}
-                                    </div>
-                                  ))
-                                : activeHook.text}
+                                        ).length,
+                                      ),
+                                      marginTop:
+                                        index === 0
+                                          ? "0px"
+                                          : `-${getHookCardOverlap(activeHook.boxStyle)}px`,
+                                    }}
+                                  >
+                                    <HookText text={line} />
+                                  </div>
+                                ))
+                              ) : (
+                                <HookText text={activeHook.text} />
+                              )}
                             </div>
                           </div>
                         )}

@@ -1,3 +1,4 @@
+import { HookText } from "./HookText";
 import React from "react";
 import {
   AbsoluteFill,
@@ -121,7 +122,7 @@ const HookBox: React.FC<HookBoxProps> = ({
                     : `-${getHookCardOverlap(config.boxStyle, width)}px`,
               }}
             >
-              <span style={{ overflowWrap: "break-word" }}>{line}</span>
+              <span style={{ overflowWrap: "break-word" }}><HookText text={line} /></span>
             </div>
           ))}
         </div>
@@ -133,7 +134,7 @@ const HookBox: React.FC<HookBoxProps> = ({
             ...animationStyle,
           }}
         >
-          <span style={{ overflowWrap: "break-word" }}>{config.text}</span>
+          <span style={{ overflowWrap: "break-word" }}><HookText text={config.text} /></span>
         </div>
       )}
     </div>
