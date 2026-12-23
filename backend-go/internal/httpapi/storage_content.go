@@ -57,6 +57,14 @@ func (s *Server) serveObject(w http.ResponseWriter, r *http.Request, store stora
 	}
 	if etag != "" {
 		content, err = s.discovery.cloud.OpenDiscoveryVideo(r.Context(), source, r.Header.Get("Range"), etag)
+		if errors.Is(err, storage.ErrSourceChanged) && master && s.discovery != nil && s.store != nil {
+			if job, ok := s.store.Get(r.Context(), jobID); ok {
+				currentSource, currentETag := s.discovery.matchingMasterSourceVersion(job)
+				if currentSource == source && currentETag != "" && currentETag != etag {
+					content, err = s.discovery.cloud.OpenDiscoveryVideo(r.Context(), source, r.Header.Get("Range"), currentETag)
+				}
+			}
+		}
 	} else if rangeStore, ok := store.(storage.RangeObjectStore); ok {
 		content, err = rangeStore.OpenObjectWithRange(r.Context(), bucket, key, r.Header.Get("Range"))
 	} else {

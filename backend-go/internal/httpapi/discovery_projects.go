@@ -53,6 +53,36 @@ func (q *discoveryQueue) masterSource(job domain.Job) (string, string) {
 	return "", ""
 }
 
+// A provider migration can change an object's ETag while leaving its bytes
+// untouched. Refresh the pinned ETag only when a completed scan confirms the
+// exact source digest recorded for this project.
+func (q *discoveryQueue) matchingMasterSourceVersion(job domain.Job) (string, string) {
+	object, _ := job.Metadata["source_object"].(map[string]any)
+	plan, _ := job.Metadata["approved_cut"].(map[string]any)
+	if plan == nil {
+		plan, _ = job.Metadata["discovery_version"].(map[string]any)
+	}
+	key, _ := object["key"].(string)
+	hash, _ := plan["source_digest"].(string)
+	if q == nil || q.cloud == nil || job.Kind != "clip-generation" || hash == "" || !storage.VideoKey(key) || object["bucket"] != q.cloud.SourceBucketName() || job.Metadata["discovery_scope"] != digest(q.cloud.DiscoveryScope()) {
+		return "", ""
+	}
+
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for i := len(q.Tasks) - 1; i >= 0; i-- {
+		task := q.Tasks[i]
+		if task == nil || task.State != "done" || task.Item.Key != key || task.SourceDigest != hash {
+			continue
+		}
+		etag := strings.TrimSpace(task.Item.ETag)
+		if etag != "" && etag != "*" && !strings.ContainsAny(etag, "\r\n,") {
+			return key, etag
+		}
+	}
+	return "", ""
+}
+
 // One project per immutable source in the scope of this Discovery queue.
 // Pending is durable, so closing the dashboard doesn't interrupt an approval.
 type discoveryProject struct {
