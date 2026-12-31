@@ -1,0 +1,16 @@
+{
+  "name": "openshorts-studio",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@hono/node-server": "^1.19.0",
+    "@hyperframes/core": "0.10.84",
+    "@hyperframes/producer": "0.10.84",
+    "@hyperframes/studio-server": "0.10.84",
+    "gsap": "3.15.0",
+    "hono": "^4.13.16",
+    "hyperframes": "0.10.84",
+    "parse5": "8.1.1",
+    "puppeteer-core": "25.19.0"
+  }
+}

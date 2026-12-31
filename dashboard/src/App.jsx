@@ -2,6 +2,7 @@ import Discovery from "./components/Discovery";
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
   FileVideo,
+  Clapperboard,
   Sparkles,
   Youtube,
   Instagram,
@@ -31,23 +32,28 @@ import {
   PanelLeft,
 } from "lucide-react";
 import MediaInput from "./components/MediaInput";
-import ResultCard from "./components/ResultCard";
 import ProcessingAnimation from "./components/ProcessingAnimation";
 // import Gallery from './components/Gallery';
-import ProjectLibrary from "./components/ProjectLibrary";
 import ScheduleWeekModal from "./components/ScheduleWeekModal";
 import AudioSettingsPanel from "./components/AudioSettingsPanel";
 import DesktopServices from "./components/DesktopServices";
 import { desktop } from "./desktop";
 import AISettingsPanel from "./components/AISettingsPanel";
 import AIAgentPage from "./components/AIAgentPage";
-import LocalEditorTab from "./components/local-editor/LocalEditorTab";
 import { TranslationModels } from "./components/local-editor/useTranslationModel";
 import {
   getLocalTranscriptionLanguage,
   setLocalTranscriptionLanguage,
   TRANSCRIPTION_LANGUAGE_CHANGE_EVENT,
 } from "./components/local-editor/localEditorAi";
+const ResultCard = React.lazy(() => import("./components/ResultCard"));
+const ProjectLibrary = React.lazy(() => import("./components/ProjectLibrary"));
+const LocalEditorTab = React.lazy(
+  () => import("./components/local-editor/LocalEditorTab"),
+);
+const HyperFramesStudio = React.lazy(
+  () => import("./components/HyperFramesStudio"),
+);
 const PerformanceDashboard = React.lazy(
   () => import("./components/PerformanceDashboard"),
 );
@@ -1617,6 +1623,13 @@ function App() {
                 label="Clip Generator"
               />
               <NavItem tabKey="editor" icon={Scissors} label="Local Editor" />
+              {desktop && (
+                <NavItem
+                  tabKey="hyperframes"
+                  icon={Clapperboard}
+                  label="HyperFrames"
+                />
+              )}
               <NavItem tabKey="ai-agent" icon={Bot} label="AI Agent" />
               <NavItem tabKey="projects" icon={FolderOpen} label="Projects" />
               <NavItem
@@ -1675,7 +1688,7 @@ function App() {
       )}
 
       <SidebarInset className="flex h-full flex-1 flex-col overflow-hidden relative">
-        {activeTab === "editor" && (
+        {["editor", "hyperframes"].includes(activeTab) && (
           <SidebarTrigger className="fixed left-3 top-3 z-50 border border-sidebar-border bg-sidebar/90 text-sidebar-foreground md:hidden">
             <Menu size={16} />
           </SidebarTrigger>
@@ -1686,7 +1699,7 @@ function App() {
         </div>
 
         {/* Top Header */}
-        {activeTab !== "editor" && (
+        {!["editor", "hyperframes"].includes(activeTab) && (
           <header className="h-16 border-b border-white/5 bg-background/50 backdrop-blur-md flex items-center justify-between px-6 shrink-0 z-10">
             <div className="flex items-center gap-4">
               <SidebarTrigger
@@ -1741,6 +1754,7 @@ function App() {
 
         {/* Persistent Missing Keys Banner — visible on every screen */}
         {needsAiConnection &&
+          activeTab !== "hyperframes" &&
           activeTab !== "settings" &&
           activeTab !== "services" &&
           !(cloudConfig?.nextcloud && activeTab === "dashboard") && (
@@ -1792,6 +1806,18 @@ function App() {
 
         {/* Main Workspace */}
         <div className="flex-1 overflow-hidden relative">
+          {desktop && activeTab === "hyperframes" && (
+            <React.Suspense
+              fallback={<div className="p-6">Loading Studio…</div>}
+            >
+              <HyperFramesStudio
+                getAiHeaders={getAiHeaders}
+                provider={aiProvider}
+                models={ollamaDiscovery.models}
+                ollamaBaseUrl={ollamaBaseUrl}
+              />
+            </React.Suspense>
+          )}
           {desktop && activeTab === "services" && (
             <DesktopServices onOllamaChange={refreshOllamaModels} />
           )}
@@ -2097,50 +2123,60 @@ function App() {
             </div>
           )}
 
-          {activeTab === "editor" && <LocalEditorTab />}
+          {activeTab === "editor" && (
+            <React.Suspense
+              fallback={<div className="p-6">Loading editor…</div>}
+            >
+              <LocalEditorTab />
+            </React.Suspense>
+          )}
 
           {/* View: AI Agent */}
           {activeTab === "ai-agent" && <AIAgentPage />}
 
           {activeTab === "projects" && (
-            <ProjectLibrary
-              aiProvider={aiProvider}
-              aiApiKey={apiKey}
-              getAiHeaders={getAiHeaders}
-              clipAnalysisBackend={clipAnalysisBackend}
-              onClipAnalysisBackendChange={setClipAnalysisBackend}
-              configuredProviderLabel={
-                {
-                  gemini: "Gemini",
-                  openrouter: "OpenRouter",
-                  lmstudio: "LM Studio",
-                  "openai-codex": "OpenAI Codex (ChatGPT)",
-                }[aiProvider] || aiProvider
-              }
-              defaultTranscriptionLanguage={transcriptionLanguage}
-              ollamaBaseUrl={ollamaBaseUrl}
-              ollamaModel={ollamaModel}
-              ollamaAvailable={ollamaDiscovery.visionModels.some(
-                (model) => model.id === ollamaModel,
-              )}
-              onOpenSettings={() => navigateToTab("settings")}
-              projectId={route.projectId}
-              editorClipIndex={route.clipIndex}
-              editorOpen={route.editor}
-              fullVideoEditorOpen={route.fullVideoEditor}
-              versionId={route.versionId}
-              onOpenProject={navigateToProject}
-              onBackToProjects={() => navigateToTab("projects")}
-              onOpenEditor={navigateToEditor}
-              onOpenFullVideoEditor={navigateToFullVideoEditor}
-              onCloseFullVideoEditor={() =>
-                closeFullVideoEditor(route.projectId)
-              }
-              onCloseEditor={() => navigateToProject(route.projectId)}
-              onVersionChange={(versionId) =>
-                navigateToEditor(route.projectId, route.clipIndex, versionId)
-              }
-            />
+            <React.Suspense
+              fallback={<div className="p-6">Loading projects…</div>}
+            >
+              <ProjectLibrary
+                aiProvider={aiProvider}
+                aiApiKey={apiKey}
+                getAiHeaders={getAiHeaders}
+                clipAnalysisBackend={clipAnalysisBackend}
+                onClipAnalysisBackendChange={setClipAnalysisBackend}
+                configuredProviderLabel={
+                  {
+                    gemini: "Gemini",
+                    openrouter: "OpenRouter",
+                    lmstudio: "LM Studio",
+                    "openai-codex": "OpenAI Codex (ChatGPT)",
+                  }[aiProvider] || aiProvider
+                }
+                defaultTranscriptionLanguage={transcriptionLanguage}
+                ollamaBaseUrl={ollamaBaseUrl}
+                ollamaModel={ollamaModel}
+                ollamaAvailable={ollamaDiscovery.visionModels.some(
+                  (model) => model.id === ollamaModel,
+                )}
+                onOpenSettings={() => navigateToTab("settings")}
+                projectId={route.projectId}
+                editorClipIndex={route.clipIndex}
+                editorOpen={route.editor}
+                fullVideoEditorOpen={route.fullVideoEditor}
+                versionId={route.versionId}
+                onOpenProject={navigateToProject}
+                onBackToProjects={() => navigateToTab("projects")}
+                onOpenEditor={navigateToEditor}
+                onOpenFullVideoEditor={navigateToFullVideoEditor}
+                onCloseFullVideoEditor={() =>
+                  closeFullVideoEditor(route.projectId)
+                }
+                onCloseEditor={() => navigateToProject(route.projectId)}
+                onVersionChange={(versionId) =>
+                  navigateToEditor(route.projectId, route.clipIndex, versionId)
+                }
+              />
+            </React.Suspense>
           )}
 
           {/* View: Gallery */}
@@ -2378,40 +2414,45 @@ function App() {
                       <div
                         className={`grid gap-4 pb-10 ${status === "complete" || status === "clips-ready" ? "grid-cols-1 xl:grid-cols-2" : "grid-cols-1"}`}
                       >
-                        {results.clips.map((clip, i) => (
-                          <ResultCard
-                            key={i}
-                            clip={clip}
-                            layout="compact"
-                            index={i}
-                            jobId={jobId}
-                            uploadPostKey={uploadPostKey}
-                            uploadUserId={uploadUserId}
-                            aiProvider={aiProvider}
-                            aiApiKey={apiKey}
-                            getAiHeaders={getAiHeaders}
-                            elevenLabsKey={elevenLabsKey}
-                            onPlay={(time) => handleClipPlay(time)}
-                            onPause={handleClipPause}
-                            onRenderClip={
-                              status === "clips-ready"
-                                ? handleRenderClip
-                                : undefined
-                            }
-                            onSaveClipRange={
-                              status === "clips-ready" || status === "complete"
-                                ? handleSaveClipRange
-                                : undefined
-                            }
-                            renderStatus={clip.render_status}
-                            renderError={clip.render_error}
-                            masterDuration={
-                              results.source_duration_seconds ||
-                              clip.master_duration ||
-                              clip.source_duration_seconds
-                            }
-                          />
-                        ))}
+                        <React.Suspense
+                          fallback={<div className="p-6">Loading clips…</div>}
+                        >
+                          {results.clips.map((clip, i) => (
+                            <ResultCard
+                              key={i}
+                              clip={clip}
+                              layout="compact"
+                              index={i}
+                              jobId={jobId}
+                              uploadPostKey={uploadPostKey}
+                              uploadUserId={uploadUserId}
+                              aiProvider={aiProvider}
+                              aiApiKey={apiKey}
+                              getAiHeaders={getAiHeaders}
+                              elevenLabsKey={elevenLabsKey}
+                              onPlay={(time) => handleClipPlay(time)}
+                              onPause={handleClipPause}
+                              onRenderClip={
+                                status === "clips-ready"
+                                  ? handleRenderClip
+                                  : undefined
+                              }
+                              onSaveClipRange={
+                                status === "clips-ready" ||
+                                status === "complete"
+                                  ? handleSaveClipRange
+                                  : undefined
+                              }
+                              renderStatus={clip.render_status}
+                              renderError={clip.render_error}
+                              masterDuration={
+                                results.source_duration_seconds ||
+                                clip.master_duration ||
+                                clip.source_duration_seconds
+                              }
+                            />
+                          ))}
+                        </React.Suspense>
                       </div>
                     ) : status === "processing" ? (
                       <div className="h-full flex flex-col items-center justify-center text-zinc-500 space-y-4 opacity-50">

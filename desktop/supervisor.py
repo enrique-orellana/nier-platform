@@ -268,6 +268,7 @@ class Session:
     def shutdown(self):
         if self.gateway:
             self.gateway.shutdown()
+            self.gateway.studio.close()
             self.gateway.server_close()
         for name in ("Editor", "Renderer"):
             proc = self.processes.get(name)

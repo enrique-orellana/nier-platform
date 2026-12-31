@@ -6,7 +6,7 @@ const TAB_PATHS = {
   editor: "/editor",
   projects: "/projects",
   performance: "/performance",
-  ...(desktop ? { services: "/services" } : {}),
+  ...(desktop ? { services: "/services", hyperframes: "/hyperframes" } : {}),
   settings: "/settings",
 };
 

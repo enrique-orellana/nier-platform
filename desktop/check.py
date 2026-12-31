@@ -131,6 +131,10 @@ class ModelTests(unittest.TestCase):
         self.addCleanup(server.shutdown)
         headers = {"Origin": EDITOR_ORIGIN, "X-OpenShorts": "desktop"}
         cases = [
+            ("/studio/ai", {**headers, "Origin": "null"}, 403),
+            ("/studio/ai", {"Origin": EDITOR_ORIGIN}, 403),
+            ("/studio/ai", {**headers, "Content-Length": "2500001"}, 413),
+            ("/studio/ai", {**headers, "Content-Length": "0"}, 422),
             ("/services/whisper/stop", {"Origin": EDITOR_ORIGIN}, 403),
             ("/services/whisper/stop", {**headers, "Origin": "https://example.invalid"}, 403),
             ("/services/whisper/stop", {**headers, "Host": "example.invalid"}, 403),

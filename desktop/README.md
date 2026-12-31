@@ -4,7 +4,7 @@ The native Rust/GPUI launcher checks the local services, opens the editor in a B
 
 ## Install or rebuild
 
-Keep the checkout, its root `.env` and `.local-data` together. This is a checkout installation. The setup script installs the desktop shortcut and compiles the necessary binaries. It needs Git, the MSVC Rust toolchain, Visual Studio C++ Build Tools and Windows SDK, Go, Node.js with npm, Python, uv, FFmpeg and ffprobe, Brave, and Ollama. On a new machine configure Nextcloud or S3 in the root `.env` before starting. The desktop app uses the configured remote storage and external providers directly.
+Keep the checkout, its root `.env` and `.local-data` together. This is a checkout installation. The setup script installs the desktop shortcut and compiles the necessary binaries. It needs Git, the MSVC Rust toolchain, Visual Studio C++ Build Tools and Windows SDK, Go, Node.js 22.19.0 or newer with npm, Python, uv, FFmpeg and ffprobe, Brave, and Ollama. On a new machine configure Nextcloud or S3 in the root `.env` before starting. The desktop app uses the configured remote storage and external providers directly.
 
 Close the app before running the build in PowerShell from the repository root.
 
@@ -14,6 +14,14 @@ Close the app before running the build in PowerShell from the repository root.
 ```
 
 The check starts and stops a real session, verifies the editor and project history, and checks for a port conflict. It requires the desktop services to be stopped. Then open the **OpenShorts** shortcut. The launcher starts without rebuilding. Run setup again after changes to compiled code. Python services use the checkout directly.
+
+## HyperFrames Studio
+
+Open **HyperFrames** in the sidebar and import a video or start a composition. You can also use **HyperFrames** in the Local Editor or a project clip's editor. **Open original video** copies the selected file without rendering. **Render current edit as one clip** runs the existing export first, so current edits are baked into the video. The resulting Studio project is independent. A project clip export follows the usual OpenShorts storage and version workflow.
+
+Choose the provider from Settings or a local Ollama model. The selected model receives your instruction and saved layer information, including text, timing and styling. **Include 4 source frames** also sends small samples from the imported footage. Use a vision model for that option. Try “Trim the first second, brighten the footage and add a yellow opening title.” AI edits can change timing, text, entrance motion, colors, filters, framing and volume. Save manual code edits first. **Undo AI edit** restores the previous HTML if it has not changed since that edit.
+
+Use Studio's **Export** and **Renders** for these projects. Projects, copies of imported files and renders live under `%LOCALAPPDATA%\OpenShorts\HyperFrames`. Back up this folder with the app closed. Studio starts on demand on a private loopback port and exits after roughly 90 seconds away from the tab, once active exports finish. Keep the desktop app open until export completes. Remotion still handles the regular OpenShorts workflow.
 
 ## Storage and services
 

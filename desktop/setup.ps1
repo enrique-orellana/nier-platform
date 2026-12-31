@@ -18,6 +18,9 @@ function Invoke-DesktopBuildStep {
 foreach ($tool in 'node','npm.cmd','go','uv','python','ffmpeg','ffprobe','ollama') {
     Get-Command $tool -ErrorAction Stop | Out-Null
 }
+if ([version](node -p 'process.versions.node') -lt [version]'22.19.0') {
+    throw 'HyperFrames Studio needs Node.js 22.19.0 or newer.'
+}
 if (Test-Path "$tools\cargo\bin\cargo.exe") {
     $env:CARGO_HOME = "$tools\cargo"
     $env:RUSTUP_HOME = "$tools\rustup"
@@ -26,6 +29,7 @@ if (Test-Path "$tools\cargo\bin\cargo.exe") {
 Get-Command cargo -ErrorAction Stop | Out-Null
 $env:CARGO_TARGET_DIR = "$tools\target"
 
+Invoke-DesktopBuildStep npm.cmd @('ci','--prefix','desktop/studio','--ignore-scripts','--no-fund','--no-audit')
 foreach ($component in 'dashboard','render-service','remotion') {
     if (!(Test-Path "$component\node_modules")) {
         Invoke-DesktopBuildStep npm.cmd @('ci','--prefix',$component,'--no-fund','--no-audit')

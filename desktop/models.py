@@ -15,6 +15,7 @@ import win32api
 import win32job
 
 from database import HOME, ROOT, TOOLS, check_port
+from studio_host import StudioHost, plan_edits
 
 AUDIO_ROUTES = {"/v1/audio/transcriptions": "whisper", "/v1/audio/events": "yamnet"}
 EDITOR_ORIGIN = "http://localhost:18575"
@@ -233,11 +234,29 @@ class Gateway(BaseHTTPRequestHandler):
             return self.send(200, data)
         if self.path == "/window":
             return self.send(200, dict(attached=self.server.attached.is_set()))
+        if self.path == "/studio":
+            try:
+                session = self.server.studio.connect()
+            except (OSError, RuntimeError):
+                return self.send(503, dict(error="Studio could not start. Run desktop setup and check Studio.log."))
+            return self.send(200, session)
         self.send(404, {})
 
     def do_POST(self):
         if not self.allowed():
             return self.send(403, {})
+        if self.path == "/studio/ai":
+            length = self.headers.get("Content-Length", "")
+            if not length.isascii() or not length.isdigit() or len(length) > 7 or int(length) > 2500000:
+                return self.send(413, dict(error="This edit is too large. Try without frame samples."))
+            self.connection.settimeout(180)
+            try:
+                plan = plan_edits(json.loads(self.rfile.read(int(length))))
+                if not isinstance(plan, dict) or not isinstance(plan.get("operations"), list):
+                    raise ValueError()
+            except Exception:
+                return self.send(422, dict(error="AI could not create an edit. Check your model in Settings or try a simpler request."))
+            return self.send(200, plan)
         try:
             if self.path in AUDIO_ROUTES:
                 return self.audio(self.server.workers[AUDIO_ROUTES[self.path]])
@@ -288,5 +307,6 @@ def serve(port, workers, upload_limit, attached, required_status):
     server.upload_limit = upload_limit
     server.attached = attached
     server.required_status = required_status
+    server.studio = StudioHost()
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server

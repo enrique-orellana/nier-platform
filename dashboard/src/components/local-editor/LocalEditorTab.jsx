@@ -1,4 +1,5 @@
 import { HookText } from "../../remotion/compositions/HookText";
+import { desktop } from "../../desktop";
 import React, {
   useCallback,
   useEffect,
@@ -2813,11 +2814,16 @@ export default function LocalEditorTab({
     );
   };
 
-  const exportVideo = async () => {
+  const exportVideo = async (target = "download") => {
     setBusy(true);
     setProgress(0);
     setError("");
     try {
+      if (target === "source") {
+        const { sendToStudio } = await import("../../studio");
+        await sendToStudio(videoFile, videoFile.name);
+        return;
+      }
       const video = videoRef.current;
       const exportSourceWidth =
         Number(video?.videoWidth) ||
@@ -2897,7 +2903,13 @@ export default function LocalEditorTab({
         });
       }
       setProgress(1);
-      window.open(outputUrl, "_blank", "noopener,noreferrer");
+      if (target === "studio") {
+        const { sendToStudio } = await import("../../studio");
+        await sendToStudio(
+          outputUrl,
+          (videoFile?.name || initialVideoName || "Clip") + " edit.mp4",
+        );
+      } else window.open(outputUrl, "_blank", "noopener,noreferrer");
     } catch (exportError) {
       setError(exportError.message || "Could not export this video locally.");
     } finally {
@@ -3342,11 +3354,32 @@ export default function LocalEditorTab({
                 Save Project
               </Button>
             )}
+            {desktop &&
+              !hideExport &&
+              (videoFile || initialExportVideoUrl || videoUrl) && (
+                <select
+                  aria-label="Send to HyperFrames"
+                  value=""
+                  disabled={busy}
+                  className="h-8 rounded-md border border-border bg-background px-2 text-xs"
+                  onChange={(event) => exportVideo(event.target.value)}
+                >
+                  <option disabled value="">
+                    HyperFrames
+                  </option>
+                  {videoFile && (
+                    <option value="source">Open original video</option>
+                  )}
+                  <option value="studio">
+                    Render current edit as one clip
+                  </option>
+                </select>
+              )}
             {!hideExport &&
               (videoFile || initialExportVideoUrl || videoUrl) && (
                 <Button
                   type="button"
-                  onClick={exportVideo}
+                  onClick={() => exportVideo()}
                   disabled={busy}
                   size="sm"
                   variant="default"

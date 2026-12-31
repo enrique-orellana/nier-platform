@@ -1,8 +1,12 @@
 export const desktop = import.meta.env.VITE_OPENSHORTS_DESKTOP === "1";
 
-export async function desktopRequest(path, { method = "GET", signal } = {}) {
+export async function desktopRequest(
+  path,
+  { method = "GET", signal, body } = {},
+) {
   const response = await fetch(`http://localhost:18100/${path}`, {
     method,
+    body: body === undefined ? undefined : JSON.stringify(body),
     headers: { "X-OpenShorts": "desktop" },
     signal,
     cache: "no-store",
