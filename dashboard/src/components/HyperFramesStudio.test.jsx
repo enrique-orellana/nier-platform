@@ -1,118 +1,115 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { desktopRequest } from "../desktop";
 import { connectStudio } from "../studio";
 import HyperFramesStudio from "./HyperFramesStudio";
 
-vi.mock("../desktop", () => ({ desktopRequest: vi.fn() }));
 vi.mock("../studio", () => ({ connectStudio: vi.fn() }));
+
 afterEach(() => {
   window.history.replaceState({}, "");
   vi.resetAllMocks();
 });
 
-async function start() {
-  const request = vi.fn().mockResolvedValue({
-    scene: { duration: 3 },
-    version: "before",
-    canUndo: false,
-  });
+it("opens saved projects in native Studio without an OpenShorts AI editor", async () => {
+  window.history.replaceState({ studioProject: "one" }, "");
+  const request = vi.fn().mockResolvedValue({});
   connectStudio.mockResolvedValue({
     origin: "http://localhost:12345",
     projects: [{ id: "one", title: "Sample clip" }],
     request,
   });
-  desktopRequest.mockResolvedValue({
-    summary: "Title added",
-    operations: [{ op: "addText", text: "Title" }],
-  });
-  render(
-    <HyperFramesStudio
-      provider="example"
-      models={[{ id: "test-local" }]}
-      ollamaBaseUrl="http://127.0.0.1:11555"
-      getAiHeaders={() => ({ "X-AI-Api-Key": "private" })}
-    />,
-  );
-  fireEvent.click(await screen.findByText("Sample clip"));
-  fireEvent.change(await screen.findByLabelText("AI edit"), {
-    target: { value: "Add a title" },
-  });
-  return request;
-}
-it("sends no frames by default and keeps credentials out of Studio, including on undo", async () => {
-  const request = await start();
-  request
-    .mockResolvedValueOnce({ scene: { duration: 3 }, version: "before" })
-    .mockResolvedValueOnce({ canUndo: true });
-  fireEvent.click(screen.getByText("Apply edit"));
-  await screen.findByText("Title added");
-  expect(desktopRequest.mock.calls[0][1].body).toMatchObject({
-    frames: [],
-    config: { "X-AI-Api-Key": "private" },
-  });
-  expect(request).toHaveBeenCalledWith(
-    "one/edit",
-    "POST",
-    expect.objectContaining({ version: "before", undo: false }),
-  );
-  request.mockResolvedValueOnce({ version: "after" });
-  fireEvent.click(screen.getByText("Undo AI edit"));
-  await screen.findByText("Last AI edit undone.");
-  expect(request).toHaveBeenCalledWith(
-    "one/edit",
-    "POST",
-    expect.objectContaining({ version: "after", undo: true }),
-  );
-  expect(JSON.stringify(request.mock.calls)).not.toContain("private");
-});
-it("uses the chosen local model, asks for frames only on opt-in, preserves prompt on conflict", async () => {
-  const request = await start();
-  fireEvent.change(screen.getByLabelText("AI model"), {
-    target: { value: "test-local" },
-  });
-  fireEvent.click(screen.getByLabelText("Include 4 source frames"));
-  request
-    .mockResolvedValueOnce({ scene: {}, version: "v1" })
-    .mockResolvedValueOnce(["frame"])
-    .mockRejectedValueOnce(new Error("Project changed"));
-  fireEvent.click(screen.getByText("Apply edit"));
+
+  render(<HyperFramesStudio />);
+
+  const iframe = await screen.findByTitle("HyperFrames Studio");
   await waitFor(() =>
-    expect(screen.getByRole("alert")).toHaveTextContent("Project changed"),
+    expect(iframe).toHaveAttribute(
+      "src",
+      "http://localhost:12345/#project/one",
+    ),
   );
-  expect(desktopRequest.mock.calls[0][1].body).toEqual({
-    frames: ["frame"],
-    instruction: "Add a title",
-    scene: {},
-    config: {
-      "X-AI-Provider": "ollama",
-      "X-AI-Model": "test-local",
-      "X-AI-Base-Url": "http://127.0.0.1:11555",
-    },
-  });
-  expect(screen.getByLabelText("AI edit")).toHaveValue("Add a title");
+  expect(request).toHaveBeenCalledWith("one/open", "POST");
+  expect(screen.queryByLabelText("AI edit")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Apply edit" })).toBeNull();
 });
-it("allows manual repair if the saved composition cannot be parsed for AI", async () => {
+
+it("imports a video and opens the resulting HyperFrames project", async () => {
+  const imported = { id: "imported", title: "sample.mp4" };
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce({ id: "imported", projects: [imported] })
+    .mockResolvedValueOnce({});
   connectStudio.mockResolvedValue({
     origin: "http://localhost:12345",
-    projects: [{ id: "one", title: "Manual edit" }],
-    request: vi
-      .fn()
-      .mockResolvedValueOnce({})
-      .mockRejectedValueOnce(new Error("Missing main")),
+    projects: [],
+    request,
   });
+
   render(<HyperFramesStudio />);
-  fireEvent.click(await screen.findByText("Manual edit"));
-  expect(await screen.findByRole("alert")).toHaveTextContent("Missing main");
-  expect(screen.getByTitle("HyperFrames Studio")).toBeInTheDocument();
-  expect(screen.getByLabelText("AI edit")).toBeDisabled();
+
+  const input = await screen.findByLabelText("Import video");
+  await waitFor(() => expect(input).not.toBeDisabled());
+  const file = new File(["video"], "sample.mp4", { type: "video/mp4" });
+  fireEvent.change(input, { target: { files: [file] } });
+
+  await waitFor(() =>
+    expect(request).toHaveBeenNthCalledWith(
+      1,
+      "import?name=sample.mp4",
+      "PUT",
+      file,
+    ),
+  );
+  expect(request).toHaveBeenCalledWith("imported/open", "POST");
+  expect(await screen.findByTitle("HyperFrames Studio")).toHaveAttribute(
+    "src",
+    "http://localhost:12345/#project/imported",
+  );
 });
-it("ignores a malformed summary after a successful edit", async () => {
-  await start();
-  desktopRequest.mockResolvedValue({
-    summary: { bad: true },
-    operations: [{ op: "addText", text: "Title" }],
+
+it("switches an already open Studio tab to a clip sent from OpenShorts", async () => {
+  window.history.replaceState({ studioProject: "one" }, "");
+  const request = vi.fn().mockResolvedValue({});
+  connectStudio.mockResolvedValue({
+    origin: "http://localhost:12345",
+    projects: [{ id: "one", title: "First project" }],
+    request,
   });
-  fireEvent.click(screen.getByText("Apply edit"));
-  expect(await screen.findByText("Edit applied.")).toBeInTheDocument();
+
+  render(<HyperFramesStudio />);
+
+  const iframe = await screen.findByTitle("HyperFrames Studio");
+  await waitFor(() =>
+    expect(iframe).toHaveAttribute(
+      "src",
+      "http://localhost:12345/#project/one",
+    ),
+  );
+  await act(async () => {
+    window.dispatchEvent(
+      new CustomEvent("openshorts:studio-open-project", {
+        detail: {
+          id: "two",
+          projects: [
+            { id: "one", title: "First project" },
+            { id: "two", title: "Imported clip" },
+          ],
+        },
+      }),
+    );
+  });
+
+  await waitFor(() =>
+    expect(iframe).toHaveAttribute(
+      "src",
+      "http://localhost:12345/#project/two",
+    ),
+  );
+  expect(request).toHaveBeenCalledWith("two/open", "POST");
 });

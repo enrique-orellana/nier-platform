@@ -106,6 +106,8 @@ import {
   pickCodexModel,
 } from "./lib/openaiCodex";
 import { getApiUrl, localModelUrl } from "./config";
+import { sendToStudio } from "./studio";
+import { getHyperFramesImport } from "./lib/hyperframesMedia";
 import {
   OPENROUTER_BASE_URL,
   requiresAiApiKey,
@@ -908,18 +910,50 @@ function App() {
     setRoute(parseRoute());
   }, []);
 
-  const navigateToFullVideoEditor = useCallback((projectId) => {
-    const url = new URL(window.location.href);
-    const previousUrl = `${url.pathname}${url.search}${url.hash}`;
-    url.pathname = buildProjectPath(projectId);
-    url.searchParams.set("fullVideoEditor", "1");
-    window.history.pushState(
-      { ...window.history.state, fullVideoEditorPreviousUrl: previousUrl },
-      "",
-      `${url.pathname}${url.search}${url.hash}`,
-    );
-    setRoute(parseRoute());
+  const openInHyperFrames = useCallback(async (media) => {
+    const target = getHyperFramesImport(media, window.location.origin);
+    if (!target) {
+      window.alert("This video has no file to open in HyperFrames.");
+      return;
+    }
+    try {
+      const sourceUrl = target.source.startsWith("blob:")
+        ? target.source
+        : getApiUrl(target.source);
+      await sendToStudio(sourceUrl, target.filename);
+    } catch (error) {
+      console.error("Unable to open video in HyperFrames", error);
+      window.alert(
+        error.message || "Unable to open this video in HyperFrames.",
+      );
+    }
   }, []);
+
+  const navigateToFullVideoEditor = useCallback(
+    (projectId, sourceProject) => {
+      if (desktop && sourceProject) {
+        void openInHyperFrames({
+          ...sourceProject,
+          video_url:
+            sourceProject.source_video_url ||
+            sourceProject.video_url ||
+            sourceProject.url,
+        });
+        return;
+      }
+      const url = new URL(window.location.href);
+      const previousUrl = `${url.pathname}${url.search}${url.hash}`;
+      url.pathname = buildProjectPath(projectId);
+      url.searchParams.set("fullVideoEditor", "1");
+      window.history.pushState(
+        { ...window.history.state, fullVideoEditorPreviousUrl: previousUrl },
+        "",
+        `${url.pathname}${url.search}${url.hash}`,
+      );
+      setRoute(parseRoute());
+    },
+    [openInHyperFrames],
+  );
 
   const closeFullVideoEditor = useCallback((projectId) => {
     if (window.history.state?.fullVideoEditorPreviousUrl) {
@@ -939,7 +973,12 @@ function App() {
   }, []);
 
   const navigateToEditor = useCallback(
-    (projectId, clipIndex, versionId = null) => {
+    (projectId, clipIndex, versionId = null, clip = null) => {
+      const hyperFramesClip = typeof projectId === "object" ? projectId : clip;
+      if (desktop && hyperFramesClip) {
+        void openInHyperFrames(hyperFramesClip);
+        return;
+      }
       window.history.pushState(
         {},
         "",
@@ -947,7 +986,7 @@ function App() {
       );
       setRoute(parseRoute());
     },
-    [],
+    [openInHyperFrames],
   );
 
   useEffect(() => {
@@ -1578,32 +1617,15 @@ function App() {
         <SidebarHeader
           className={`transition-all duration-300 ${
             isCollapsed
-              ? "items-center gap-2 px-0 py-2"
+              ? "px-0 py-0"
               : "flex-row items-center justify-between px-4 py-5"
           }`}
         >
-          <div
-            className={
-              isCollapsed
-                ? "flex h-8 w-8 self-center items-center justify-center"
-                : "flex min-w-0 flex-1 items-center gap-3"
-            }
-          >
-            <div className="flex h-4 w-4 shrink-0 items-center justify-center">
-              <img
-                src="/logo-openshorts.png"
-                alt="OpenShorts"
-                className="h-4 w-4 object-contain"
-              />
-            </div>
-            <span
-              className={`overflow-hidden whitespace-nowrap text-sm font-semibold tracking-tight text-sidebar-foreground transition-all duration-300 ${
-                isCollapsed ? "hidden" : "opacity-100"
-              }`}
-            >
+          {!isCollapsed && (
+            <span className="min-w-0 flex-1 overflow-hidden whitespace-nowrap text-sm font-semibold tracking-tight text-sidebar-foreground">
               OpenShorts
             </span>
-          </div>
+          )}
           {isMobile && (
             <SidebarTrigger title="Close navigation">
               <X size={16} />
@@ -1622,7 +1644,9 @@ function App() {
                 icon={LayoutDashboard}
                 label="Clip Generator"
               />
-              <NavItem tabKey="editor" icon={Scissors} label="Local Editor" />
+              {!desktop && (
+                <NavItem tabKey="editor" icon={Scissors} label="Local Editor" />
+              )}
               {desktop && (
                 <NavItem
                   tabKey="hyperframes"
@@ -1810,12 +1834,7 @@ function App() {
             <React.Suspense
               fallback={<div className="p-6">Loading Studio…</div>}
             >
-              <HyperFramesStudio
-                getAiHeaders={getAiHeaders}
-                provider={aiProvider}
-                models={ollamaDiscovery.models}
-                ollamaBaseUrl={ollamaBaseUrl}
-              />
+              <HyperFramesStudio />
             </React.Suspense>
           )}
           {desktop && activeTab === "services" && (
@@ -2123,7 +2142,7 @@ function App() {
             </div>
           )}
 
-          {activeTab === "editor" && (
+          {!desktop && activeTab === "editor" && (
             <React.Suspense
               fallback={<div className="p-6">Loading editor…</div>}
             >
@@ -2163,6 +2182,7 @@ function App() {
                 editorClipIndex={route.clipIndex}
                 editorOpen={route.editor}
                 fullVideoEditorOpen={route.fullVideoEditor}
+                nativeEditor={desktop}
                 versionId={route.versionId}
                 onOpenProject={navigateToProject}
                 onBackToProjects={() => navigateToTab("projects")}
@@ -2429,6 +2449,14 @@ function App() {
                               aiProvider={aiProvider}
                               aiApiKey={apiKey}
                               getAiHeaders={getAiHeaders}
+                              onEditorOpen={
+                                desktop ? navigateToEditor : undefined
+                              }
+                              timelineEditorLabel={
+                                desktop
+                                  ? "Edit in HyperFrames"
+                                  : "Edit Timeline"
+                              }
                               elevenLabsKey={elevenLabsKey}
                               onPlay={(time) => handleClipPlay(time)}
                               onPause={handleClipPause}

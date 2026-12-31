@@ -20,7 +20,7 @@ import win32gui
 from win32com.client import Dispatch
 
 from supervisor import AUDIO, EDITOR, OLLAMA, RENDER, ROOT, healthy, ollama_env
-from database import PORT, TOOLS, check_port
+from database import INSTALL_ROOT, PORT, TOOLS, check_port
 from models import Busy, EDITOR_ORIGIN, Worker, audio_limit, audio_worker, serve
 
 
@@ -43,7 +43,7 @@ class LauncherIconTests(unittest.TestCase):
         self.assertTrue(shortcut.is_file())
         link = shell.CreateShortcut(str(shortcut))
         path, index = link.IconLocation.rsplit(",", 1)
-        self.assertEqual(Path(link.TargetPath), TOOLS / "OpenShorts.exe")
+        self.assertEqual(Path(link.TargetPath), INSTALL_ROOT / "OpenShorts.exe")
         self.assertEqual(Path(path.strip('"')), Path(link.TargetPath))
         self.assertEqual(int(index), 0)
 

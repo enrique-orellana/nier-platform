@@ -45,6 +45,17 @@ describe("App settings layout", () => {
     expect(container.querySelectorAll("p > div")).toHaveLength(0);
   });
 
+  it("keeps the OpenShorts name without duplicating the sidebar logo", () => {
+    const { container } = render(<App />);
+    const sidebarHeader = container.querySelector(
+      '[data-slot="sidebar-header"]',
+    );
+
+    expect(sidebarHeader).not.toBeNull();
+    expect(sidebarHeader.querySelector("img")).toBeNull();
+    expect(sidebarHeader.textContent).toContain("OpenShorts");
+  });
+
   it("places Performance immediately before Settings", () => {
     render(<App />);
 

@@ -30,11 +30,20 @@ export async function sendToStudio(video, name) {
     blob = await response.blob();
   }
   const { request } = await connectStudio();
-  const { id } = await request(
+  const { id, projects } = await request(
     "import?name=" + encodeURIComponent(name),
     "PUT",
     blob,
   );
-  window.history.pushState({ studioProject: id }, "", "/hyperframes#app");
+  window.history.pushState(
+    { studioProject: id, studioProjects: projects },
+    "",
+    "/hyperframes#app",
+  );
+  window.dispatchEvent(
+    new CustomEvent("openshorts:studio-open-project", {
+      detail: { id, projects },
+    }),
+  );
   window.dispatchEvent(new PopStateEvent("popstate"));
 }

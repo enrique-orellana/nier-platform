@@ -5,8 +5,8 @@ import { getCookie, setCookie } from "hono/cookie";
 import { bodyLimit } from "hono/body-limit";
 import { randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, lstatSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, lstatSync, realpathSync } from "node:fs";
+import { join, relative, sep } from "node:path";
 import { bundleToSingleHtml } from "@hyperframes/core/compiler";
 import { lintHyperframeHtml } from "@hyperframes/core/lint";
 import {
@@ -38,6 +38,28 @@ let requests = 0,
   lastActivity = Date.now();
 const projects = () =>
   workspace.listProjects().map(({ id, title }) => ({ id, title }));
+
+function hostViewportTransform(projectDir) {
+  const indexPath = join(projectDir, "index.html");
+  if (!existsSync(indexPath)) return;
+  const html = readFileSync(indexPath, "utf8");
+  const width = html.match(/data-width="(\d+)"/)?.[1];
+  const height = html.match(/data-height="(\d+)"/)?.[1];
+  if (!width || !height) return;
+  return (content) =>
+    content
+      .replace(
+        /(<meta\s+name="viewport"\s+content="width=)\d+(,\s*height=)\d+/i,
+        `$1${width}$2${height}`,
+      )
+      .replace(
+        /(\bwidth:\s*)\d+(px;\s*\n?\s*height:\s*)\d+(px;)/g,
+        (match, before, middle, after) =>
+          match.includes("1920") || match.includes("1080")
+            ? `${before}${width}${middle}${height}${after}`
+            : match,
+      );
+}
 
 function startRender(opts) {
   const { jobId: id, outputPath, project } = opts;
@@ -189,6 +211,80 @@ const api = createStudioApi(
     serverOrigin: () => origin,
     rendersDir: (project) => join(project.dir, "renders"),
     startRender,
+    async listRegistryCatalog() {
+      if (!active) return [];
+      // These are HyperFrames' registry modules for the pinned 0.10.84 Studio.
+      const { listRegistryItems, loadAllItems } = await import(
+        new URL(
+          "./node_modules/hyperframes/dist/resolver-EQB7PLRH.js",
+          import.meta.url,
+        )
+      );
+      const { loadProjectConfig } = await import(
+        new URL(
+          "./node_modules/hyperframes/dist/projectConfig-5RXNU4JO.js",
+          import.meta.url,
+        )
+      );
+      const { fromReceivedRegistry } = await import(
+        new URL(
+          "./node_modules/hyperframes/dist/add-ERLAIBPA.js",
+          import.meta.url,
+        )
+      );
+      const baseUrl = loadProjectConfig(active.dir).registry;
+      const registry = {
+        baseUrl,
+        publicOnly: fromReceivedRegistry(active.dir, baseUrl),
+      };
+      const entries = await listRegistryItems(undefined, registry);
+      return loadAllItems(
+        entries.filter(
+          (item) =>
+            item.type === "hyperframes:block" ||
+            item.type === "hyperframes:component",
+        ),
+        registry,
+      );
+    },
+    async installRegistryBlock({ project, blockName }) {
+      if (!active || active.id !== project.id)
+        throw new InputError("Reopen the project before installing a block.");
+      const { addToProject, primaryInstalledTarget } = await import(
+        new URL(
+          "./node_modules/hyperframes/dist/add-ERLAIBPA.js",
+          import.meta.url,
+        )
+      );
+      const { registryTargetPath } = await import(
+        new URL(
+          "./node_modules/hyperframes/dist/publication-2BYO67LU.js",
+          import.meta.url,
+        )
+      );
+      const { result, item } = await addToProject({
+        name: blockName,
+        projectDir: project.dir,
+        skipClipboard: true,
+        source: "studio",
+        transformHtml: hostViewportTransform(project.dir),
+      });
+      for (const warning of result.warnings) {
+        process.stderr.write(`hyperframes:registry ${warning}\n`);
+      }
+      const root = realpathSync(project.dir);
+      const primary = primaryInstalledTarget(item);
+      const primaryPath = registryTargetPath(root, primary);
+      const others = result.written
+        .filter((path) => path !== primaryPath)
+        .map((path) => relative(root, path).split(sep).join("/"));
+      return {
+        written: result.written.includes(primaryPath)
+          ? [primary, ...others]
+          : others,
+        block: item,
+      };
+    },
   },
   {
     sandboxDirectOpens: true,
@@ -331,18 +427,50 @@ app.all("/api/*", (c) => {
   url.pathname = url.pathname.slice(4);
   return api.fetch(new Request(url, c.req.raw));
 });
+const openshortsStudioTheme = `<style id="openshorts-hyperframes-theme">
+:root, :host {
+  color-scheme: dark !important;
+  --color-bg-0: #09090b !important;
+  --color-bg-1: #09090b !important;
+  --color-bg-2: #1c1c1f !important;
+  --color-input: #27272a !important;
+  --color-surface: #18181b !important;
+  --color-surface-alt: #18181b !important;
+  --color-raised: #27272a !important;
+  --color-text-0: #fafafa !important;
+  --color-text-1: #fafafa !important;
+  --color-text-body: #fafafa !important;
+  --color-text-2: #d4d4d8 !important;
+  --color-text-muted: #a1a1aa !important;
+  --color-accent: #ebebeb !important;
+  --color-accent-hover: #ffffff !important;
+  --color-on-accent: #18181b !important;
+  --color-accent-ink: #ebebeb !important;
+  --color-ring: #e5e5e5 !important;
+  --color-selection: #2563eb !important;
+  --color-border-strong: #3f3f46 !important;
+}
+</style>`;
+
 app.get("/", (c) =>
   c.html(
-    readFileSync(join(dist, "studio/index.html"), "utf8").replace(
-      "<head>",
-      `<head>
+    readFileSync(join(dist, "studio/index.html"), "utf8")
+      .replace(
+        "<head>",
+        `<head>
   <meta name="x-hyperframes-studio-key" content="${cookie}">
   <script>
     localStorage.setItem("hyperframes-studio:telemetryDisabled","true");
-    if(!localStorage.getItem("hf-studio-ui-preferences"))
-      localStorage.setItem("hf-studio-ui-preferences",JSON.stringify({theme:"dark"}));
+    try {
+      const preferences = JSON.parse(localStorage.getItem("hf-studio-ui-preferences") || "{}");
+      if (preferences.theme !== "dark")
+        localStorage.setItem("hf-studio-ui-preferences", JSON.stringify({ ...preferences, theme: "dark" }));
+    } catch {
+      localStorage.setItem("hf-studio-ui-preferences", JSON.stringify({ theme: "dark" }));
+    }
   </script>`,
-    ),
+      )
+      .replace("</head>", `${openshortsStudioTheme}\n</head>`),
   ),
 );
 app.get("*", serveStatic({ root: dist + "/studio" }));

@@ -35,6 +35,20 @@ describe("frontend tab routing", () => {
     });
   });
 
+  it("routes desktop editor links into HyperFrames Studio", () => {
+    expect(getPathForTab("editor", true)).toBe("/hyperframes");
+    expect(getTabFromPath("/editor", true)).toBe("hyperframes");
+    expect(
+      parseRoute("/projects/job-123/clips/2/editor?version=v-3", true),
+    ).toMatchObject({
+      tab: "projects",
+      projectId: "job-123",
+      clipIndex: null,
+      editor: false,
+      versionId: null,
+    });
+  });
+
   it("builds and parses a project detail route with encoded IDs", () => {
     const path = buildProjectPath("job/with spaces");
     expect(path).toBe("/projects/job%2Fwith%20spaces");

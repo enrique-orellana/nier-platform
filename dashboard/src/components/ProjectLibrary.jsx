@@ -383,6 +383,7 @@ export default function ProjectLibrary({
   editorClipIndex = null,
   editorOpen = false,
   fullVideoEditorOpen = false,
+  nativeEditor = false,
   versionId = null,
   onOpenProject,
   onBackToProjects,
@@ -448,7 +449,12 @@ export default function ProjectLibrary({
   const sourceEditorOpen = fullVideoEditorOpen || localSourceEditorOpen;
 
   const openFullVideoEditor = () => {
-    if (onOpenFullVideoEditor) onOpenFullVideoEditor(selectedProjectId);
+    if (onOpenFullVideoEditor && nativeEditor)
+      onOpenFullVideoEditor(
+        selectedProjectId,
+        projectClips.find((clip) => clip.source_video_url) || selectedProject,
+      );
+    else if (onOpenFullVideoEditor) onOpenFullVideoEditor(selectedProjectId);
     else setLocalSourceEditorOpen(true);
   };
 
@@ -2215,12 +2221,16 @@ export default function ProjectLibrary({
                   disabled={!canEditFullVideo}
                   title={
                     canEditFullVideo
-                      ? "Open the full source video and transcript"
+                      ? nativeEditor
+                        ? "Open the full source video in HyperFrames Studio"
+                        : "Open the full source video and transcript"
                       : "The full source video or its duration is unavailable for this project."
                   }
                 >
                   <Film className="size-4" />
-                  Edit full video
+                  {nativeEditor
+                    ? "Open source in HyperFrames"
+                    : "Edit full video"}
                 </Button>
                 {!canEditFullVideo && (
                   <span className="max-w-40 text-xs text-muted-foreground">
@@ -2348,14 +2358,26 @@ export default function ProjectLibrary({
                       editorOpen && (clip.index ?? index) === editorClipIndex
                     }
                     editorVersionId={versionId}
-                    onEditorOpen={() =>
-                      onOpenEditor?.(
-                        selectedProject.job_id ||
-                          selectedProject.session_id ||
-                          selectedProject.id,
-                        clip.index ?? index,
-                        versionId,
-                      )
+                    timelineEditorLabel={
+                      nativeEditor ? "Edit in HyperFrames" : "Edit Timeline"
+                    }
+                    onEditorOpen={(openedClip) =>
+                      nativeEditor
+                        ? onOpenEditor?.(
+                            selectedProject.job_id ||
+                              selectedProject.session_id ||
+                              selectedProject.id,
+                            clip.index ?? index,
+                            versionId,
+                            openedClip || clip,
+                          )
+                        : onOpenEditor?.(
+                            selectedProject.job_id ||
+                              selectedProject.session_id ||
+                              selectedProject.id,
+                            clip.index ?? index,
+                            versionId,
+                          )
                     }
                     onEditorClose={onCloseEditor}
                     onEditorVersionChange={onVersionChange}

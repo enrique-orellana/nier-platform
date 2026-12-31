@@ -1,14 +1,101 @@
-# Windows x64 checkout installer. Running OpenShorts does not run this build script.
+param([string]$InstallDirectory = 'D:\AppData\OpenShorts')
+
+# Build from the checkout and install the launcher and runtime under InstallDirectory.
 $ErrorActionPreference = 'Stop'
 Set-Location (Resolve-Path "$PSScriptRoot\..")
 $tools = Join-Path $PWD '.local-data\desktop'
-$homeDir = Join-Path $env:LOCALAPPDATA 'OpenShorts'
+$installRoot = [IO.Path]::GetFullPath($InstallDirectory)
+$installedTools = Join-Path $installRoot 'tools'
+$dataDir = Join-Path $installRoot 'data'
+$legacyData = [IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'OpenShorts'))
+$installComparable = $installRoot.TrimEnd('\')
+$legacyComparable = $legacyData.TrimEnd('\')
+$installPrefix = $installComparable + '\'
+$legacyPrefix = $legacyComparable + '\'
+$pathsOverlap = [string]::Equals($installComparable, $legacyComparable, [StringComparison]::OrdinalIgnoreCase) -or
+    $installComparable.StartsWith($legacyPrefix, [StringComparison]::OrdinalIgnoreCase) -or
+    $legacyComparable.StartsWith($installPrefix, [StringComparison]::OrdinalIgnoreCase)
+if ($pathsOverlap) { throw 'The install folder cannot overlap the existing OpenShorts data folder.' }
+$volumeRoot = [IO.Path]::GetPathRoot($installRoot).TrimEnd('\')
+if ([string]::Equals($installComparable, $volumeRoot, [StringComparison]::OrdinalIgnoreCase)) {
+    throw 'Choose a dedicated folder below the drive root, such as D:\AppData\OpenShorts.'
+}
 $exe = Join-Path $tools 'OpenShorts.exe'
-if (Get-Process -Name OpenShorts -ErrorAction SilentlyContinue | Where-Object Path -eq $exe) {
+if (Get-CimInstance Win32_Process | Where-Object {
+    $_.Name -ieq 'OpenShorts.exe' -or
+    $_.CommandLine -match 'desktop[\\/]supervisor\.py.*--desktop'
+}) {
     throw 'Close OpenShorts Desktop before rebuilding.'
 }
 if (!(Test-Path .env)) { throw 'Set up the storage provider in the root .env first.' }
-New-Item -ItemType Directory -Force -Path $tools,$homeDir | Out-Null
+
+$ancestor = $installRoot
+while ($ancestor) {
+    if (Test-Path -LiteralPath $ancestor) {
+        $item = Get-Item -LiteralPath $ancestor -Force
+        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw "The install path contains a reparse point: $ancestor"
+        }
+    }
+    $parent = Split-Path -Parent $ancestor
+    if (!$parent -or $parent -eq $ancestor) { break }
+    $ancestor = $parent
+}
+
+if (Test-Path -LiteralPath $installRoot) {
+    $installItem = Get-Item -LiteralPath $installRoot -Force
+    if (!$installItem.PSIsContainer) { throw "The install path is not a folder: $installRoot" }
+    $entries = @(Get-ChildItem -LiteralPath $installRoot -Force)
+    $allowedNames = @('data', 'tools', 'OpenShorts.exe', 'checkout.txt')
+    $unknownEntries = @($entries | Where-Object { $_.Name -notin $allowedNames })
+    if ($unknownEntries.Count) {
+        throw "The install folder contains unrelated items: $($unknownEntries.Name -join ', '). Choose a dedicated OpenShorts folder."
+    }
+    $knownTools = (Test-Path (Join-Path $installedTools 'runtime\Scripts\python.exe')) -or
+        (Test-Path (Join-Path $installedTools 'node_modules\@embedded-postgres\windows-x64\native\bin\postgres.exe')) -or
+        (Test-Path (Join-Path $installedTools 'web\index.html'))
+    $knownData = (Test-Path (Join-Path $dataDir 'postgres16\PG_VERSION')) -or
+        (Test-Path (Join-Path $dataDir 'media-root.txt')) -or
+        (Test-Path (Join-Path $dataDir 'HyperFrames'))
+    $recognizedInstall = ($entries.Name -contains 'OpenShorts.exe') -or
+        ($entries.Name -contains 'checkout.txt') -or $knownTools -or $knownData
+    $nonEmptyEntries = @($entries | Where-Object {
+        !$_.PSIsContainer -or (Get-ChildItem -LiteralPath $_.FullName -Force | Select-Object -First 1)
+    })
+    if ($nonEmptyEntries.Count -and !$recognizedInstall) {
+        throw "The install folder is not a recognized OpenShorts installation: $installRoot"
+    }
+    $reparseEntries = @(Get-ChildItem -LiteralPath $installRoot -Force -Recurse |
+        Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint })
+    if ($reparseEntries.Count) { throw "The install folder contains a reparse point: $($reparseEntries[0].FullName)" }
+}
+
+$legacyCluster = Test-Path (Join-Path $legacyData 'postgres16\PG_VERSION')
+$destinationCluster = Test-Path (Join-Path $dataDir 'postgres16\PG_VERSION')
+$destinationEmpty = (Test-Path $dataDir) -and !(Get-ChildItem -LiteralPath $dataDir -Force | Select-Object -First 1)
+if ((Test-Path $dataDir) -and !$destinationEmpty -and $legacyCluster -and !$destinationCluster) {
+    throw "The destination data folder is populated but has no PostgreSQL cluster: $dataDir. Resolve this conflict before setup; the old data is preserved at $legacyData."
+}
+
+# D:\AppData has broad inherited permissions. Protect only this dedicated application folder.
+New-Item -ItemType Directory -Force -Path $installRoot | Out-Null
+$currentSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+& icacls.exe $installRoot /inheritance:r /grant:r `
+    "*$currentSid`:(OI)(CI)F" `
+    '*S-1-5-18:(OI)(CI)F' `
+    '*S-1-5-32-544:(OI)(CI)F' /T /C /Q | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "Could not restrict permissions on $installRoot." }
+
+if ($destinationEmpty) { Remove-Item -LiteralPath $dataDir -Force }
+if (!(Test-Path $dataDir) -and (Test-Path $legacyData)) {
+    $migrationStage = Join-Path $installRoot ('.data-migration-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Force -Path $migrationStage | Out-Null
+    Get-ChildItem -LiteralPath $legacyData -Force |
+        Copy-Item -Destination $migrationStage -Recurse -Force
+    Move-Item -LiteralPath $migrationStage -Destination $dataDir
+    Write-Host "Copied existing OpenShorts data to $dataDir. The source data is preserved."
+}
+New-Item -ItemType Directory -Force -Path $tools,$installedTools,$dataDir | Out-Null
 function Invoke-DesktopBuildStep {
     param([string]$Tool, [string[]]$Arguments)
     & $Tool @Arguments
@@ -77,12 +164,29 @@ Copy-Item -LiteralPath 'render-service\node_modules\@remotion\compositor-win32-x
 
 Invoke-DesktopBuildStep cargo @('build','--locked','-j','6','--manifest-path','desktop/Cargo.toml')
 Copy-Item -LiteralPath "$tools\target\debug\openshorts-desktop.exe" -Destination $exe -Force
+foreach ($directory in 'audio','node_modules','runtime','web') {
+    $sourceDirectory = Join-Path $tools $directory
+    $destinationDirectory = Join-Path $installedTools $directory
+    New-Item -ItemType Directory -Force -Path $destinationDirectory | Out-Null
+    & robocopy $sourceDirectory $destinationDirectory /E /R:2 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+    if ($LASTEXITCODE -gt 7) { throw "Copying $directory to the install folder failed." }
+}
+Copy-Item -LiteralPath (Join-Path $tools 'api.exe') -Destination $installedTools -Force
+Copy-Item -LiteralPath $exe -Destination (Join-Path $installedTools 'OpenShorts.exe') -Force
+Copy-Item -LiteralPath $exe -Destination (Join-Path $installRoot 'OpenShorts.exe') -Force
+[IO.File]::WriteAllText(
+    (Join-Path $installRoot 'checkout.txt'),
+    $PWD.Path,
+    [Text.UTF8Encoding]::new($false)
+)
 $shortcut = Join-Path ([Environment]::GetFolderPath('Desktop')) 'OpenShorts.lnk'
 $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
-if ($link.TargetPath -and $link.TargetPath -ne $exe) { throw 'Another OpenShorts shortcut already exists.' }
-$link.TargetPath = $exe
-$link.IconLocation = "$exe,0"
+$installedExe = Join-Path $installRoot 'OpenShorts.exe'
+$link.TargetPath = $installedExe
+$link.IconLocation = "$installedExe,0"
 $link.WorkingDirectory = $PWD.Path
 $link.Description = 'Start the OpenShorts desktop editor and local services'
 $link.Save()
+Write-Host "Installed: $installedExe"
+Write-Host "Data: $dataDir"
 Write-Host "Ready: $shortcut"

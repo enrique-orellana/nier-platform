@@ -8,9 +8,20 @@ import subprocess
 
 import psycopg
 
-ROOT = Path(__file__).resolve().parents[1]
-TOOLS = ROOT / ".local-data" / "desktop"
-HOME = Path(os.environ["LOCALAPPDATA"]) / "OpenShorts"
+INSTALL_ROOT = Path(
+    os.environ.get("OPENSHORTS_INSTALL_DIR", r"D:\AppData\OpenShorts")
+)
+ROOT = Path(
+    os.environ.get("OPENSHORTS_CHECKOUT", Path(__file__).resolve().parents[1])
+).resolve()
+_default_tools = INSTALL_ROOT / "tools"
+TOOLS = Path(
+    os.environ.get(
+        "OPENSHORTS_TOOLS_DIR",
+        _default_tools if _default_tools.is_dir() else ROOT / ".local-data" / "desktop",
+    )
+)
+HOME = Path(os.environ.get("OPENSHORTS_HOME", INSTALL_ROOT / "data"))
 PG = TOOLS / "node_modules/@embedded-postgres/windows-x64/native/bin"
 PORT = 15432
 

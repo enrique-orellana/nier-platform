@@ -58,6 +58,7 @@ export default function ResultCard({
   clipDeleteSaving = false,
   editorOpen = false,
   editorVersionId = null,
+  timelineEditorLabel = "Edit Timeline",
   onEditorOpen,
   onEditorClose,
   onEditorVersionChange,
@@ -253,6 +254,14 @@ export default function ResultCard({
     persistedVideoUrl || originalVideoUrl || masterVideoUrl;
   const getVideoFilename = () => getUrlFilename(getSourceVideoUrl());
   const getRendererSourceUrl = () => getSourceVideoUrl();
+  const openTimeline = () => {
+    onEditorOpen?.({
+      ...previewClip,
+      job_id: previewClip.job_id || jobId,
+      index: Number.isInteger(previewClip.index) ? previewClip.index : index,
+      video_url: originalVideoUrl || clip.video_url || masterVideoUrl,
+    });
+  };
 
   const applyRenderedVideoUrl = (nextUrl, { persist = false } = {}) => {
     if (persist) {
@@ -812,12 +821,12 @@ export default function ResultCard({
             size="sm"
             type="button"
             onClick={() =>
-              onEditorOpen ? onEditorOpen() : setShowControlsModal(true)
+              onEditorOpen ? openTimeline() : setShowControlsModal(true)
             }
             className="flex-1"
           >
             <Clock3 className="size-4 shrink-0" />
-            <span>Edit Timeline</span>
+            <span>{timelineEditorLabel}</span>
           </Button>
           <Button
             variant="outline"
@@ -868,7 +877,8 @@ export default function ResultCard({
         isTranslating={isTranslating}
         setShowModal={setShowModal}
         editError={editError}
-        onEditorOpen={onEditorOpen}
+        onOpenTimeline={onEditorOpen ? openTimeline : undefined}
+        timelineEditorLabel={timelineEditorLabel}
         setShowClipEditor={setShowClipEditor}
         handleDownload={handleDownload}
         cleanClipUrl={cleanClipUrl}

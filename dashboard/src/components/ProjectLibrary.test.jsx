@@ -347,6 +347,141 @@ describe("ProjectLibrary", () => {
     expect(onOpenEditor).toHaveBeenCalledWith("job-editor", 0, null);
   });
 
+  it("passes the selected clip to HyperFrames in desktop mode", async () => {
+    const onOpenEditor = vi.fn();
+    const clip = {
+      index: 0,
+      title: "Clip 1",
+      start: 0,
+      end: 10,
+      video_url: "/videos/job-editor/clip-0.mp4",
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url) => {
+        if (String(url).includes("/api/projects/history")) {
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({
+              projects: [
+                {
+                  job_id: "job-editor",
+                  title: "Editor project",
+                  clips: [clip],
+                  clip_count: 1,
+                },
+              ],
+            }),
+          });
+        }
+        if (String(url).includes("/api/projects/job-editor/statuses")) {
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({ clips: {} }),
+          });
+        }
+        if (String(url).includes("/api/projects/clips/job-editor")) {
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({ clips: [clip] }),
+          });
+        }
+        return Promise.resolve({ ok: true, json: async () => ({}) });
+      }),
+    );
+
+    render(
+      <ProjectLibrary
+        projectId="job-editor"
+        nativeEditor
+        onOpenEditor={onOpenEditor}
+      />,
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Edit in HyperFrames" }),
+    );
+
+    expect(onOpenEditor).toHaveBeenCalledWith(
+      "job-editor",
+      0,
+      null,
+      expect.objectContaining({
+        title: "Clip 1",
+        video_url: "/videos/job-editor/clip-0.mp4",
+      }),
+    );
+  });
+
+  it("preserves a deferred clip range when opening it in HyperFrames", async () => {
+    const onOpenEditor = vi.fn();
+    const clip = {
+      index: 2,
+      title: "Clip 3",
+      start: 5,
+      end: 14,
+      source_video_url: "/api/storage/content?key=job-editor%2Fsource.mp4",
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url) => {
+        if (String(url).includes("/api/projects/history")) {
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({
+              projects: [
+                {
+                  job_id: "job-editor",
+                  title: "Editor project",
+                  clips: [clip],
+                  clip_count: 1,
+                },
+              ],
+            }),
+          });
+        }
+        if (String(url).includes("/api/projects/job-editor/statuses")) {
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({ clips: {} }),
+          });
+        }
+        if (String(url).includes("/api/projects/clips/job-editor")) {
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({ clips: [clip] }),
+          });
+        }
+        return Promise.resolve({ ok: true, json: async () => ({}) });
+      }),
+    );
+
+    render(
+      <ProjectLibrary
+        projectId="job-editor"
+        nativeEditor
+        onOpenEditor={onOpenEditor}
+      />,
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Edit in HyperFrames" }),
+    );
+
+    expect(onOpenEditor).toHaveBeenCalledWith(
+      "job-editor",
+      2,
+      null,
+      expect.objectContaining({
+        source_preview: true,
+        job_id: "job-editor",
+        index: 2,
+        start: 5,
+        end: 14,
+      }),
+    );
+  });
+
   it("rehydrates an active clip render after mounting the project", async () => {
     const fetchMock = vi.fn((url) => {
       const value = String(url);

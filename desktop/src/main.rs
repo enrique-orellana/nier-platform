@@ -27,8 +27,51 @@ const ACCENT: u32 = 0xbafa82;
 const MUTED: u32 = 0xa2acb8;
 const TXT: u32 = 0xf3f6fa;
 
+fn install_root() -> PathBuf {
+    env::current_exe()
+        .ok()
+        .and_then(|path| path.parent().map(PathBuf::from))
+        .unwrap_or_default()
+}
+
+fn data_root() -> PathBuf {
+    env::var_os("OPENSHORTS_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| install_root().join("data"))
+}
+
+fn tools_root() -> PathBuf {
+    if let Some(path) = env::var_os("OPENSHORTS_TOOLS_DIR") {
+        return PathBuf::from(path);
+    }
+    let installed = install_root().join("tools");
+    if installed.is_dir() {
+        installed
+    } else {
+        install_root()
+    }
+}
+
+fn checkout_root() -> PathBuf {
+    if let Some(path) = env::var_os("OPENSHORTS_CHECKOUT") {
+        return PathBuf::from(path);
+    }
+    if let Ok(path) = std::fs::read_to_string(install_root().join("checkout.txt")) {
+        let path = PathBuf::from(path.trim());
+        if path.is_dir() {
+            return path;
+        }
+    }
+    let tools = tools_root();
+    tools
+        .parent()
+        .and_then(|path| path.parent())
+        .map(PathBuf::from)
+        .unwrap_or_else(install_root)
+}
+
 fn logs() -> PathBuf {
-    PathBuf::from(env::var_os("LOCALAPPDATA").unwrap()).join("OpenShorts")
+    data_root()
 }
 
 fn open_editor(marker: &str) -> bool {
@@ -82,13 +125,18 @@ impl Panel {
     }
 
     fn launch(&mut self) -> io::Result<()> {
-        // The installed binary lives in <checkout>/.local-data/desktop.
-        let tools = env::current_exe()?.parent().unwrap().to_path_buf();
-        let root = tools.parent().and_then(|p| p.parent()).unwrap();
+        let install = install_root();
+        let tools = tools_root();
+        let root = checkout_root();
+        let data = data_root();
         std::fs::create_dir_all(logs())?;
         let mut process = Command::new(tools.join("runtime/Scripts/python.exe"))
             .args(["-u", "desktop/supervisor.py", "--desktop"])
-            .current_dir(root)
+            .current_dir(&root)
+            .env("OPENSHORTS_INSTALL_DIR", &install)
+            .env("OPENSHORTS_TOOLS_DIR", &tools)
+            .env("OPENSHORTS_HOME", &data)
+            .env("OPENSHORTS_CHECKOUT", &root)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(

@@ -1,22 +1,27 @@
 import { desktop } from "./desktop";
 
-const TAB_PATHS = {
+const getTabPaths = (isDesktop) => ({
   dashboard: "/",
   "ai-agent": "/ai-agent",
-  editor: "/editor",
+  ...(isDesktop ? { hyperframes: "/hyperframes" } : { editor: "/editor" }),
   projects: "/projects",
   performance: "/performance",
-  ...(desktop ? { services: "/services", hyperframes: "/hyperframes" } : {}),
+  ...(isDesktop ? { services: "/services" } : {}),
   settings: "/settings",
+});
+
+export const getPathForTab = (tab, isDesktop = desktop) => {
+  if (isDesktop && tab === "editor") return "/hyperframes";
+  const paths = getTabPaths(isDesktop);
+  return paths[tab] || paths.dashboard;
 };
 
-export const getPathForTab = (tab) => TAB_PATHS[tab] || TAB_PATHS.dashboard;
-
-export const getTabFromPath = (pathname) => {
+export const getTabFromPath = (pathname, isDesktop = desktop) => {
   const normalizedPath = pathname.replace(/\/$/, "") || "/";
+  if (isDesktop && normalizedPath === "/editor") return "hyperframes";
   if (normalizedPath === "/projects" || normalizedPath.startsWith("/projects/"))
     return "projects";
-  const entry = Object.entries(TAB_PATHS).find(
+  const entry = Object.entries(getTabPaths(isDesktop)).find(
     ([, path]) => path === normalizedPath,
   );
   return entry?.[0] || "dashboard";
@@ -30,22 +35,29 @@ export const buildEditorPath = (projectId, clipIndex, versionId = null) => {
   return versionId ? `${path}?version=${encodeURIComponent(versionId)}` : path;
 };
 
-export const parseRoute = (input = window.location.href) => {
+export const parseRoute = (
+  input = window.location.href,
+  isDesktop = desktop,
+) => {
   const url = new URL(input, window.location.origin);
   const segments = url.pathname.split("/").filter(Boolean);
   const isProjectsRoute = segments[0] === "projects";
   const isEditorRoute =
-    isProjectsRoute && segments[2] === "clips" && segments[4] === "editor";
+    !isDesktop &&
+    isProjectsRoute &&
+    segments[2] === "clips" &&
+    segments[4] === "editor";
   const hasProjectId = isProjectsRoute && segments.length >= 2;
 
   return {
-    tab: getTabFromPath(url.pathname),
+    tab: getTabFromPath(url.pathname, isDesktop),
     projectId: hasProjectId ? decodeURIComponent(segments[1]) : null,
     clipIndex:
       isEditorRoute && /^\d+$/.test(segments[3]) ? Number(segments[3]) : null,
     editor: isEditorRoute,
     versionId: isEditorRoute ? url.searchParams.get("version") : null,
     fullVideoEditor:
+      !isDesktop &&
       hasProjectId &&
       !isEditorRoute &&
       url.searchParams.get("fullVideoEditor") === "1",

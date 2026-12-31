@@ -29,6 +29,8 @@ export default function CardActions({
   isTranslating,
   setShowModal,
   editError,
+  onOpenTimeline,
+  timelineEditorLabel = "Edit Timeline",
   setShowClipEditor,
   handleDownload,
   cleanClipUrl,
@@ -56,11 +58,13 @@ export default function CardActions({
         variant="secondary"
         size="sm"
         type="button"
-        onClick={() => setShowClipEditor(true)}
+        onClick={() =>
+          onOpenTimeline ? onOpenTimeline() : setShowClipEditor(true)
+        }
         className="w-full"
       >
         <Clock3 className="size-4" />
-        <span>Edit Timeline</span>
+        <span>{timelineEditorLabel}</span>
       </Button>
 
       {/* AI Studio & Enhancement Tools Grid */}
