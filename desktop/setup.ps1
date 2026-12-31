@@ -39,7 +39,7 @@ $runtime = "$tools\runtime\Scripts\python.exe"
 if (!(Test-Path $runtime)) {
     Invoke-DesktopBuildStep python @('-m','venv','--system-site-packages',"$tools\runtime")
 }
-Invoke-DesktopBuildStep uv @('pip','install','--python',$runtime,'psycopg[binary]==3.3.2','pywin32==312','python-dotenv','yt-dlp','beautifulsoup4==4.14.3')
+Invoke-DesktopBuildStep uv @('pip','install','--python',$runtime,'psycopg[binary]==3.3.2','pywin32==312','psutil==7.2.2','python-dotenv','yt-dlp','beautifulsoup4==4.14.3')
 & $runtime -c 'import cv2, torch, ultralytics, google.genai, scenedetect, boto3, pilmoji, httpx, bs4, filelock'
 if ($LASTEXITCODE -ne 0) {
     Invoke-DesktopBuildStep uv @('pip','install','--python',$runtime,'-r','requirements.txt','torch','torchvision')

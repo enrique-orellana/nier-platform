@@ -1,9 +1,12 @@
+import { desktop } from "./desktop";
+
 const TAB_PATHS = {
   dashboard: "/",
   "ai-agent": "/ai-agent",
   editor: "/editor",
   projects: "/projects",
   performance: "/performance",
+  ...(desktop ? { services: "/services" } : {}),
   settings: "/settings",
 };
 

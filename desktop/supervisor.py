@@ -1,4 +1,4 @@
-"""One supervisor process per desktop session. Close stdin to stop the session."""
+"""One supervisor per session, owned by the launcher until the editor window opens."""
 
 import json
 import os
@@ -12,11 +12,15 @@ import urllib.request
 import uuid
 import winreg
 
+import psutil
 import win32api
+import win32gui
 import win32job
+import win32process
 from dotenv import dotenv_values
 
 from database import Database, HOME, ROOT, TOOLS, check_port, media_root
+from models import Worker, audio_limit, audio_worker, serve
 
 EDITOR, RENDER, AUDIO, OLLAMA = 18575, 13101, 18100, 11434
 LOOPBACK = "http://127.0.0.1:"
@@ -54,7 +58,7 @@ def settings():
     values.setdefault("AUDIO_EVENT_PROVIDER", "openshorts-events-v1")
     values.setdefault("AUDIO_EVENT_MODEL", "yamnet")
     values.setdefault("AUDIO_EVENT_DETECTOR", "yamnet")
-    values.setdefault("AUDIO_EVENT_MAX_UPLOAD_BYTES", "26214400")
+    values["AUDIO_EVENT_MAX_UPLOAD_BYTES"] = str(audio_limit(values.get("AUDIO_EVENT_MAX_UPLOAD_BYTES")))
     values.setdefault("YAMNET_MODEL_URL", "https://tfhub.dev/google/yamnet/1")
     values.setdefault("YAMNET_EVENT_MIN_CONFIDENCE", "0.4")
     for key, host in [("AI_TRANSCRIPTION_BASE_URL", "speaches"), ("AUDIO_EVENT_BASE_URL", "local-audio-events")]:
@@ -88,7 +92,31 @@ def ollama_env(values):
     env = {k: v for k, v in values.items() if k.startswith(("OLLAMA_", "GGML_"))}
     env["OLLAMA_MODELS"] = env.get("OLLAMA_MODELS") or ollama_models()
     env["OLLAMA_HOST"] = f"127.0.0.1:{OLLAMA}"
+    env.setdefault("OLLAMA_KEEP_ALIVE", "60s")
     return env
+
+
+def window_owner(hwnd):
+    try:
+        return win32process.GetWindowThreadProcessId(hwnd) if win32gui.IsWindow(hwnd) else None
+    except win32gui.error:
+        return None
+
+
+def find_window(marker):
+    # Identify only the new app window, even if Brave reuses an existing process.
+    matches = []
+    def visit(hwnd, _):
+        try:
+            if (win32gui.GetClassName(hwnd) == "Chrome_WidgetWin_1"
+                    and marker in win32gui.GetWindowText(hwnd)):
+                owner = window_owner(hwnd)
+                if owner and psutil.Process(owner[1]).name().lower() == "brave.exe":
+                    matches.append((hwnd, owner))
+        except (win32gui.error, psutil.Error):
+            pass
+    win32gui.EnumWindows(visit, None)
+    return matches[0] if matches else None
 
 
 def renderer_env(values, media):
@@ -122,6 +150,9 @@ class Session:
         self.db = Database()
         self.processes = {}
         self.stop = threading.Event()
+        self.attached = threading.Event()
+        self.gateway = None
+        self.workers = {}
         self.stage = "Database"
 
     def launch(self, name, args, env, cwd):
@@ -133,6 +164,10 @@ class Session:
                 env={**os.environ, "OPENSHORTS_DESKTOP": "1", "PYTHONUTF8": "1", **env},
                 creationflags=subprocess.CREATE_NO_WINDOW,
             )
+
+    def required_status(self):
+        return dict(database=(self.db.dir / "postmaster.pid").exists(),
+                    editor=healthy(EDITOR, "/ready"), renderer=healthy(RENDER, "/health"))
 
     def run(self):
         media = media_root()
@@ -148,20 +183,30 @@ class Session:
         status("Database", "Ready")
         if self.stop.is_set():
             return
-        self.stage = "Ollama"
-        if healthy(OLLAMA, "/api/tags"):
-            status("Ollama", "External")
-        else:
-            check_port(OLLAMA)
-            self.launch("Ollama", ["ollama.exe", "serve"], ollama_env(values), media)
+        self.stage = "Audio"
         audio = {k: v for k, v in values.items() if k.startswith(("YAMNET_", "SPEACHES_", "AUDIO_EVENT_"))
                  and not k.endswith(("_KEY", "_BASE_URL"))}
         audio.update(AI_TRANSCRIPTION_MODEL=values["AI_TRANSCRIPTION_MODEL"],
                      DISCOVERY_WHISPER_MODEL=values.get("DISCOVERY_WHISPER_MODEL", ""),
                      TFHUB_CACHE_DIR=str(models / "events"), HF_HUB_CACHE=str(models / "speech"),
                      TF_NUM_INTRAOP_THREADS=values.get("YAMNET_CPU_THREADS", "1"), TF_NUM_INTEROP_THREADS="1")
-        self.launch("Audio", [TOOLS / "audio/Scripts/python.exe", "-m", "uvicorn",
-                    "desktop.audio:app", "--host", "127.0.0.1", "--port", str(AUDIO)], audio, ROOT)
+        self.workers = {
+            "whisper": audio_worker("whisper", AUDIO + 1, audio, healthy),
+            "yamnet": audio_worker("yamnet", AUDIO + 2, audio, healthy),
+            "ollama": Worker("ollama", OLLAMA, ["ollama.exe", "serve"],
+                             ollama_env(values), media, healthy),
+        }
+        self.gateway = serve(AUDIO, self.workers, int(values["AUDIO_EVENT_MAX_UPLOAD_BYTES"]),
+                             self.attached, self.required_status)
+        status("Audio", "Ready")
+        # Optional workers must not delay or prevent access to the editor.
+        def start_ollama():
+            try:
+                self.workers["ollama"].start()
+            except Exception:
+                # The Services tab shows a retry action for this worker.
+                pass
+        threading.Thread(target=start_ollama, daemon=True).start()
         self.stage = "Renderer"
         self.launch("Renderer", ["node.exe", "dist/server.js"], renderer_env(values, media), ROOT / "render-service")
         self.stage = "Editor"
@@ -174,8 +219,7 @@ class Session:
         if not (TOOLS / "web/index.html").is_file():
             raise FileNotFoundError("Editor assets")
         self.launch("Editor", [TOOLS / "api.exe"], values, media)
-        checks = {"Editor": (EDITOR, "/ready"), "Renderer": (RENDER, "/health"),
-                  "Audio": (AUDIO, "/health"), "Ollama": (OLLAMA, "/api/tags")}
+        checks = {"Editor": (EDITOR, "/ready"), "Renderer": (RENDER, "/health")}
         pending = set(self.processes)
         deadline = time.monotonic() + 180
         while not self.stop.wait(0.35):
@@ -194,7 +238,25 @@ class Session:
         if self.stop.is_set():
             return
         status("Session", "Ready")
-        while not self.stop.wait(2):
+        window = None
+        if "--desktop" in sys.argv:
+            self.stage = "Window"
+            marker = uuid.uuid4().hex
+            status("Window", marker)
+            deadline = time.monotonic() + 45
+            while not self.stop.wait(.15):
+                window = find_window(marker)
+                if window:
+                    self.attached.set()
+                    status("Window", "Attached")
+                    break
+                if time.monotonic() > deadline:
+                    raise TimeoutError("Brave did not open the editor")
+        while not self.stop.wait(.75):
+            if window and window_owner(window[0]) != window[1]:
+                break
+            for worker in self.workers.values():
+                worker.tick()
             for name, proc in self.processes.items():
                 self.stage = name
                 if proc.poll() is not None:
@@ -204,6 +266,9 @@ class Session:
                 raise RuntimeError("exited")
 
     def shutdown(self):
+        if self.gateway:
+            self.gateway.shutdown()
+            self.gateway.server_close()
         for name in ("Editor", "Renderer"):
             proc = self.processes.get(name)
             if proc and proc.poll() is None:
@@ -223,7 +288,8 @@ def main():
         try:
             os.read(sys.stdin.fileno(), 1)
         finally:
-            session.stop.set()
+            if not session.attached.is_set():
+                session.stop.set()
     threading.Thread(target=monitor, daemon=True).start()
     try:
         session.run()

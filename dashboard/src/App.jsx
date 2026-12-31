@@ -10,6 +10,7 @@ import {
   ChevronDown,
   Check,
   Activity,
+  Cpu,
   LayoutDashboard,
   Settings,
   PlusCircle,
@@ -36,6 +37,8 @@ import ProcessingAnimation from "./components/ProcessingAnimation";
 import ProjectLibrary from "./components/ProjectLibrary";
 import ScheduleWeekModal from "./components/ScheduleWeekModal";
 import AudioSettingsPanel from "./components/AudioSettingsPanel";
+import DesktopServices from "./components/DesktopServices";
+import { desktop } from "./desktop";
 import AISettingsPanel from "./components/AISettingsPanel";
 import AIAgentPage from "./components/AIAgentPage";
 import LocalEditorTab from "./components/local-editor/LocalEditorTab";
@@ -1621,6 +1624,9 @@ function App() {
                 icon={Activity}
                 label="Performance"
               />
+              {desktop && (
+                <NavItem tabKey="services" icon={Cpu} label="Services" />
+              )}
               <NavItem tabKey="settings" icon={Settings} label="Settings" />
             </SidebarMenu>
           </SidebarGroup>
@@ -1711,6 +1717,7 @@ function App() {
               )}
 
               {needsAiConnection &&
+                activeTab !== "services" &&
                 !(
                   cloudConfig?.nextcloud &&
                   activeTab === "dashboard" &&
@@ -1735,6 +1742,7 @@ function App() {
         {/* Persistent Missing Keys Banner — visible on every screen */}
         {needsAiConnection &&
           activeTab !== "settings" &&
+          activeTab !== "services" &&
           !(cloudConfig?.nextcloud && activeTab === "dashboard") && (
             <div className="mx-6 mt-3 p-3 bg-amber-500/10 border border-amber-500/30 rounded-xl flex items-center justify-between gap-4 shrink-0 animate-[fadeIn_0.3s_ease-out]">
               <div className="flex items-center gap-3 text-sm text-amber-200">
@@ -1784,6 +1792,9 @@ function App() {
 
         {/* Main Workspace */}
         <div className="flex-1 overflow-hidden relative">
+          {desktop && activeTab === "services" && (
+            <DesktopServices onOllamaChange={refreshOllamaModels} />
+          )}
           {activeTab === "performance" && (
             <React.Suspense
               fallback={

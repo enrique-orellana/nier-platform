@@ -9,7 +9,9 @@ import sys
 import threading
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+from urllib.error import HTTPError
+from urllib.request import Request
 from urllib.request import urlopen
 
 import win32api
@@ -19,6 +21,7 @@ from win32com.client import Dispatch
 
 from supervisor import AUDIO, EDITOR, OLLAMA, RENDER, ROOT, healthy, ollama_env
 from database import PORT, TOOLS, check_port
+from models import Busy, EDITOR_ORIGIN, Worker, audio_limit, audio_worker, serve
 
 
 class LauncherIconTests(unittest.TestCase):
@@ -60,6 +63,95 @@ class OllamaSettingsTests(unittest.TestCase):
     def test_missing_or_empty_folder_uses_windows_default(self, fallback):
         for config in ({}, {"OLLAMA_MODELS": ""}):
             self.assertEqual(ollama_env(config)["OLLAMA_MODELS"], "C:/Default")
+
+
+class ModelTests(unittest.TestCase):
+    def test_idle_shutdown_retries_after_wait_timeout(self):
+        worker = Worker("yamnet", 18102, [], {}, ROOT, healthy, ttl=0)
+        proc = worker.process = Mock()
+        job = worker.job = Mock()
+        proc.poll.return_value = None
+        proc.wait.side_effect = [subprocess.TimeoutExpired("test", 5), 0]
+        worker.tick()
+        self.assertEqual(worker.state, "stopping")
+        self.assertIs(worker.process, proc)
+        with self.assertRaises(Busy):
+            worker.start()
+        worker.tick()
+        self.assertIsNone(worker.process)
+        self.assertEqual(worker.state, "off")
+        job.Close.assert_called_once()
+
+    def test_bad_optional_settings_have_safe_defaults(self):
+        key = "AUDIO_EVENT_MODEL_IDLE_TTL_SECONDS"
+        for value in ("", "bad", "nan", "-1", "inf"):
+            with self.subTest(value=value):
+                worker = audio_worker("yamnet", 18102, {key: value}, healthy)
+                self.assertEqual(worker.ttl, 60)
+                self.assertEqual(float(worker.env[key]), 60)
+                self.assertEqual(audio_limit(value), 26214400)
+        self.assertEqual(audio_limit("1024"), 1024)
+
+    def test_idle_deadline_starts_after_last_request_and_busy_stop_is_rejected(self):
+        worker = Worker("whisper", 18101, [], {}, ROOT, healthy, ttl=60)
+        worker.process = Mock()
+        worker.process.poll.return_value = None
+        worker.job = Mock()
+        with patch("models.time.monotonic", return_value=100) as now:
+            with worker.use():
+                with worker.use():
+                    now.return_value = 200
+                    worker.tick()
+                    with self.assertRaises(Busy):
+                        worker.stop()
+                now.return_value = 300
+                worker.tick()
+                worker.process.kill.assert_not_called()
+            now.return_value = 359
+            worker.tick()
+            worker.process.kill.assert_not_called()
+            now.return_value = 360
+            worker.tick()
+            self.assertIsNone(worker.process)
+            self.assertEqual(worker.state, "off")
+
+    def test_external_ollama_is_never_owned(self):
+        worker = Worker("ollama", OLLAMA, [], {}, ROOT, lambda *_: True)
+        with patch("models.subprocess.Popen") as launch:
+            worker.start()
+            self.assertEqual(worker.info()["state"], "external")
+            with self.assertRaises(Busy):
+                worker.stop()
+            launch.assert_not_called()
+
+    def test_gateway_rejects_unknown_services_foreign_origins_and_oversized_audio(self):
+        worker = Mock()
+        server = serve(0, {"whisper": worker}, 128, threading.Event(), dict)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        headers = {"Origin": EDITOR_ORIGIN, "X-OpenShorts": "desktop"}
+        cases = [
+            ("/services/whisper/stop", {"Origin": EDITOR_ORIGIN}, 403),
+            ("/services/whisper/stop", {**headers, "Origin": "https://example.invalid"}, 403),
+            ("/services/whisper/stop", {**headers, "Host": "example.invalid"}, 403),
+            ("/services/editor/stop", headers, 404),
+            ("/services/whisper/restart", headers, 404),
+            ("/v1/audio/transcriptions", {"Content-Length": "999999"}, 413),
+        ]
+        url = f"http://127.0.0.1:{server.server_port}"
+        for path, request_headers, expected in cases:
+            with self.subTest(path=path):
+                req = Request(url + path, headers=request_headers, method="POST")
+                with self.assertRaises(HTTPError) as error:
+                    urlopen(req, timeout=3)
+                self.assertEqual(error.exception.code, expected)
+                error.exception.close()
+        self.assertEqual(worker.mock_calls, [])
+        worker.stop.side_effect = Busy()
+        with self.assertRaises(HTTPError) as error:
+            urlopen(Request(url + "/services/whisper/stop", headers=headers, method="POST"), timeout=3)
+        self.assertEqual(error.exception.code, 409)
+        error.exception.close()
 
 
 class DesktopTests(unittest.TestCase):

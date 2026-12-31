@@ -173,6 +173,8 @@ func (s *Server) discoverOllama(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"available": false, "models": []any{}, "visionModels": []any{}, "error": "Unable to check the local Ollama service."})
 		return
 	}
+	// This is a one-shot client. An idle socket would mark desktop Ollama as busy.
+	upstream.Close = true
 	response, err := client.Do(upstream)
 	if err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{"available": false, "models": []any{}, "visionModels": []any{}, "error": "Unable to reach the local Ollama service."})

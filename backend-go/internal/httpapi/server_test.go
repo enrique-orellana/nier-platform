@@ -1182,6 +1182,9 @@ func TestLMStudioDiscoveryReturnsNormalizedModels(t *testing.T) {
 
 func TestOllamaDiscoveryReturnsInstalledVisionModelsWithoutInference(t *testing.T) {
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !r.Close {
+			t.Error("discovery must not hold an idle connection to Ollama")
+		}
 		if r.Method != http.MethodGet || r.URL.Path != "/api/tags" {
 			t.Fatalf("unexpected Ollama request: %s %s", r.Method, r.URL.Path)
 		}

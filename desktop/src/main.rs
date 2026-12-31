@@ -17,12 +17,11 @@ use std::{
     time::Duration,
 };
 
-const SERVICES: [(&str, &str); 5] = [
+const SERVICES: [(&str, &str); 4] = [
     ("Database", "PostgreSQL"),
     ("Editor", "Editor and API"),
     ("Renderer", "Remotion"),
-    ("Audio", "Whisper and YAMNet"),
-    ("Ollama", "Ollama"),
+    ("Audio", "Model controls"),
 ];
 const ACCENT: u32 = 0xbafa82;
 const MUTED: u32 = 0xa2acb8;
@@ -32,13 +31,13 @@ fn logs() -> PathBuf {
     PathBuf::from(env::var_os("LOCALAPPDATA").unwrap()).join("OpenShorts")
 }
 
-fn open_editor() -> bool {
+fn open_editor(marker: &str) -> bool {
     for base in ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"] {
         if let Some(dir) = env::var_os(base) {
             let path = PathBuf::from(dir).join("BraveSoftware/Brave-Browser/Application/brave.exe");
             if path.exists() {
                 return Command::new(path)
-                    .arg("--app=http://localhost:18575/")
+                    .arg(format!("--app=http://localhost:18575/#desktop-{marker}"))
                     .spawn()
                     .is_ok();
             }
@@ -51,7 +50,7 @@ struct Panel {
     logo: Arc<Image>,
     process: Option<Child>,
     events: Option<Receiver<[String; 2]>>,
-    states: [String; 5],
+    states: [String; SERVICES.len()],
     phase: &'static str,
     message: String,
 }
@@ -88,7 +87,7 @@ impl Panel {
         let root = tools.parent().and_then(|p| p.parent()).unwrap();
         std::fs::create_dir_all(logs())?;
         let mut process = Command::new(tools.join("runtime/Scripts/python.exe"))
-            .args(["-u", "desktop/supervisor.py"])
+            .args(["-u", "desktop/supervisor.py", "--desktop"])
             .current_dir(root)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -130,20 +129,6 @@ impl Panel {
         }
     }
 
-    fn stop(&mut self) {
-        if let Some(p) = &mut self.process {
-            self.phase = "Stopping";
-            self.message = "Closing services and saving the database…".into();
-            drop(p.stdin.take());
-        }
-    }
-
-    fn open(&mut self) {
-        if !open_editor() {
-            self.message = "Open http://localhost:18575 in Brave.".into();
-        }
-    }
-
     fn poll(&mut self, cx: &mut Context<Self>) {
         let Some(events) = self.events.as_ref() else {
             return;
@@ -156,15 +141,26 @@ impl Panel {
                     self.message = format!("{} · {}. Check the logs.", SERVICES[i].1, state);
                 }
                 self.states[i] = state;
-            } else if name == "Session" && state == "Ready" && self.phase == "Starting" {
-                self.phase = "Running";
-                self.message = "Finish active jobs before stopping services.".into();
-                self.open();
+            } else if name == "Window" {
+                if state == "Attached" {
+                    // The supervisor now watches the editor window instead of stdin.
+                    cx.quit();
+                    return;
+                }
+                if state.len() == 32 && open_editor(&state) {
+                    self.message = "Opening the editor…".into();
+                } else {
+                    self.phase = "Unable to start";
+                    self.message = "Check your Brave installation and try again.".into();
+                    if let Some(child) = &mut self.process {
+                        drop(child.stdin.take());
+                    }
+                }
             }
             cx.notify();
         }
         if let Some(child) = &mut self.process {
-            if let Ok(Some(exit)) = child.try_wait() {
+            if let Ok(Some(_)) = child.try_wait() {
                 self.process = None;
                 self.events = None;
                 for status in &mut self.states {
@@ -173,13 +169,8 @@ impl Panel {
                     }
                 }
                 if self.phase != "Unable to start" {
-                    if self.phase == "Stopping" && exit.success() {
-                        self.phase = "Stopped";
-                        self.message = "Desktop services are off.".into();
-                    } else {
-                        self.phase = "Services stopped";
-                        self.message = "Check the session log before restarting.".into();
-                    }
+                    self.phase = "Services stopped";
+                    self.message = "Check the session log before restarting.".into();
                 }
                 cx.notify();
             }
@@ -189,9 +180,7 @@ impl Panel {
 
 impl Render for Panel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let running = self.phase == "Running";
         let active = self.process.is_some();
-        let busy = self.phase == "Stopping";
         let button = |label: &'static str, primary: bool| {
             div()
                 .id(label)
@@ -235,7 +224,7 @@ impl Render for Panel {
                     .child(
                         div()
                             .text_size(px(14.))
-                            .text_color(rgb(if running { ACCENT } else { MUTED }))
+                            .text_color(rgb(MUTED))
                             .child(self.phase),
                     ),
             )
@@ -281,23 +270,10 @@ impl Render for Panel {
                         let _ = Command::new("explorer.exe").arg(logs()).spawn();
                     }))
                     .child(div().flex_1())
-                    .when(!busy, |v| {
-                        v.child(
-                            button(if active { "Stop all" } else { "Start all" }, !active)
-                                .on_click(cx.listener(|panel, _, _, cx| {
-                                    if panel.process.is_some() {
-                                        panel.stop();
-                                    } else {
-                                        panel.start();
-                                    }
-                                    cx.notify();
-                                })),
-                        )
-                    })
-                    .when(running, |v| {
-                        v.child(button("Open editor", true).on_click(cx.listener(
+                    .when(!active, |v| {
+                        v.child(button("Try again", true).on_click(cx.listener(
                             |panel, _, _, cx| {
-                                panel.open();
+                                panel.start();
                                 cx.notify();
                             },
                         )))
