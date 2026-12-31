@@ -13,7 +13,7 @@ The highlight check found no mismatches across 120 frames. Mean full-frame SSIM 
 Use an existing OpenShorts Windows desktop setup with the built render service, its Python environment (including NumPy, psutil and pywin32), Node 24, Brave and FFmpeg with drawtext, libx264 and AMF. Leave loopback port 19311 free. From the repository root in PowerShell, run
 
 ```powershell
-npm ci --prefix experiments/hyperframes --ignore-scripts --no-audit --no-fund
+bun install --cwd experiments/hyperframes --frozen-lockfile --ignore-scripts
 $python = ".local-data/desktop/runtime/Scripts/python.exe"
 & $python -m unittest discover -s experiments/hyperframes
 & $python experiments/hyperframes/pilot.py

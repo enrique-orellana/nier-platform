@@ -317,7 +317,10 @@ describe("manifestToVersionRenderProps", () => {
   it("adds source dimensions to selected streamer regions", () => {
     const props = manifestToVersionRenderProps(
       {
-        timeline: { source_asset_id: "master", source_video_url: "/videos/master.mp4" },
+        timeline: {
+          source_asset_id: "master",
+          source_video_url: "/videos/master.mp4",
+        },
         assets: { master: { probe: { width: 1920, height: 1080 } } },
         render_spec: {
           video_start_seconds: 0,

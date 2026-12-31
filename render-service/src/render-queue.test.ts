@@ -7,24 +7,27 @@ describe("render queue", () => {
     let active = 0;
     let maximumActive = 0;
     const resolvers: Array<() => void> = [];
-    const task = () => new Promise<void>((resolve) => {
-      active += 1;
-      maximumActive = Math.max(maximumActive, active);
-      resolvers.push(() => {
-        active -= 1;
-        resolve();
+    const task = () =>
+      new Promise<void>((resolve) => {
+        active += 1;
+        maximumActive = Math.max(maximumActive, active);
+        resolvers.push(() => {
+          active -= 1;
+          resolve();
+        });
       });
-    });
 
     queue.add(task);
     queue.add(task);
     queue.add(task);
-    while (resolvers.length < 2) await new Promise((resolve) => setTimeout(resolve, 0));
+    while (resolvers.length < 2)
+      await new Promise((resolve) => setTimeout(resolve, 0));
     expect(maximumActive).toBe(2);
     expect(resolvers).toHaveLength(2);
 
     resolvers.shift()?.();
-    while (resolvers.length < 2) await new Promise((resolve) => setTimeout(resolve, 0));
+    while (resolvers.length < 2)
+      await new Promise((resolve) => setTimeout(resolve, 0));
     expect(maximumActive).toBe(2);
     expect(resolvers).toHaveLength(2);
 

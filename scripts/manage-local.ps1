@@ -210,11 +210,11 @@ function Update-Components {
     }
 
     if (Uses-NativeRenderer) {
-        Require-Command "npm"
+        Require-Command "bun"
         Require-Command "go.exe"
         Push-Location (Join-Path $repoRoot "render-service")
         try {
-            npm run build
+            bun run build
             if ($LASTEXITCODE -ne 0) {
                 throw "Render-service TypeScript build failed."
             }

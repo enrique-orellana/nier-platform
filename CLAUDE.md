@@ -21,10 +21,10 @@ docker compose up --build   # Build and run full stack
 
 ```bash
 cd dashboard
-npm install
-npm run dev       # Dev server with HMR (port 5173)
-npm run build     # Production build
-npm run lint      # ESLint (strict, --max-warnings 0)
+bun install --frozen-lockfile --ignore-scripts
+bun run dev       # Dev server with HMR (port 5173)
+bun run build     # Type check and bundle for production
+bun run lint      # Bun lint with zero warnings
 ```
 
 ### Backend Only

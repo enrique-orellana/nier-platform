@@ -905,7 +905,7 @@ describe("ShortVideo media source", () => {
   });
 
   it("registers native playback with the Remotion player", () => {
-    render(
+    const { unmount } = render(
       <ShortVideo
         videoUrl="/videos/master.mp4"
         videoStartSeconds={17}
@@ -922,6 +922,16 @@ describe("ShortVideo media source", () => {
     expect(timelineContextMock.audioAndVideoTags.current[0].play).toEqual(
       expect.any(Function),
     );
+    const sibling = { id: "other", play: vi.fn() };
+    timelineContextMock.audioAndVideoTags.current.push(sibling);
+    unmount();
+    expect(timelineContextMock.audioAndVideoTags.current).toEqual([sibling]);
+  });
+
+  it("can unmount when the player has no media registry", () => {
+    timelineContextMock.audioAndVideoTags.current = null;
+    const { unmount } = render(<ShortVideo videoUrl="/videos/clip.mp4" />);
+    expect(unmount).not.toThrow();
   });
 
   it("uses the native video for autoplay recovery", () => {

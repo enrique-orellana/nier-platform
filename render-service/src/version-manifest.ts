@@ -82,19 +82,14 @@ export function manifestToVersionRenderProps(
     activeTrack ||
     (activeSubtitleTrackId === "original" ? legacySubtitles : null);
   const activeCaptions = trackCaptions(subtitleSource);
-  const subtitleStyle =
-    subtitleSource?.style ||
-    legacySubtitles?.style ||
-    null;
+  const subtitleStyle = subtitleSource?.style || legacySubtitles?.style || null;
   const subtitles =
     subtitleSource && activeCaptions.length
       ? {
           ...(clone(legacySubtitles) || {}),
           captions: activeCaptions,
           position:
-            subtitleStyle?.position ||
-            legacySubtitles?.position ||
-            "bottom",
+            subtitleStyle?.position || legacySubtitles?.position || "bottom",
           style: subtitleStyle || undefined,
           ...(Array.isArray(subtitleSource.reactions)
             ? { reactions: clone(subtitleSource.reactions) }

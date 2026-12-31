@@ -2,7 +2,11 @@ import express from "express";
 import { v4 as uuidv4 } from "uuid";
 import { openBrowser } from "@remotion/renderer";
 import { initBundle } from "./bundle.js";
-import { closeRenderBrowser, executeRender, setRenderBrowser } from "./render-worker.js";
+import {
+  closeRenderBrowser,
+  executeRender,
+  setRenderBrowser,
+} from "./render-worker.js";
 import { buildRenderProps } from "./render-props.js";
 import type { RenderRequestProps } from "./render-props.js";
 import { renderRequestSchema } from "./render-request.js";
@@ -35,7 +39,10 @@ app.use(express.json({ limit: "10mb" }));
 
 const PORT = parseInt(process.env.PORT || "3100", 10);
 const OUTPUT_DIR = process.env.OUTPUT_DIR || "/output";
-const RENDER_MAX_CONCURRENCY = Math.max(1, parseInt(process.env.RENDER_MAX_CONCURRENCY || "1", 10));
+const RENDER_MAX_CONCURRENCY = Math.max(
+  1,
+  parseInt(process.env.RENDER_MAX_CONCURRENCY || "1", 10),
+);
 const renderQueue = new RenderQueue(RENDER_MAX_CONCURRENCY);
 let httpServer: ReturnType<typeof app.listen> | null = null;
 let isShuttingDown = false;
@@ -101,7 +108,7 @@ app.post("/render", (req, res) => {
   renderJobs.set(renderId, job);
 
   console.log(
-    `[render] Queued render ${renderId} for job=${jobId} clip=${clipIndex}`
+    `[render] Queued render ${renderId} for job=${jobId} clip=${clipIndex}`,
   );
 
   // Resolve video URL: convert frontend/backend URLs to renderer's own static server
@@ -110,24 +117,28 @@ app.post("/render", (req, res) => {
   const videoPathMatch = props.videoUrl.match(/\/videos\/([^/]+)\/(.+)$/);
   if (videoPathMatch) {
     resolvedVideoUrl = `http://localhost:${PORT}/output/${videoPathMatch[1]}/${videoPathMatch[2]}`;
-    console.log(`[render] Resolved video URL: ${props.videoUrl} -> ${resolvedVideoUrl}`);
+    console.log(
+      `[render] Resolved video URL: ${props.videoUrl} -> ${resolvedVideoUrl}`,
+    );
   }
 
   // Queue renders so one CPU-heavy job cannot starve every other request.
-  renderQueue.add(() => executeRender({
-    renderId,
-    jobId,
-    clipIndex,
+  renderQueue.add(() =>
+    executeRender({
+      renderId,
+      jobId,
+      clipIndex,
       props: buildRenderProps(props, resolvedVideoUrl),
-  }).catch((err) => {
-    console.error(`[render] Unhandled error for ${renderId}:`, err);
-    const existingJob = renderJobs.get(renderId);
-    if (existingJob) {
-      existingJob.status = "error";
-      existingJob.error =
-        err instanceof Error ? err.message : "Unknown error";
-    }
-  }));
+    }).catch((err) => {
+      console.error(`[render] Unhandled error for ${renderId}:`, err);
+      const existingJob = renderJobs.get(renderId);
+      if (existingJob) {
+        existingJob.status = "error";
+        existingJob.error =
+          err instanceof Error ? err.message : "Unknown error";
+      }
+    }),
+  );
 
   res.status(202).json({ renderId, status: "queued" });
 });
@@ -165,7 +176,9 @@ app.get("/render/:renderId", (req, res) => {
 async function shutdown(signal: string): Promise<void> {
   if (isShuttingDown) return;
   isShuttingDown = true;
-  console.log(`[render-service] Received ${signal}; waiting for queued renders.`);
+  console.log(
+    `[render-service] Received ${signal}; waiting for queued renders.`,
+  );
 
   await renderQueue.onIdle();
   await closeRenderBrowser();
@@ -206,9 +219,10 @@ async function main() {
   const listening = () => {
     console.log(`[render-service] Listening on port ${PORT}`);
   };
-  httpServer = process.env.OPENSHORTS_DESKTOP === "1"
-    ? app.listen(PORT, "127.0.0.1", listening)
-    : app.listen(PORT, listening);
+  httpServer =
+    process.env.OPENSHORTS_DESKTOP === "1"
+      ? app.listen(PORT, "127.0.0.1", listening)
+      : app.listen(PORT, listening);
 }
 
 main().catch((err) => {

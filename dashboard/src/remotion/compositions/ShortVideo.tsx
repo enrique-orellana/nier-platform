@@ -112,7 +112,7 @@ const BrowserVideo: React.FC<{
     height: number;
   }) => void;
   fps: number;
-  objectFit: string;
+  objectFit: React.CSSProperties["objectFit"];
   style?: React.CSSProperties;
   muted: boolean;
   censors?: SubtitleCensor[];
@@ -158,12 +158,12 @@ const BrowserVideo: React.FC<{
 
   useEffect(() => {
     const mediaTags = timeline.audioAndVideoTags.current;
+    if (!mediaTags) return;
     const tag = { id: videoId, play: playVideo };
     mediaTags.push(tag);
     return () => {
-      timeline.audioAndVideoTags.current = mediaTags.filter(
-        (mediaTag) => mediaTag.id !== videoId,
-      );
+      const index = mediaTags.indexOf(tag);
+      if (index >= 0) mediaTags.splice(index, 1);
     };
   }, [playVideo, timeline.audioAndVideoTags, videoId]);
 
@@ -251,6 +251,7 @@ const BrowserVideo: React.FC<{
     lastSourceKeyRef.current = sourceKey;
     lastSeekRevisionRef.current = seekRevision;
   }, [
+    audioOnly,
     frame,
     fps,
     seekRevision,

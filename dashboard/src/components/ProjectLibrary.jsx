@@ -549,7 +549,7 @@ export default function ProjectLibrary({
         setProjectClips((current) =>
           areClipListsEqual(current, clips) ? current : clips,
         );
-      } catch (e) {
+      } catch {
         if (!signal?.aborted)
           setSyncError("Could not update clips. Retrying automatically…");
       } finally {
@@ -984,7 +984,7 @@ export default function ProjectLibrary({
             : current,
         );
         timer = setTimeout(pollRediscovery, 1800);
-      } catch (error) {
+      } catch {
         if (!cancelled) timer = setTimeout(pollRediscovery, 2500);
       }
     };
@@ -1308,7 +1308,7 @@ export default function ProjectLibrary({
         }),
       );
       return savedRange;
-    } catch (error) {
+    } catch {
       return false;
     }
   };

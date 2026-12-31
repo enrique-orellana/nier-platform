@@ -36,7 +36,7 @@ export async function initBundle(): Promise<void> {
 export function getBundleLocation(): string {
   if (!bundleLocation) {
     throw new Error(
-      "Bundle not initialized. Call initBundle() before getBundleLocation()."
+      "Bundle not initialized. Call initBundle() before getBundleLocation().",
     );
   }
   return bundleLocation;

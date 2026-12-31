@@ -34,7 +34,10 @@ const numberOr = (value: unknown, fallback: number) => {
   return Number.isFinite(number) ? number : fallback;
 };
 
-const normalizeFormat = (format: unknown, fallback: LayoutFormat): LayoutFormat =>
+const normalizeFormat = (
+  format: unknown,
+  fallback: LayoutFormat,
+): LayoutFormat =>
   format === "streamer_stack" || format === "standard" ? format : fallback;
 
 const normalizeTransition = (transition: unknown): LayoutTransition =>
@@ -73,11 +76,17 @@ const segmentFraming = (
   durationSeconds?: number,
 ): Pick<
   LayoutSegment,
-  "gameplay_focus" | "gameplay_zoom" | "face_tracking_enabled" | "face_tracking_cache"
+  | "gameplay_focus"
+  | "gameplay_zoom"
+  | "face_tracking_enabled"
+  | "face_tracking_cache"
 > => {
   const framing: Pick<
     LayoutSegment,
-    "gameplay_focus" | "gameplay_zoom" | "face_tracking_enabled" | "face_tracking_cache"
+    | "gameplay_focus"
+    | "gameplay_zoom"
+    | "face_tracking_enabled"
+    | "face_tracking_cache"
   > = {};
   const focus = normalizeGameplayFocus(segment.gameplay_focus);
   const zoom = normalizeGameplayZoom(segment.gameplay_zoom);
@@ -102,9 +111,12 @@ export const normalizeLayoutSegments = (
 ): LayoutSegment[] => {
   const durationMs = Math.max(
     1,
-    Math.round((Math.max(1, Number(durationInFrames) || 1) / Number(fps || 30)) * 1000),
+    Math.round(
+      (Math.max(1, Number(durationInFrames) || 1) / Number(fps || 30)) * 1000,
+    ),
   );
-  const fallbackFormat = layout?.format === "streamer_stack" ? "streamer_stack" : "standard";
+  const fallbackFormat =
+    layout?.format === "streamer_stack" ? "streamer_stack" : "standard";
   const source = Array.isArray(layout?.segments) ? layout.segments : [];
   if (!source.length) {
     return [
@@ -127,9 +139,16 @@ export const normalizeLayoutSegments = (
       endMs: clamp(Math.round(numberOr(segment.endMs, 0)), 0, durationMs),
     }))
     .filter(({ startMs, endMs }) => endMs > startMs)
-    .sort((left, right) => left.startMs - right.startMs || left.index - right.index);
+    .sort(
+      (left, right) => left.startMs - right.startMs || left.index - right.index,
+    );
 
-  if (!candidates.length) return normalizeLayoutSegments({ format: fallbackFormat }, durationInFrames, fps);
+  if (!candidates.length)
+    return normalizeLayoutSegments(
+      { format: fallbackFormat },
+      durationInFrames,
+      fps,
+    );
 
   const usedIds = new Set<string>();
   let cursor = 0;
@@ -138,7 +157,10 @@ export const normalizeLayoutSegments = (
     if (cursor >= durationMs) return;
     const nextEnd = Math.min(durationMs, Math.max(cursor, endMs));
     if (nextEnd <= cursor) return;
-    let id = typeof segment.id === "string" && segment.id ? segment.id : `layout-${index + 1}`;
+    let id =
+      typeof segment.id === "string" && segment.id
+        ? segment.id
+        : `layout-${index + 1}`;
     let suffix = 2;
     while (usedIds.has(id)) id = `${id}-${suffix++}`;
     usedIds.add(id);
@@ -160,7 +182,12 @@ export const normalizeLayoutSegments = (
     cursor = nextEnd;
   });
 
-  if (!normalized.length) return normalizeLayoutSegments({ format: fallbackFormat }, durationInFrames, fps);
+  if (!normalized.length)
+    return normalizeLayoutSegments(
+      { format: fallbackFormat },
+      durationInFrames,
+      fps,
+    );
   if (normalized[normalized.length - 1].endMs < durationMs) {
     const last = normalized[normalized.length - 1];
     normalized[normalized.length - 1] = {
@@ -183,7 +210,7 @@ export const resolveLayoutAtFrame = (
   fps: number,
 ): ResolvedLayout => {
   const segments = normalizeLayoutSegments(layout, durationInFrames, fps);
-  const timeMs = Math.max(0, (Number(frame) || 0) / Number(fps || 30) * 1000);
+  const timeMs = Math.max(0, ((Number(frame) || 0) / Number(fps || 30)) * 1000);
   let activeIndex = segments.findIndex(
     (segment) => timeMs >= segment.startMs && timeMs < segment.endMs,
   );
@@ -197,8 +224,7 @@ export const resolveLayoutAtFrame = (
       : null;
   const transitionProgress = previous
     ? clamp(
-        (timeMs - active.startMs) /
-          Math.max(1, active.transitionDurationMs),
+        (timeMs - active.startMs) / Math.max(1, active.transitionDurationMs),
         0,
         1,
       )

@@ -15,13 +15,20 @@ vi.mock("./master-policy.js", () => ({
 }));
 vi.mock("./hardware-acceleration.js", () => ({
   createAmfFfmpegOverride: vi.fn(),
-  resolveRenderAcceleration: vi.fn(async () => ({ mode: "cpu", reason: "test" })),
+  resolveRenderAcceleration: vi.fn(async () => ({
+    mode: "cpu",
+    reason: "test",
+  })),
 }));
-vi.mock("./output-validation.js", () => ({ validateOutputFile: vi.fn(async () => undefined) }));
+vi.mock("./output-validation.js", () => ({
+  validateOutputFile: vi.fn(async () => undefined),
+}));
 vi.mock("./composition.js", () => ({
   applyRequestedCompositionMetadata: vi.fn((composition) => composition),
 }));
-vi.mock("./version-render.js", () => ({ outputFileNameForVersion: vi.fn(() => "render.mp4") }));
+vi.mock("./version-render.js", () => ({
+  outputFileNameForVersion: vi.fn(() => "render.mp4"),
+}));
 vi.mock("./output-normalization.js", () => ({
   needsOutputNormalization: vi.fn(async () => false),
   normalizeOutputFile: vi.fn(async () => undefined),
@@ -30,10 +37,13 @@ vi.mock("./source-proxy.js", () => ({
   prepareRangeProxy: vi.fn(async () => ({
     videoUrl: "http://renderer/output/source.mp4",
     videoStartSeconds: 0,
-    standardBackgroundVideoUrl: "http://renderer/output/job-3/render-cache/background.mp4",
+    standardBackgroundVideoUrl:
+      "http://renderer/output/job-3/render-cache/background.mp4",
   })),
 }));
-vi.mock("./progress.js", () => ({ shouldLogRenderProgress: vi.fn(() => false) }));
+vi.mock("./progress.js", () => ({
+  shouldLogRenderProgress: vi.fn(() => false),
+}));
 vi.mock("./render-concurrency.js", () => ({
   resolveRenderConcurrency: vi.fn(() => 1),
   selectRenderConcurrency: vi.fn(() => 1),
@@ -102,15 +112,20 @@ describe("executeRender browser lifecycle", () => {
         body: expect.stringContaining('"render_id":"render-1"'),
       }),
     );
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body).acceleration_mode).toBe("cpu");
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).acceleration_mode).toBe(
+      "cpu",
+    );
     delete process.env.RENDER_METRICS_URL;
     vi.unstubAllGlobals();
   });
 
   it("keeps a successful render successful when metrics persistence is unavailable", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => {
-      throw new Error("backend unavailable");
-    }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new Error("backend unavailable");
+      }),
+    );
     process.env.RENDER_METRICS_URL = "http://backend:8000/api/render-metrics";
     renderJobs.set("render-2", {
       renderId: "render-2",
@@ -160,7 +175,9 @@ describe("executeRender browser lifecycle", () => {
         height: 1920,
         layout: {
           format: "streamer_stack",
-          segments: [{ id: "standard-1", format: "standard", startMs: 0, endMs: 1000 }],
+          segments: [
+            { id: "standard-1", format: "standard", startMs: 0, endMs: 1000 },
+          ],
         },
         versionId: "version-3",
       } as never,
@@ -172,7 +189,8 @@ describe("executeRender browser lifecycle", () => {
     expect(mocks.selectComposition).toHaveBeenCalledWith(
       expect.objectContaining({
         inputProps: expect.objectContaining({
-          standardBackgroundVideoUrl: "http://renderer/output/job-3/render-cache/background.mp4",
+          standardBackgroundVideoUrl:
+            "http://renderer/output/job-3/render-cache/background.mp4",
         }),
       }),
     );

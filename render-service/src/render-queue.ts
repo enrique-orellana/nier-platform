@@ -17,7 +17,8 @@ export class RenderQueue {
   }
 
   onIdle(): Promise<void> {
-    if (this.active === 0 && this.pending.length === 0) return Promise.resolve();
+    if (this.active === 0 && this.pending.length === 0)
+      return Promise.resolve();
     return new Promise((resolve) => this.idleWaiters.push(resolve));
   }
 

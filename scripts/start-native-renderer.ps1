@@ -126,7 +126,7 @@ New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
 
 Push-Location $renderServiceRoot
 try {
-    npm run build
+    bun run build
     if ($LASTEXITCODE -ne 0) {
         throw "Could not build the render service."
     }
@@ -162,4 +162,4 @@ Write-Host "Hardware acceleration mode: $HardwareAcceleration"
 Write-Host "Media frame cache: $MediaCacheSizeMb MB"
 Write-Host "Render metrics endpoint: $MetricsUrl"
 Write-Host "Render concurrency: $RenderConcurrency (max jobs: $RenderMaxConcurrency)"
-& node (Join-Path $renderServiceRoot "dist\server.js")
+& bun (Join-Path $renderServiceRoot "dist\server.js")

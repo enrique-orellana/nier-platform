@@ -19,7 +19,8 @@ describe("render request", () => {
       },
     });
 
-    if (!("props" in parsed)) throw new Error("expected generic render request");
+    if (!("props" in parsed))
+      throw new Error("expected generic render request");
     expect(parsed.props.videoStartSeconds).toBe(42.5);
   });
 

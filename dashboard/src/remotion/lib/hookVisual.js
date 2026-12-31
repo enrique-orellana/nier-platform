@@ -64,6 +64,7 @@ export const getHookPositionCoordinates = (
   return { x, y: Math.round(y) };
 };
 
+/** @param {string | import("./types").HookConfig} positionOrHook */
 export const getHookPositionStyle = (
   positionOrHook = "top",
   layoutFormat = "standard",
@@ -114,6 +115,7 @@ export const getHookAnimationStyle = (
   return {};
 };
 
+/** @returns {import("react").CSSProperties} */
 export const getHookBoxStyle = (
   hook = {},
   renderWidth = HOOK_PREVIEW_WIDTH,
@@ -149,6 +151,7 @@ export const getHookBoxStyle = (
   };
 };
 
+/** @returns {import("react").CSSProperties} */
 export const getHookCardStackStyle = (boxStyle = "rounded") => {
   if (normalizeHookBoxStyle(boxStyle) !== "headline_cards") return {};
   return {

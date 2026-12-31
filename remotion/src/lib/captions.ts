@@ -15,7 +15,7 @@ export function groupCaptionsIntoBlocks(
   captions: CaptionWord[],
   maxChars = 20,
   maxDurationMs = 2000,
-  maxGapMs = 200
+  maxGapMs = 200,
 ): CaptionBlock[] {
   const blocks: CaptionBlock[] = [];
   let currentWords: CaptionWord[] = [];
@@ -30,7 +30,7 @@ export function groupCaptionsIntoBlocks(
 
     const currentTextLen = currentWords.reduce(
       (sum, w) => sum + w.text.length + 1,
-      0
+      0,
     );
     const duration = word.endMs - blockStartMs;
     const gapMs = word.startMs - currentWords[currentWords.length - 1].endMs;
@@ -75,7 +75,7 @@ export function groupCaptionsIntoBlocks(
  */
 export function getActiveWordIndex(
   words: CaptionWord[],
-  timeMs: number
+  timeMs: number,
 ): number {
   for (let i = 0; i < words.length; i++) {
     if (timeMs >= words[i].startMs && timeMs < words[i].endMs) {

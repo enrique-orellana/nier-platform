@@ -1,0 +1,17 @@
+[lint]
+ignorePatterns = ["dist/"]
+
+[lint.rules]
+"react-hooks/rules-of-hooks" = "error"
+"react-hooks/exhaustive-deps" = "warn"
+"react/only-export-components" = ["warn", { allowConstantExport = true }]
+"no-unused-vars" = ["error", { varsIgnorePattern = "^[A-Z_]" }]
+
+[[lint.overrides]]
+files = ["src/remotion/**/*.tsx"]
+rules = { "react/only-export-components" = "off" }
+
+[test]
+environment = "jsdom"
+preload = ["./src/test/setup.js"]
+isolate = true

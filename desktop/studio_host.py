@@ -50,7 +50,7 @@ class StudioHost:
             ready = queue.Queue()
             with (HOME / "Studio.log").open("ab") as log:
                 proc = subprocess.Popen(
-                    ["node.exe", "server.mjs", str(HOME / "HyperFrames")], cwd=STUDIO,
+                    ["bun.exe", "server.mjs", str(HOME / "HyperFrames")], cwd=STUDIO,
                     env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log,
                     creationflags=subprocess.CREATE_NO_WINDOW,
                 )

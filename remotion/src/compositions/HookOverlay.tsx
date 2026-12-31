@@ -7,7 +7,11 @@ import {
   useVideoConfig,
 } from "remotion";
 import type { HookConfig } from "../lib/types";
-import { getHookFontStack, notoSerifFontFace, subtitleFontFace } from "../lib/fonts";
+import {
+  getHookFontStack,
+  notoSerifFontFace,
+  subtitleFontFace,
+} from "../lib/fonts";
 import {
   getHookAnimationStyle,
   getHookBoxStyle,
@@ -25,19 +29,30 @@ interface HookOverlayProps {
 
 export const HookOverlay: React.FC<HookOverlayProps> = ({ config }) => {
   const { fps, width, height } = useVideoConfig();
-  const fromFrames = Math.max(0, Math.round(((config.startMs || 0) / 1000) * fps));
-  const displayFrames = Math.max(1, Math.round((((config.endMs ?? ((config.startMs || 0) + config.displayDurationSec * 1000)) - (config.startMs || 0)) / 1000) * fps));
+  const fromFrames = Math.max(
+    0,
+    Math.round(((config.startMs || 0) / 1000) * fps),
+  );
+  const displayFrames = Math.max(
+    1,
+    Math.round(
+      (((config.endMs ??
+        (config.startMs || 0) + config.displayDurationSec * 1000) -
+        (config.startMs || 0)) /
+        1000) *
+        fps,
+    ),
+  );
 
   return (
     <AbsoluteFill>
       <style>{notoSerifFontFace + subtitleFontFace}</style>
-      <Sequence from={fromFrames} durationInFrames={displayFrames} layout="none">
-        <HookBox
-          config={config}
-          displayFrames={displayFrames}
-          width={width}
-          height={height}
-        />
+      <Sequence
+        from={fromFrames}
+        durationInFrames={displayFrames}
+        layout="none"
+      >
+        <HookBox config={config} width={width} height={height} />
       </Sequence>
     </AbsoluteFill>
   );
@@ -45,17 +60,11 @@ export const HookOverlay: React.FC<HookOverlayProps> = ({ config }) => {
 
 interface HookBoxProps {
   config: HookConfig;
-  displayFrames: number;
   width: number;
   height: number;
 }
 
-const HookBox: React.FC<HookBoxProps> = ({
-  config,
-  displayFrames,
-  width,
-  height,
-}) => {
+const HookBox: React.FC<HookBoxProps> = ({ config, width, height }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const elapsedMs = (frame / fps) * 1000;
@@ -122,7 +131,9 @@ const HookBox: React.FC<HookBoxProps> = ({
                     : `-${getHookCardOverlap(config.boxStyle, width)}px`,
               }}
             >
-              <span style={{ overflowWrap: "break-word" }}><HookText text={line} /></span>
+              <span style={{ overflowWrap: "break-word" }}>
+                <HookText text={line} />
+              </span>
             </div>
           ))}
         </div>
@@ -134,7 +145,9 @@ const HookBox: React.FC<HookBoxProps> = ({
             ...animationStyle,
           }}
         >
-          <span style={{ overflowWrap: "break-word" }}><HookText text={config.text} /></span>
+          <span style={{ overflowWrap: "break-word" }}>
+            <HookText text={config.text} />
+          </span>
         </div>
       )}
     </div>

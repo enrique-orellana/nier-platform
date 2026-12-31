@@ -1,7 +1,7 @@
 export function outputFileNameForVersion(
   clipIndex: number,
   versionId: string | undefined,
-  timestamp: number
+  timestamp: number,
 ): string {
   return versionId
     ? `version_${clipIndex}_${versionId}_${timestamp}.mp4`

@@ -4,7 +4,7 @@ The native Rust/GPUI launcher checks the local services, opens the editor in a B
 
 ## Install or rebuild
 
-Keep the checkout, its root `.env` and `.local-data` together. This is a checkout installation. The setup script installs the desktop shortcut and compiles the necessary binaries. It needs Git, the MSVC Rust toolchain, Visual Studio C++ Build Tools and Windows SDK, Go, Node.js 22.19.0 or newer with npm, Python, uv, FFmpeg and ffprobe, Brave, and Ollama. On a new machine configure Nextcloud or S3 in the root `.env` before starting. The desktop app uses the configured remote storage and external providers directly.
+Keep the checkout, its root `.env` and `.local-data` together. This is a checkout installation. The setup script installs the desktop shortcut and compiles the necessary binaries. It needs Git, the MSVC Rust toolchain, Visual Studio C++ Build Tools and Windows SDK, Go, Bun 1.5.x on PATH (tested with 1.5.0), Python, uv, FFmpeg and ffprobe, Brave, and Ollama. On a new machine configure Nextcloud or S3 in the root `.env` before starting. The desktop app uses the configured remote storage and external providers directly.
 
 Close the app before running the build in PowerShell from the repository root.
 

@@ -15,7 +15,16 @@ export type X264Preset =
   | "veryslow";
 
 const X264_PRESETS = new Set<X264Preset>([
-  "superfast", "fast", "faster", "medium", "placebo", "slow", "slower", "ultrafast", "veryfast", "veryslow",
+  "superfast",
+  "fast",
+  "faster",
+  "medium",
+  "placebo",
+  "slow",
+  "slower",
+  "ultrafast",
+  "veryfast",
+  "veryslow",
 ]);
 
 const BYTES_PER_MEGABYTE = 1024 * 1024;
@@ -25,9 +34,10 @@ export function resolveMediaCacheSizeInBytes(
   configured: string | undefined = process.env.RENDER_MEDIA_CACHE_SIZE_MB,
 ): number {
   const parsed = Number.parseInt(configured ?? "", 10);
-  const megabytes = Number.isInteger(parsed) && parsed >= 256
-    ? Math.min(parsed, 8192)
-    : DEFAULT_MEDIA_CACHE_SIZE_MB;
+  const megabytes =
+    Number.isInteger(parsed) && parsed >= 256
+      ? Math.min(parsed, 8192)
+      : DEFAULT_MEDIA_CACHE_SIZE_MB;
   return megabytes * BYTES_PER_MEGABYTE;
 }
 
@@ -82,24 +92,55 @@ export interface HardwareRenderOptions {
 
 export function parseMasterPolicy(value: unknown): MasterPolicy {
   if (!value || typeof value !== "object") {
-    throw new Error("master-export-policy.json does not contain the mandatory master contract");
+    throw new Error(
+      "master-export-policy.json does not contain the mandatory master contract",
+    );
   }
   const candidate = value as Record<string, unknown>;
   const stringFields = [
-    "container", "codec", "profile", "h264_level", "preset", "pixel_format",
-    "audio_codec", "audio_bitrate", "color_range", "color_space", "color_transfer", "color_primaries",
+    "container",
+    "codec",
+    "profile",
+    "h264_level",
+    "preset",
+    "pixel_format",
+    "audio_codec",
+    "audio_bitrate",
+    "color_range",
+    "color_space",
+    "color_transfer",
+    "color_primaries",
   ];
   const numberFields = [
-    "version", "crf", "output_width", "output_height", "max_width", "max_height", "max_fps",
-    "gop_seconds", "audio_sample_rate", "audio_channels",
+    "version",
+    "crf",
+    "output_width",
+    "output_height",
+    "max_width",
+    "max_height",
+    "max_fps",
+    "gop_seconds",
+    "audio_sample_rate",
+    "audio_channels",
   ];
-  const valid = candidate.container === "mp4" && candidate.codec === "h264" &&
-    stringFields.every((field) => typeof candidate[field] === "string" && candidate[field]) &&
-    numberFields.every((field) => typeof candidate[field] === "number" && Number.isFinite(candidate[field])) &&
+  const valid =
+    candidate.container === "mp4" &&
+    candidate.codec === "h264" &&
+    stringFields.every(
+      (field) => typeof candidate[field] === "string" && candidate[field],
+    ) &&
+    numberFields.every(
+      (field) =>
+        typeof candidate[field] === "number" &&
+        Number.isFinite(candidate[field]),
+    ) &&
     X264_PRESETS.has(candidate.preset as X264Preset) &&
-    candidate.version === 1 && typeof candidate.faststart === "boolean";
+    candidate.version === 1 &&
+    typeof candidate.faststart === "boolean";
   if (!valid) {
-    throw new Error("master-export-policy.json does not contain the mandatory master contract");
+    throw new Error(
+      "master-export-policy.json does not contain the mandatory master contract",
+    );
   }
   return Object.freeze(candidate as unknown as MasterPolicy);
 }

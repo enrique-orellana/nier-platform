@@ -7,10 +7,7 @@ export interface RequestedCompositionMetadata {
 
 export function applyRequestedCompositionMetadata<
   T extends RequestedCompositionMetadata,
->(
-  composition: T,
-  metadata: RequestedCompositionMetadata,
-): T {
+>(composition: T, metadata: RequestedCompositionMetadata): T {
   return {
     ...composition,
     ...metadata,

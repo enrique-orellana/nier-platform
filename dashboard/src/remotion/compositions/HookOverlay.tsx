@@ -137,7 +137,6 @@ const HookBox: React.FC<HookBoxProps> = ({
     <div
       style={{
         position: "absolute",
-        left: "50%",
         width: "100%",
         display: "flex",
         justifyContent: "center",
@@ -148,7 +147,7 @@ const HookBox: React.FC<HookBoxProps> = ({
         <div
           style={{
             maxWidth: "88%",
-            ...getHookCardStackStyle(config.boxStyle, width),
+            ...getHookCardStackStyle(config.boxStyle),
             ...animationStyle,
           }}
         >

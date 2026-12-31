@@ -16,7 +16,10 @@ export type RenderAcceleration =
   | { mode: "cpu"; reason: string };
 
 type Environment = Record<string, string | undefined>;
-type Probe = (ffmpegPath: string, videoBitrate: RenderVideoBitrate) => Promise<boolean>;
+type Probe = (
+  ffmpegPath: string,
+  videoBitrate: RenderVideoBitrate,
+) => Promise<boolean>;
 
 export function createAmfFfmpegOverride(): FfmpegOverrideFn {
   return ({ args }) => {
@@ -41,28 +44,35 @@ export function createAmfFfmpegOverride(): FfmpegOverrideFn {
   };
 }
 
-async function probeAmf(ffmpegPath: string, videoBitrate: RenderVideoBitrate): Promise<boolean> {
+async function probeAmf(
+  ffmpegPath: string,
+  videoBitrate: RenderVideoBitrate,
+): Promise<boolean> {
   try {
-    await execFileAsync(ffmpegPath, [
-      "-hide_banner",
-      "-loglevel",
-      "error",
-      "-f",
-      "lavfi",
-      "-i",
-      "testsrc2=size=1280x720:rate=30:duration=1",
-      "-pix_fmt",
-      "yuv420p",
-      "-frames:v",
-      "1",
-      "-c:v",
-      "h264_amf",
-      "-b:v",
-      videoBitrate,
-      "-f",
-      "null",
-      "-",
-    ], { windowsHide: true, timeout: 10_000 });
+    await execFileAsync(
+      ffmpegPath,
+      [
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=size=1280x720:rate=30:duration=1",
+        "-pix_fmt",
+        "yuv420p",
+        "-frames:v",
+        "1",
+        "-c:v",
+        "h264_amf",
+        "-b:v",
+        videoBitrate,
+        "-f",
+        "null",
+        "-",
+      ],
+      { windowsHide: true, timeout: 10_000 },
+    );
     return true;
   } catch {
     return false;

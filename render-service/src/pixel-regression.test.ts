@@ -5,7 +5,9 @@ import fixture from "./pixel-regression-fixture.json";
 
 const baselinePath = process.env.PIXEL_REGRESSION_BASELINE;
 const candidatePath = process.env.PIXEL_REGRESSION_CANDIDATE;
-const frameNumbers = (process.env.PIXEL_REGRESSION_FRAMES || Object.keys(fixture.frames).join(","))
+const frameNumbers = (
+  process.env.PIXEL_REGRESSION_FRAMES || Object.keys(fixture.frames).join(",")
+)
   .split(",")
   .map((value) => Number.parseInt(value.trim(), 10))
   .filter((value) => Number.isInteger(value) && value >= 0);
@@ -34,7 +36,8 @@ function frameMd5(videoPath: string, frameNumber: number): string {
     .filter((line) => line && !line.startsWith("#"))
     .at(-1);
   const hash = hashLine?.split(/\s+/).at(-1);
-  if (!hash) throw new Error(`ffmpeg did not emit a frame hash for ${videoPath}`);
+  if (!hash)
+    throw new Error(`ffmpeg did not emit a frame hash for ${videoPath}`);
   return hash;
 }
 
@@ -49,8 +52,14 @@ describe("pixel regression", () => {
         const expectedHash = baselinePath
           ? frameMd5(baselinePath, frameNumber)
           : fixture.frames[String(frameNumber) as keyof typeof fixture.frames];
-        expect(expectedHash, `missing expected hash for frame ${frameNumber}`).toBeTruthy();
-        expect(frameMd5(candidatePath!, frameNumber), `frame ${frameNumber}`).toBe(expectedHash);
+        expect(
+          expectedHash,
+          `missing expected hash for frame ${frameNumber}`,
+        ).toBeTruthy();
+        expect(
+          frameMd5(candidatePath!, frameNumber),
+          `frame ${frameNumber}`,
+        ).toBe(expectedHash);
       }
     },
   );

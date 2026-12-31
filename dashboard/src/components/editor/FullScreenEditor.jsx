@@ -107,7 +107,7 @@ const clipLayoutFromMetadata = (clip = {}) => ({
 // Clip-region selections live in the generated clip metadata, while editor
 // versions store the render layout in the manifest. Keep both sources in sync
 // when opening older versions that predate camera-region persistence.
-// eslint-disable-next-line react-refresh/only-export-components
+// eslint-disable-next-line react/only-export-components
 export const manifestWithClipLayout = (sourceManifest, clip = {}) => {
   if (!sourceManifest) return sourceManifest;
   const source = sourceManifest;
@@ -395,7 +395,7 @@ const hasPersistedSubtitleLayer = (manifest) =>
   Array.isArray(manifest?.layers?.subtitles?.cues) ||
   Array.isArray(manifest?.layers?.subtitles?.captions);
 
-// eslint-disable-next-line react-refresh/only-export-components
+// eslint-disable-next-line react/only-export-components
 export const manifestToLocalEditorState = (
   sourceManifest,
   trackId,
@@ -571,7 +571,7 @@ export const manifestToLocalEditorState = (
   };
 };
 
-// eslint-disable-next-line react-refresh/only-export-components
+// eslint-disable-next-line react/only-export-components
 export const localEditorStateToManifest = (
   sourceManifest,
   localState,
@@ -748,7 +748,7 @@ export const localEditorStateToManifest = (
   return source;
 };
 
-// eslint-disable-next-line react-refresh/only-export-components
+// eslint-disable-next-line react/only-export-components
 export const mergeSavedSubtitleReactionFields = (
   requestedManifest = {},
   savedManifest = requestedManifest,

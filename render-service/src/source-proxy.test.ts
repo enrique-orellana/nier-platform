@@ -20,14 +20,18 @@ describe("range source proxy", () => {
   it("routes Nextcloud media URLs through the configured backend only", () => {
     vi.stubEnv("RENDER_SOURCE_PROXY_STORAGE_BASE_URL", "http://backend:8000");
     try {
-      expect(storageProxySourceUrl(
-        "/api/storage/content?bucket=openshorts-media&key=job-1%2Fmaster%2Fsource.mp4",
-      )).toBe(
+      expect(
+        storageProxySourceUrl(
+          "/api/storage/content?bucket=openshorts-media&key=job-1%2Fmaster%2Fsource.mp4",
+        ),
+      ).toBe(
         "http://backend:8000/api/storage/content?bucket=openshorts-media&key=job-1%2Fmaster%2Fsource.mp4",
       );
       expect(storageProxySourceUrl("//attacker.example/file.mp4")).toBeNull();
       expect(storageProxySourceUrl("/api/storage/content/../admin")).toBeNull();
-      expect(storageProxySourceUrl("/api/storage/content?bucket=x&key=../secret")).toBeNull();
+      expect(
+        storageProxySourceUrl("/api/storage/content?bucket=x&key=../secret"),
+      ).toBeNull();
     } finally {
       vi.unstubAllEnvs();
     }
@@ -37,16 +41,44 @@ describe("range source proxy", () => {
     const name = rangeProxyCacheName("source.mp4", 12.5, 8, 1234, 5678);
     expect(name).toMatch(/^clip-[a-f0-9]{16}\.mp4$/);
     expect(name).toBe(rangeProxyCacheName("source.mp4", 12.5, 8, 1234, 5678));
-    expect(name).not.toBe(rangeProxyCacheName("source.mp4", 12.5, 9, 1234, 5678));
+    expect(name).not.toBe(
+      rangeProxyCacheName("source.mp4", 12.5, 9, 1234, 5678),
+    );
   });
 
   it("builds a bounded H.264 extraction command", () => {
     expect(buildRangeProxyArgs("source.mp4", "proxy.mp4", 12.5, 8)).toEqual([
-      "-y", "-ss", "12.5", "-i", "source.mp4", "-t", "8",
-      "-map", "0:v:0", "-map", "0:a:0?",
-      "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
-      "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "192k", "-shortest",
-      "-movflags", "+faststart", "proxy.mp4",
+      "-y",
+      "-ss",
+      "12.5",
+      "-i",
+      "source.mp4",
+      "-t",
+      "8",
+      "-map",
+      "0:v:0",
+      "-map",
+      "0:a:0?",
+      "-c:v",
+      "libx264",
+      "-preset",
+      "veryfast",
+      "-crf",
+      "18",
+      "-pix_fmt",
+      "yuv420p",
+      "-c:a",
+      "aac",
+      "-ar",
+      "48000",
+      "-ac",
+      "2",
+      "-b:a",
+      "192k",
+      "-shortest",
+      "-movflags",
+      "+faststart",
+      "proxy.mp4",
     ]);
   });
 
@@ -76,7 +108,9 @@ describe("range source proxy", () => {
         videoUrl: "http://localhost:3100/output/job-1/source_clip_14.mp4",
         videoStartSeconds: 0,
       });
-      expect(fs.existsSync(path.join(outputDir, "job-1", "render-cache"))).toBe(false);
+      expect(fs.existsSync(path.join(outputDir, "job-1", "render-cache"))).toBe(
+        false,
+      );
     } finally {
       fs.rmSync(outputDir, { recursive: true, force: true });
     }
@@ -86,17 +120,41 @@ describe("range source proxy", () => {
     expect(
       buildStandardBackgroundProxyArgs("source.mp4", "background.mp4", 12.5, 8),
     ).toEqual([
-      "-y", "-ss", "12.5", "-i", "source.mp4", "-t", "8",
-      "-map", "0:v:0",
-      "-vf", "scale=960:-2:flags=fast_bilinear,boxblur=luma_radius=12:luma_power=1",
-      "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
-      "-an", "-movflags", "+faststart", "background.mp4",
+      "-y",
+      "-ss",
+      "12.5",
+      "-i",
+      "source.mp4",
+      "-t",
+      "8",
+      "-map",
+      "0:v:0",
+      "-vf",
+      "scale=960:-2:flags=fast_bilinear,boxblur=luma_radius=12:luma_power=1",
+      "-c:v",
+      "libx264",
+      "-preset",
+      "veryfast",
+      "-crf",
+      "18",
+      "-pix_fmt",
+      "yuv420p",
+      "-an",
+      "-movflags",
+      "+faststart",
+      "background.mp4",
     ]);
   });
 
   it("uses a separate stable cache name for the Standard background", () => {
     const foreground = rangeProxyCacheName("source.mp4", 12.5, 8, 1234, 5678);
-    const background = standardBackgroundProxyCacheName("source.mp4", 12.5, 8, 1234, 5678);
+    const background = standardBackgroundProxyCacheName(
+      "source.mp4",
+      12.5,
+      8,
+      1234,
+      5678,
+    );
 
     expect(background).toMatch(/^clip-[a-f0-9]{16}-bg\.mp4$/);
     expect(background).not.toBe(foreground);
@@ -106,12 +164,16 @@ describe("range source proxy", () => {
   });
 
   it("scopes cached source ranges to the owning render job", async () => {
-    const outputDir = fs.mkdtempSync(path.join(os.tmpdir(), "source-proxy-scoped-"));
+    const outputDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "source-proxy-scoped-"),
+    );
     const sourcePath = path.join(outputDir, "uploads", "source.mp4");
     fs.mkdirSync(path.dirname(sourcePath), { recursive: true });
     fs.writeFileSync(sourcePath, "source");
     spawnMock.mockImplementation((_command, args: string[]) => {
-      const child = new EventEmitter() as EventEmitter & { stderr: EventEmitter };
+      const child = new EventEmitter() as EventEmitter & {
+        stderr: EventEmitter;
+      };
       child.stderr = new EventEmitter();
       fs.writeFileSync(args.at(-1)!, "proxy");
       queueMicrotask(() => child.emit("close", 0));
@@ -128,7 +190,10 @@ describe("range source proxy", () => {
 
     try {
       const first = await prepareRangeProxy({ ...baseOptions, jobId: "job-1" });
-      const second = await prepareRangeProxy({ ...baseOptions, jobId: "job-2" });
+      const second = await prepareRangeProxy({
+        ...baseOptions,
+        jobId: "job-2",
+      });
 
       expect(first.proxyPath).toContain(
         `${path.sep}job-1${path.sep}render-cache${path.sep}`,
@@ -145,12 +210,16 @@ describe("range source proxy", () => {
   });
 
   it("caches a Standard background beside the foreground proxy when requested", async () => {
-    const outputDir = fs.mkdtempSync(path.join(os.tmpdir(), "source-proxy-background-"));
+    const outputDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "source-proxy-background-"),
+    );
     const sourcePath = path.join(outputDir, "uploads", "source.mp4");
     fs.mkdirSync(path.dirname(sourcePath), { recursive: true });
     fs.writeFileSync(sourcePath, "source");
     spawnMock.mockImplementation((_command, args: string[]) => {
-      const child = new EventEmitter() as EventEmitter & { stderr: EventEmitter };
+      const child = new EventEmitter() as EventEmitter & {
+        stderr: EventEmitter;
+      };
       child.stderr = new EventEmitter();
       fs.writeFileSync(args.at(-1)!, "proxy");
       queueMicrotask(() => child.emit("close", 0));

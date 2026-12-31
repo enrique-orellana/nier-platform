@@ -161,7 +161,7 @@ const decrypt = (text) => {
         )
         .join("");
       return result;
-    } catch (e) {
+    } catch {
       // Fallback if decryption fails (might be old plain text)
       return "";
     }
@@ -995,7 +995,7 @@ function App() {
         setSessionRecovered(true);
         setTimeout(() => setSessionRecovered(false), 5000);
       }
-    } catch (e) {
+    } catch {
       localStorage.removeItem(SESSION_KEY);
     }
   }, []);
@@ -1021,7 +1021,7 @@ function App() {
         timestamp: Date.now(),
       };
       localStorage.setItem(SESSION_KEY, JSON.stringify(sessionData));
-    } catch (e) {
+    } catch {
       // localStorage full or serialization error - ignore
     }
   }, [jobId, status, results, clipRenderJobs, activeTab, processingMedia]);
@@ -1517,7 +1517,7 @@ function App() {
         return { ...current, clips };
       });
       return { start: data.start, end: data.end };
-    } catch (error) {
+    } catch {
       return false;
     }
   };

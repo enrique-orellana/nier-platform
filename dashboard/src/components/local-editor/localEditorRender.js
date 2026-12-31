@@ -621,7 +621,7 @@ export async function renderLocalVideoOnBackend({
     throw new Error("Render service did not return a render ID.");
   const renderJobId = started.jobId || jobId;
 
-  let status = null;
+  let status;
   do {
     if (pollMs > 0) await wait(pollMs);
     status = await responsePayload(

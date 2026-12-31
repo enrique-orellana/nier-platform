@@ -208,7 +208,7 @@ class Session:
                 pass
         threading.Thread(target=start_ollama, daemon=True).start()
         self.stage = "Renderer"
-        self.launch("Renderer", ["node.exe", "dist/server.js"], renderer_env(values, media), ROOT / "render-service")
+        self.launch("Renderer", ["bun.exe", "dist/server.js"], renderer_env(values, media), ROOT / "render-service")
         self.stage = "Editor"
         values.update(PORT=str(EDITOR), OUTPUT_DIR="output", DATABASE_URL=database,
                       PYTHON_BINARY=sys.executable, PYTHON_WORKER_SCRIPT=str(ROOT / "python_worker.py"),

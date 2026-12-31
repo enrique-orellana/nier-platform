@@ -3,7 +3,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { loadMasterPolicy, parseMasterPolicy } from "./master-policy.js";
-import { buildNormalizationArgs, outputNeedsNormalization } from "./output-normalization.js";
+import {
+  buildNormalizationArgs,
+  outputNeedsNormalization,
+} from "./output-normalization.js";
 import { isFastStart } from "./output-validation.js";
 
 describe("publishable MP4 normalization", () => {
@@ -13,31 +16,55 @@ describe("publishable MP4 normalization", () => {
       hasAudio: true,
     });
 
-    expect(args).toEqual(expect.arrayContaining([
-      "-map", "0:v:0",
-      "-map", "0:a:0",
-      "-c:v", "libx264",
-      "-profile:v", "high",
-      "-level:v", "4.2",
-      "-pix_fmt", "yuv420p",
-      "-vf", "setsar=1,colorspace=all=bt709:iall=bt709:range=tv:irange=tv",
-      "-g", "60",
-      "-keyint_min", "60",
-      "-sc_threshold", "0",
-      "-flags:v", "+cgop",
-      "-colorspace", "bt709",
-      "-color_range", "tv",
-      "-color_trc", "bt709",
-      "-color_primaries", "bt709",
-      "-c:a", "aac",
-      "-ar", "48000",
-      "-ac", "2",
-      "-b:a", "192k",
-      "-movflags", "+faststart",
-      "-map_metadata", "-1",
-      "-video_track_timescale", "90000",
-      "normalized.mp4",
-    ]));
+    expect(args).toEqual(
+      expect.arrayContaining([
+        "-map",
+        "0:v:0",
+        "-map",
+        "0:a:0",
+        "-c:v",
+        "libx264",
+        "-profile:v",
+        "high",
+        "-level:v",
+        "4.2",
+        "-pix_fmt",
+        "yuv420p",
+        "-vf",
+        "setsar=1,colorspace=all=bt709:iall=bt709:range=tv:irange=tv",
+        "-g",
+        "60",
+        "-keyint_min",
+        "60",
+        "-sc_threshold",
+        "0",
+        "-flags:v",
+        "+cgop",
+        "-colorspace",
+        "bt709",
+        "-color_range",
+        "tv",
+        "-color_trc",
+        "bt709",
+        "-color_primaries",
+        "bt709",
+        "-c:a",
+        "aac",
+        "-ar",
+        "48000",
+        "-ac",
+        "2",
+        "-b:a",
+        "192k",
+        "-movflags",
+        "+faststart",
+        "-map_metadata",
+        "-1",
+        "-video_track_timescale",
+        "90000",
+        "normalized.mp4",
+      ]),
+    );
   });
 
   it("omits audio encoding while retaining a valid silent-video contract", () => {
@@ -69,23 +96,43 @@ describe("publishable MP4 normalization", () => {
       gop_seconds: 1,
       faststart: false,
     });
-    const args = buildNormalizationArgs("rendered.mp4", "normalized.mp4", { fps: 30, hasAudio: true }, policy);
+    const args = buildNormalizationArgs(
+      "rendered.mp4",
+      "normalized.mp4",
+      { fps: 30, hasAudio: true },
+      policy,
+    );
 
-    expect(args).toEqual(expect.arrayContaining([
-      "-profile:v", "baseline",
-      "-level:v", "5.1",
-      "-pix_fmt", "yuv444p",
-      "-vf", "setsar=1,colorspace=all=bt2020nc:iall=bt2020nc:range=pc:irange=pc",
-      "-colorspace", "bt2020nc",
-      "-color_range", "pc",
-      "-color_trc", "smpte2084",
-      "-color_primaries", "bt2020",
-      "-c:a", "libopus",
-      "-ar", "44100",
-      "-ac", "1",
-      "-b:a", "128k",
-      "-g", "30",
-    ]));
+    expect(args).toEqual(
+      expect.arrayContaining([
+        "-profile:v",
+        "baseline",
+        "-level:v",
+        "5.1",
+        "-pix_fmt",
+        "yuv444p",
+        "-vf",
+        "setsar=1,colorspace=all=bt2020nc:iall=bt2020nc:range=pc:irange=pc",
+        "-colorspace",
+        "bt2020nc",
+        "-color_range",
+        "pc",
+        "-color_trc",
+        "smpte2084",
+        "-color_primaries",
+        "bt2020",
+        "-c:a",
+        "libopus",
+        "-ar",
+        "44100",
+        "-ac",
+        "1",
+        "-b:a",
+        "128k",
+        "-g",
+        "30",
+      ]),
+    );
     expect(args).not.toContain("-movflags");
   });
 
@@ -96,20 +143,34 @@ describe("publishable MP4 normalization", () => {
       preserveVideo: true,
     });
 
-    expect(args).toEqual(expect.arrayContaining([
-      "-map", "0:v:0",
-      "-c:v", "copy",
-      "-colorspace", "bt709",
-      "-color_range", "tv",
-      "-color_trc", "bt709",
-      "-color_primaries", "bt709",
-      "-map", "0:a:0",
-      "-c:a", "aac",
-      "-ar", "48000",
-      "-ac", "2",
-      "-b:a", "192k",
-      "-movflags", "+faststart",
-    ]));
+    expect(args).toEqual(
+      expect.arrayContaining([
+        "-map",
+        "0:v:0",
+        "-c:v",
+        "copy",
+        "-colorspace",
+        "bt709",
+        "-color_range",
+        "tv",
+        "-color_trc",
+        "bt709",
+        "-color_primaries",
+        "bt709",
+        "-map",
+        "0:a:0",
+        "-c:a",
+        "aac",
+        "-ar",
+        "48000",
+        "-ac",
+        "2",
+        "-b:a",
+        "192k",
+        "-movflags",
+        "+faststart",
+      ]),
+    );
     expect(args).not.toContain("libx264");
     expect(args).not.toContain("-crf");
   });
@@ -186,21 +247,34 @@ describe("publishable MP4 normalization", () => {
       format: { duration: "4" },
     };
 
-    expect(outputNeedsNormalization(probe, {
-      width: 1080,
-      height: 1920,
-      fps: 30,
-      durationSeconds: 4,
-      requireAudio: true,
-      toneMappedToSdr: true,
-    }, policy, true)).toBe(true);
+    expect(
+      outputNeedsNormalization(
+        probe,
+        {
+          width: 1080,
+          height: 1920,
+          fps: 30,
+          durationSeconds: 4,
+          requireAudio: true,
+          toneMappedToSdr: true,
+        },
+        policy,
+        true,
+      ),
+    ).toBe(true);
   });
 
   it("checks fast-start metadata with a bounded file read", () => {
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "openshorts-faststart-"));
+    const directory = fs.mkdtempSync(
+      path.join(os.tmpdir(), "openshorts-faststart-"),
+    );
     const filePath = path.join(directory, "rendered.mp4");
-    const ftyp = Buffer.from([0, 0, 0, 16, 0x66, 0x74, 0x79, 0x70, 0, 0, 0, 0, 0, 0, 0, 0]);
-    const moov = Buffer.from([0, 0, 0, 16, 0x6d, 0x6f, 0x6f, 0x76, 0, 0, 0, 0, 0, 0, 0, 0]);
+    const ftyp = Buffer.from([
+      0, 0, 0, 16, 0x66, 0x74, 0x79, 0x70, 0, 0, 0, 0, 0, 0, 0, 0,
+    ]);
+    const moov = Buffer.from([
+      0, 0, 0, 16, 0x6d, 0x6f, 0x6f, 0x76, 0, 0, 0, 0, 0, 0, 0, 0,
+    ]);
     const mdat = Buffer.alloc(2 * 1024 * 1024 + 8);
     mdat.writeUInt32BE(0, 0);
     mdat.write("mdat", 4, "ascii");
@@ -210,7 +284,9 @@ describe("publishable MP4 normalization", () => {
     try {
       expect(isFastStart(filePath)).toBe(true);
       expect(readSync).toHaveBeenCalled();
-      expect(readSync.mock.calls[0]?.[3]).toBeLessThan(fs.statSync(filePath).size);
+      expect(readSync.mock.calls[0]?.[3]).toBeLessThan(
+        fs.statSync(filePath).size,
+      );
     } finally {
       readSync.mockRestore();
       fs.rmSync(directory, { recursive: true, force: true });

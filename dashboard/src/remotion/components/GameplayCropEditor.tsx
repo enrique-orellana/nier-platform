@@ -141,47 +141,47 @@ export default function GameplayCropEditor({
     return next;
   };
 
-  const framingAtPoint = (interaction: Interaction, point: SourcePoint) => {
-    if (interaction.mode === "move") {
-      return {
-        ...interaction.origin,
-        focus: normalizePoint(
-          {
-            x:
-              interaction.originCrop.x +
-              interaction.originCrop.width / 2 +
-              point.x -
-              interaction.start.x,
-            y:
-              interaction.originCrop.y +
-              interaction.originCrop.height / 2 +
-              point.y -
-              interaction.start.y,
-          },
-          region,
-        ),
-      };
-    }
-
-    const center = {
-      x: interaction.originCrop.x + interaction.originCrop.width / 2,
-      y: interaction.originCrop.y + interaction.originCrop.height / 2,
-    };
-    const widthRatio =
-      Math.abs(point.x - center.x) /
-      Math.max(0.0001, interaction.originCrop.width / 2);
-    const heightRatio =
-      Math.abs(point.y - center.y) /
-      Math.max(0.0001, interaction.originCrop.height / 2);
-    const ratio = Math.max(widthRatio, heightRatio, 0.05);
-    return {
-      ...interaction.origin,
-      zoom: normalizeZoom(interaction.origin.zoom / ratio),
-    };
-  };
-
   useEffect(() => {
     if (!isInteracting) return undefined;
+    const framingAtPoint = (interaction: Interaction, point: SourcePoint) => {
+      if (interaction.mode === "move") {
+        return {
+          ...interaction.origin,
+          focus: normalizePoint(
+            {
+              x:
+                interaction.originCrop.x +
+                interaction.originCrop.width / 2 +
+                point.x -
+                interaction.start.x,
+              y:
+                interaction.originCrop.y +
+                interaction.originCrop.height / 2 +
+                point.y -
+                interaction.start.y,
+            },
+            region,
+          ),
+        };
+      }
+
+      const center = {
+        x: interaction.originCrop.x + interaction.originCrop.width / 2,
+        y: interaction.originCrop.y + interaction.originCrop.height / 2,
+      };
+      const widthRatio =
+        Math.abs(point.x - center.x) /
+        Math.max(0.0001, interaction.originCrop.width / 2);
+      const heightRatio =
+        Math.abs(point.y - center.y) /
+        Math.max(0.0001, interaction.originCrop.height / 2);
+      const ratio = Math.max(widthRatio, heightRatio, 0.05);
+      return {
+        ...interaction.origin,
+        zoom: normalizeZoom(interaction.origin.zoom / ratio),
+      };
+    };
+
     const handleMove = (event: PointerEvent) => {
       const interaction = interactionRef.current;
       if (!interaction) return;

@@ -4,13 +4,14 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "lint": "eslint . --report-unused-disable-directives --max-warnings 0",
-    "format": "prettier --write \"src/**/*.{js,jsx,ts,tsx,css,json}\"",
-    "format:check": "prettier --check \"src/**/*.{js,jsx,ts,tsx,css,json}\"",
-    "preview": "vite preview",
-    "test": "vitest run"
+    "dev": "bun --bun vite",
+    "typecheck": "bun check",
+    "build": "bun check && bun ./build.ts",
+    "lint": "bun lint --no-script --max-warnings=0 .",
+    "format": "bun fmt src build.ts",
+    "format:check": "bun fmt --check src build.ts",
+    "preview": "bun --bun vite preview",
+    "test": "bun test ./src"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
@@ -49,20 +50,17 @@
   "devDependencies": {
     "@testing-library/jest-dom": "^6.8.0",
     "@testing-library/react": "^16.3.0",
+    "@types/bun": "1.5.0",
     "@types/react": "^18.2.64",
     "@types/react-dom": "^18.2.21",
-    "@vitejs/plugin-react": "^4.3.4",
+    "@vitejs/plugin-react": "6.4.0",
     "autoprefixer": "^10.4.23",
-    "eslint": "^8.57.0",
-    "eslint-plugin-react": "^7.34.0",
-    "eslint-plugin-react-hooks": "^4.6.0",
-    "eslint-plugin-react-refresh": "^0.4.5",
     "fake-indexeddb": "^6.2.5",
     "jsdom": "^26.1.0",
     "postcss": "^8.5.6",
-    "prettier": "^3.2.5",
     "tailwindcss": "^3.4.19",
-    "vite": "^5.4.14",
-    "vitest": "^2.1.9"
-  }
+    "vite": "8.4.6",
+    "vitest": "5.1.2"
+  },
+  "packageManager": "bun@1.5.0"
 }

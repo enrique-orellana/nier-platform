@@ -55,7 +55,7 @@ const CensorAudioTracks: React.FC<{
       const startFrame = Math.max(0, Math.round((censor.startMs / 1000) * fps));
       const durationInFrames = Math.max(
         1,
-        Math.round(((censor.soundId === "boing" ? 0.32 : 0.22) * fps)),
+        Math.round((censor.soundId === "boing" ? 0.32 : 0.22) * fps),
       );
       return (
         <Sequence
@@ -130,30 +130,30 @@ const StreamerPanel: React.FC<{
     ? cropVideoStyle(cropOverride)
     : standardLayout
       ? {
-        position: "absolute",
-        inset: 0,
-        width: "100%",
-        height: "100%",
-        objectFit: "contain",
+          position: "absolute",
+          inset: 0,
+          width: "100%",
+          height: "100%",
+          objectFit: "contain",
         }
       : cropVideoStyle(
-        resolveGameplayCrop({
-          region: normalizeRegion(region) || {
-            x: 0,
-            y: 0,
-            width: 1,
-            height: 1,
-          },
-          sourceAspect,
-          panelAspect: outputWidth / (outputHeight * heightRatio),
-          zoom,
-          focus:
-            focus ||
-            (region === undefined && heightRatio < 1
-              ? { x: 0.5, y: 0.58 }
-              : undefined),
-        }),
-      );
+          resolveGameplayCrop({
+            region: normalizeRegion(region) || {
+              x: 0,
+              y: 0,
+              width: 1,
+              height: 1,
+            },
+            sourceAspect,
+            panelAspect: outputWidth / (outputHeight * heightRatio),
+            zoom,
+            focus:
+              focus ||
+              (region === undefined && heightRatio < 1
+                ? { x: 0.5, y: 0.58 }
+                : undefined),
+          }),
+        );
 
   return (
     <div
@@ -357,19 +357,20 @@ export const ShortVideo: React.FC<Record<string, unknown>> = (rawProps) => {
     event.currentTarget.currentTime = Math.max(0, Number(videoStartSeconds));
   };
   const activeTrack = subtitleTracks?.find(
-    (track) => track.id === (activeSubtitleTrackId || subtitleTracks[0]?.id)
+    (track) => track.id === (activeSubtitleTrackId || subtitleTracks[0]?.id),
   );
-  const activeSubtitles = activeTrack && subtitles
-    ? {
-        ...subtitles,
-        captions: activeTrack.captions,
-        blocks: undefined,
-        style: activeTrack.style || subtitles.style,
-        reactions: activeTrack.reactions || subtitles.reactions,
-        reactionStyle: activeTrack.reactionStyle || subtitles.reactionStyle,
-        censors: activeTrack.censors || subtitles.censors,
-      }
-    : subtitles;
+  const activeSubtitles =
+    activeTrack && subtitles
+      ? {
+          ...subtitles,
+          captions: activeTrack.captions,
+          blocks: undefined,
+          style: activeTrack.style || subtitles.style,
+          reactions: activeTrack.reactions || subtitles.reactions,
+          reactionStyle: activeTrack.reactionStyle || subtitles.reactionStyle,
+          censors: activeTrack.censors || subtitles.censors,
+        }
+      : subtitles;
   const censorSpans = activeSubtitles?.censors || [];
   const resolvedLayout = resolveLayoutAtFrame(
     layout,
@@ -417,7 +418,10 @@ export const ShortVideo: React.FC<Record<string, unknown>> = (rawProps) => {
         ))}
       </VideoEffects>
 
-      <CensorAudioTracks censors={censorSpans} fps={Number(videoConfig.fps || fps)} />
+      <CensorAudioTracks
+        censors={censorSpans}
+        fps={Number(videoConfig.fps || fps)}
+      />
 
       {/* Layer 2: Animated subtitles */}
       {activeSubtitles && <Subtitles config={activeSubtitles} />}

@@ -15,11 +15,11 @@ function Invoke-DesktopBuildStep {
     if ($LASTEXITCODE -ne 0) { throw "$Tool failed with code $LASTEXITCODE" }
 }
 
-foreach ($tool in 'node','npm.cmd','go','uv','python','ffmpeg','ffprobe','ollama') {
+foreach ($tool in 'bun.exe','go','uv','python','ffmpeg','ffprobe','ollama') {
     Get-Command $tool -ErrorAction Stop | Out-Null
 }
-if ([version](node -p 'process.versions.node') -lt [version]'22.19.0') {
-    throw 'HyperFrames Studio needs Node.js 22.19.0 or newer.'
+if ((bun --version) -notmatch '^1\.5\.\d+$') {
+    throw 'Install Bun 1.5.x before running desktop setup.'
 }
 if (Test-Path "$tools\cargo\bin\cargo.exe") {
     $env:CARGO_HOME = "$tools\cargo"
@@ -29,14 +29,11 @@ if (Test-Path "$tools\cargo\bin\cargo.exe") {
 Get-Command cargo -ErrorAction Stop | Out-Null
 $env:CARGO_TARGET_DIR = "$tools\target"
 
-Invoke-DesktopBuildStep npm.cmd @('ci','--prefix','desktop/studio','--ignore-scripts','--no-fund','--no-audit')
-foreach ($component in 'dashboard','render-service','remotion') {
-    if (!(Test-Path "$component\node_modules")) {
-        Invoke-DesktopBuildStep npm.cmd @('ci','--prefix',$component,'--no-fund','--no-audit')
-    }
+foreach ($component in 'desktop/studio','dashboard','render-service','remotion') {
+    Invoke-DesktopBuildStep bun.exe @('install','--cwd',$component,'--frozen-lockfile','--ignore-scripts')
 }
 if (!(Test-Path "$tools\node_modules\@embedded-postgres\windows-x64\native\bin\postgres.exe")) {
-    Invoke-DesktopBuildStep npm.cmd @('install','--prefix',$tools,'--ignore-scripts','--no-fund','--no-audit','--save-exact','@embedded-postgres/windows-x64@16.16.0-beta.19')
+    Invoke-DesktopBuildStep bun.exe @('add','--cwd',$tools,'--ignore-scripts','--exact','@embedded-postgres/windows-x64@16.16.0-beta.19')
 }
 
 $runtime = "$tools\runtime\Scripts\python.exe"
@@ -59,7 +56,7 @@ $env:VITE_AI_MODEL = 'auto'
 $env:VITE_AI_ANALYZE_MODEL = 'auto'
 Push-Location dashboard
 try {
-    Invoke-DesktopBuildStep npm.cmd @('run','build','--','--outDir',"$tools\web",'--emptyOutDir')
+    Invoke-DesktopBuildStep bun.exe @('run','build','--outDir',"$tools\web")
 } finally { Pop-Location }
 
 Push-Location backend-go
@@ -69,7 +66,7 @@ try {
 
 $bin = "$PWD\render-service\.native-renderer\binaries"
 New-Item -ItemType Directory -Force -Path $bin | Out-Null
-Invoke-DesktopBuildStep npm.cmd @('run','build','--prefix','render-service')
+Invoke-DesktopBuildStep bun.exe @('run','--cwd','render-service','build')
 Invoke-DesktopBuildStep go @('build','-o',"$bin\ffmpeg.exe",'render-service/tools/ffmpeg-amd-wrapper/main.go')
 $probe = (Get-Command ffprobe.exe).Source
 if ($probe -match '\\scoop\\shims\\') {

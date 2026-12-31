@@ -38,7 +38,11 @@ export function getHookFontStack(fontFamily = ""): string {
       /emoji|^sans-serif$/i.test(family),
     );
     if (!fontFamily.includes("OpenShortsSans")) {
-      families.splice(fallback < 0 ? families.length : fallback, 0, "OpenShortsSans");
+      families.splice(
+        fallback < 0 ? families.length : fallback,
+        0,
+        "OpenShortsSans",
+      );
     }
     if (fallback < 0) families.push("sans-serif");
     return addColorEmojiFallback(families.join(", "));
@@ -118,5 +122,8 @@ export const SUBTITLE_FONTS: Record<string, string> = {
 
 export function getFontStack(fontFamily: string): string {
   const stack = SUBTITLE_FONTS[fontFamily] ?? fontFamily;
-  return stack.replace(/,\s*(sans-serif|serif)\s*$/, `, ${COLOR_EMOJI_FONT_STACK}, $1`);
+  return stack.replace(
+    /,\s*(sans-serif|serif)\s*$/,
+    `, ${COLOR_EMOJI_FONT_STACK}, $1`,
+  );
 }

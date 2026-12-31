@@ -25,10 +25,7 @@ describe("Chromium acceleration options", () => {
 
   it("lets disabled acceleration use Chromium defaults", () => {
     expect(
-      getChromiumOptions(
-        { RENDER_HARDWARE_ACCELERATION: "disabled" },
-        "win32",
-      ),
+      getChromiumOptions({ RENDER_HARDWARE_ACCELERATION: "disabled" }, "win32"),
     ).toEqual({ gl: null });
   });
 

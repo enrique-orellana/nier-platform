@@ -15,7 +15,8 @@ export interface SubtitleBlock {
 }
 
 // --- Subtitle config ---
-export type SubtitleAnimation = "none" | "word-highlight" | "pop" | "karaoke" | "clean-karaoke";
+export type SubtitleAnimation =
+  "none" | "word-highlight" | "pop" | "karaoke" | "clean-karaoke";
 export type SubtitlePosition = "top" | "middle" | "bottom";
 export type SubtitleDisplayMode = "phrase" | "single-word";
 
@@ -233,7 +234,13 @@ export const subtitleStyleSchema = z.object({
   borderWidth: z.number(),
   bgColor: z.string(),
   bgOpacity: z.number().min(0).max(1),
-  animation: z.enum(["none", "word-highlight", "pop", "karaoke", "clean-karaoke"]),
+  animation: z.enum([
+    "none",
+    "word-highlight",
+    "pop",
+    "karaoke",
+    "clean-karaoke",
+  ]),
   displayMode: z.enum(["phrase", "single-word"]).default("phrase"),
   position: z.enum(["top", "middle", "bottom", "custom"]).optional(),
   positionX: z.number().min(0).max(1080).optional(),
@@ -267,12 +274,16 @@ export const subtitleCensorSchema = z.object({
 
 export const subtitleConfigSchema = z.object({
   captions: z.array(captionWordSchema),
-  blocks: z.array(z.object({
-    words: z.array(captionWordSchema),
-    startMs: z.number(),
-    endMs: z.number(),
-    text: z.string(),
-  })).optional(),
+  blocks: z
+    .array(
+      z.object({
+        words: z.array(captionWordSchema),
+        startMs: z.number(),
+        endMs: z.number(),
+        text: z.string(),
+      }),
+    )
+    .optional(),
   position: z.enum(["top", "middle", "bottom"]),
   style: subtitleStyleSchema,
   reactions: z.array(subtitleReactionSchema).optional(),
@@ -357,40 +368,45 @@ const faceTrackingCacheSchema = z.object({
         end_sec: z.number().positive(),
         strategy: z.enum(["TRACK", "GENERAL"]),
         keyframes: z.array(
-          z.object({ time_sec: z.number().min(0), rect: faceTrackingRectSchema }),
+          z.object({
+            time_sec: z.number().min(0),
+            rect: faceTrackingRectSchema,
+          }),
         ),
       }),
     ),
   }),
 });
 
-export const layoutConfigSchema = z.object({
-  format: z.enum(["standard", "streamer_stack"]),
-  facecam_size: z.enum(["small", "medium", "large"]).optional(),
-  source_width: z.number().positive().optional(),
-  source_height: z.number().positive().optional(),
-  webcam_region: sourceRegionSchema.optional(),
-  gameplay_region: sourceRegionSchema.optional(),
-  gameplay_focus: sourcePointSchema.optional(),
-  gameplay_zoom: gameplayZoomSchema.optional(),
-  streamer_tracking_enabled: z.boolean().optional(),
-  segments: z
-    .array(
-      z.object({
-        id: z.string(),
-        startMs: z.number().min(0),
-        endMs: z.number().positive(),
-        format: z.enum(["standard", "streamer_stack"]),
-        transition: z.enum(["cut", "crossfade"]).optional(),
-        transitionDurationMs: z.number().min(0).optional(),
-        gameplay_focus: sourcePointSchema.optional(),
-        gameplay_zoom: gameplayZoomSchema.optional(),
-        face_tracking_enabled: z.boolean().optional(),
-        face_tracking_cache: faceTrackingCacheSchema.optional(),
-      }),
-    )
-    .optional(),
-}).passthrough();
+export const layoutConfigSchema = z
+  .object({
+    format: z.enum(["standard", "streamer_stack"]),
+    facecam_size: z.enum(["small", "medium", "large"]).optional(),
+    source_width: z.number().positive().optional(),
+    source_height: z.number().positive().optional(),
+    webcam_region: sourceRegionSchema.optional(),
+    gameplay_region: sourceRegionSchema.optional(),
+    gameplay_focus: sourcePointSchema.optional(),
+    gameplay_zoom: gameplayZoomSchema.optional(),
+    streamer_tracking_enabled: z.boolean().optional(),
+    segments: z
+      .array(
+        z.object({
+          id: z.string(),
+          startMs: z.number().min(0),
+          endMs: z.number().positive(),
+          format: z.enum(["standard", "streamer_stack"]),
+          transition: z.enum(["cut", "crossfade"]).optional(),
+          transitionDurationMs: z.number().min(0).optional(),
+          gameplay_focus: sourcePointSchema.optional(),
+          gameplay_zoom: gameplayZoomSchema.optional(),
+          face_tracking_enabled: z.boolean().optional(),
+          face_tracking_cache: faceTrackingCacheSchema.optional(),
+        }),
+      )
+      .optional(),
+  })
+  .passthrough();
 
 export const shortVideoPropsSchema = z.object({
   videoUrl: z.string(),

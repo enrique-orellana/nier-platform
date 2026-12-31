@@ -1,16 +1,19 @@
-# React + Vite
+# OpenShorts dashboard
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Use Bun 1.5.x from this directory. The repository pins 1.5.0. Install dependencies with `bun install --frozen-lockfile --ignore-scripts`.
 
-Currently, two official plugins are available:
+| Command | Purpose |
+| --- | --- |
+| `bun run dev` | Start Vite 8 under Bun with hot reload and local API proxies |
+| `bun run build` | Check types and bundle the browser app with Bun into `dist` |
+| `bun run preview` | Serve the built app under Bun |
+| `bun run format` / `bun run format:check` | Format or check with Bun's formatter |
+| `bun run lint` | Run Bun's linter with zero warnings allowed |
+| `bun run typecheck` | Run `bun check` on TypeScript, TSX and the build script |
+| `bun test` | Run browser component tests with Bun and jsdom |
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+For a single test, pass its relative path to `bun test`. The existing Vitest-style tests run through Bun's compatibility layer. Use `bun test --parallel=3` for bounded parallelism.
 
-## React Compiler
+The production build keeps lazy chunks separate and processes Tailwind CSS through PostCSS. Only public settings listed in `build.ts` are substituted into the browser bundle. Supply them through the environment or the dashboard's local environment file. Desktop setup sets the desktop flag and output directory automatically. See [the Windows setup](../desktop/README.md).
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+The renderer, Remotion project and Studio have independent Bun lockfiles. Run their commands in the corresponding directory or use `bun run --cwd render-service build` from the repository root.

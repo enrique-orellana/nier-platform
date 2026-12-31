@@ -1,4 +1,4 @@
-FROM node:18-bookworm-slim
+FROM oven/bun:1.5.0
 
 # Install Chromium and FFmpeg for Remotion rendering
 RUN apt-get update && \
@@ -15,32 +15,32 @@ WORKDIR /app
 COPY master-export-policy.json /app/master-export-policy.json
 
 # Copy render service source
-COPY render-service/package.json render-service/package-lock.json ./
-RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
+COPY render-service/package.json render-service/bun.lock render-service/bunfig.toml ./
+RUN --mount=type=cache,target=/root/.bun/install/cache bun install --frozen-lockfile --ignore-scripts
 
 COPY render-service/tsconfig.json ./
 COPY render-service/src/ ./src/
 
 # Copy remotion source for bundling
 COPY remotion/package.json /app/remotion/package.json
-COPY remotion/package-lock.json /app/remotion/package-lock.json
+COPY remotion/bun.lock /app/remotion/bun.lock
 COPY remotion/tsconfig.json /app/remotion/tsconfig.json
 COPY remotion/src/ /app/remotion/src/
 COPY remotion/public/ /app/remotion/public/
 
 # Install remotion deps
-RUN --mount=type=cache,target=/root/.npm cd /app/remotion && npm ci --no-audit --no-fund
+RUN --mount=type=cache,target=/root/.bun/install/cache bun install --cwd /app/remotion --frozen-lockfile --ignore-scripts
 
 # Build TypeScript
-RUN npm run build
+RUN bun run build
 
 # Remotion creates a runtime cache under /app/node_modules. The image build
 # runs as root, so hand that directory to the non-root runtime user.
-RUN chown node:node /app/node_modules /app/remotion/node_modules
+RUN chown bun:bun /app/node_modules /app/remotion/node_modules
 
 # Match the backend's UID 1000 runtime user so files written to the shared
 # output volume can be removed by the API during project cleanup.
-USER node
+USER bun
 
 EXPOSE 3100
-CMD ["node", "dist/server.js"]
+CMD ["bun", "dist/server.js"]

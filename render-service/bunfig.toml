@@ -1,0 +1,9 @@
+[test]
+root = "./src"
+
+[lint]
+ignorePatterns = ["dist/"]
+
+[[lint.overrides]]
+files = ["src/version-manifest.ts"]
+rules = { "@typescript-eslint/no-explicit-any" = "off" }

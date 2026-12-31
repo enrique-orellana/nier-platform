@@ -11,12 +11,14 @@ describe("composition metadata", () => {
       height: 1920,
     };
 
-    expect(applyRequestedCompositionMetadata(composition, {
-      durationInFrames: 800,
-      fps: 25,
-      width: 608,
-      height: 1080,
-    })).toMatchObject({
+    expect(
+      applyRequestedCompositionMetadata(composition, {
+        durationInFrames: 800,
+        fps: 25,
+        width: 608,
+        height: 1080,
+      }),
+    ).toMatchObject({
       durationInFrames: 800,
       fps: 25,
       width: 608,

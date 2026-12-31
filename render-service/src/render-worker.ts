@@ -18,7 +18,10 @@ import {
 import { validateOutputFile } from "./output-validation.js";
 import { applyRequestedCompositionMetadata } from "./composition.js";
 import { outputFileNameForVersion } from "./version-render.js";
-import { needsOutputNormalization, normalizeOutputFile } from "./output-normalization.js";
+import {
+  needsOutputNormalization,
+  normalizeOutputFile,
+} from "./output-normalization.js";
 import type { RenderRequestProps } from "./render-props.js";
 import { prepareRangeProxy } from "./source-proxy.js";
 import { shouldLogRenderProgress } from "./progress.js";
@@ -53,7 +56,9 @@ export async function closeRenderBrowser(): Promise<void> {
   }
 }
 
-async function persistRenderMetrics(summary: RenderStageSummary): Promise<void> {
+async function persistRenderMetrics(
+  summary: RenderStageSummary,
+): Promise<void> {
   const metricsUrl = process.env.RENDER_METRICS_URL?.trim();
   if (!metricsUrl) return;
 
@@ -86,7 +91,10 @@ async function persistRenderMetrics(summary: RenderStageSummary): Promise<void> 
       throw new Error(`metrics endpoint returned HTTP ${response.status}`);
     }
   } catch (err) {
-    console.error(`[render-worker] Could not persist render metrics for ${summary.renderId}:`, err);
+    console.error(
+      `[render-worker] Could not persist render metrics for ${summary.renderId}:`,
+      err,
+    );
   } finally {
     clearTimeout(timeout);
   }
@@ -115,14 +123,15 @@ function layoutContainsStandardSegment(layout: unknown): boolean {
     segments?: unknown;
   };
   if (candidate.format === "standard") return true;
-  return Array.isArray(candidate.segments)
-    && candidate.segments.some(
-      (segment) => (
-        segment
-        && typeof segment === "object"
-        && (segment as { format?: unknown }).format === "standard"
-      ),
-    );
+  return (
+    Array.isArray(candidate.segments) &&
+    candidate.segments.some(
+      (segment) =>
+        segment &&
+        typeof segment === "object" &&
+        (segment as { format?: unknown }).format === "standard",
+    )
+  );
 }
 
 /**
@@ -165,7 +174,7 @@ export async function executeRender(params: RenderParams): Promise<void> {
     job.progress = 0;
 
     console.log(
-      `[render-worker] Starting render ${renderId} (job=${jobId}, clip=${clipIndex})`
+      `[render-worker] Starting render ${renderId} (job=${jobId}, clip=${clipIndex})`,
     );
 
     const bundleLocation = await measureStage("bundle_prepare", () =>
@@ -220,7 +229,8 @@ export async function executeRender(params: RenderParams): Promise<void> {
     );
     renderProps.videoUrl = sourceRange.videoUrl;
     renderProps.videoStartSeconds = sourceRange.videoStartSeconds;
-    renderProps.standardBackgroundVideoUrl = sourceRange.standardBackgroundVideoUrl;
+    renderProps.standardBackgroundVideoUrl =
+      sourceRange.standardBackgroundVideoUrl;
 
     // Select the composition with the provided input props
     const composition = await measureStage("composition_select", async () => {
@@ -231,7 +241,10 @@ export async function executeRender(params: RenderParams): Promise<void> {
         puppeteerInstance: renderBrowser ?? undefined,
         mediaCacheSizeInBytes,
       });
-      return applyRequestedCompositionMetadata(selectedComposition, renderProps);
+      return applyRequestedCompositionMetadata(
+        selectedComposition,
+        renderProps,
+      );
     });
 
     // Determine output directory and file path
@@ -239,7 +252,11 @@ export async function executeRender(params: RenderParams): Promise<void> {
     fs.mkdirSync(jobOutputDir, { recursive: true });
 
     const timestamp = Date.now();
-    const outputFileName = outputFileNameForVersion(clipIndex, props.versionId, timestamp);
+    const outputFileName = outputFileNameForVersion(
+      clipIndex,
+      props.versionId,
+      timestamp,
+    );
     outputLocation = path.join(jobOutputDir, outputFileName);
 
     console.log(`[render-worker] Output: ${outputLocation}`);
@@ -259,7 +276,7 @@ export async function executeRender(params: RenderParams): Promise<void> {
                 ...renderAcceleration,
                 ffmpegOverride: createAmfFfmpegOverride(),
               }
-          : undefined,
+            : undefined,
         ),
         concurrency: renderConcurrency,
         enforceAudioTrack: true,
@@ -286,7 +303,13 @@ export async function executeRender(params: RenderParams): Promise<void> {
     };
     let wasNormalized = false;
     await measureStage("normalization", async () => {
-      if (await needsOutputNormalization(outputLocation, outputExpectation, policy)) {
+      if (
+        await needsOutputNormalization(
+          outputLocation,
+          outputExpectation,
+          policy,
+        )
+      ) {
         await normalizeOutputFile(outputLocation, {
           fps: renderProps.fps,
           hasAudio: true,
@@ -305,10 +328,15 @@ export async function executeRender(params: RenderParams): Promise<void> {
     // Success
     job.status = "done";
     job.progress = 100;
-    const relativeOutputPath = path.relative(outputDir, outputLocation).split(path.sep).join("/");
+    const relativeOutputPath = path
+      .relative(outputDir, outputLocation)
+      .split(path.sep)
+      .join("/");
     job.outputUrl = `/output/${relativeOutputPath}`;
 
-    console.log(`[render-worker] Render ${renderId} completed: ${outputLocation}`);
+    console.log(
+      `[render-worker] Render ${renderId} completed: ${outputLocation}`,
+    );
   } catch (err) {
     job.status = "error";
     job.error = err instanceof Error ? err.message : String(err);
@@ -332,7 +360,10 @@ export async function executeRender(params: RenderParams): Promise<void> {
       error: job.error,
       startedAt: renderStartedAtISO,
       finishedAt: new Date().toISOString(),
-      totalDurationMs: Math.max(0, Math.round(performance.now() - renderStartedAt)),
+      totalDurationMs: Math.max(
+        0,
+        Math.round(performance.now() - renderStartedAt),
+      ),
       stageDurationsMs,
       renderConcurrency,
       workerCount,

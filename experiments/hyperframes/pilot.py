@@ -67,7 +67,7 @@ def remotion(work, result):
     body = dict(jobId="probe", clipIndex=0, props=json.loads((work / "props.json").read_text()))
     with (work / "remotion.log").open("wb") as log:
         start = time.perf_counter()
-        proc = subprocess.Popen(["node", "dist/server.js"], cwd=ROOT / "render-service",
+        proc = subprocess.Popen(["bun", "dist/server.js"], cwd=ROOT / "render-service",
                                 env=env, stdin=subprocess.PIPE, stdout=log, stderr=log)
         try:
             with measure(proc, start, result):
@@ -98,7 +98,7 @@ def remotion(work, result):
 
 def hyperframes(work, result):
     from measure import measure
-    args = ["node", CLI, "render", "--fps", "30", "--workers", "2", "--gpu",
+    args = ["bun", CLI, "render", "--fps", "30", "--workers", "2", "--gpu",
             "--video-bitrate", "40M", "--output", work / "hyperframes.mp4"]
     with (work / "hyperframes.log").open("wb") as log:
         start = time.perf_counter()
@@ -114,7 +114,7 @@ def main():
     job = own_process_tree()
     work = prepare()
     with (work / "check.json").open("wb") as out, (work / "check.log").open("wb") as err:
-        subprocess.run(["node", CLI, "check", "--json"], cwd=work / "studio",
+        subprocess.run(["bun", CLI, "check", "--json"], cwd=work / "studio",
                        env=hyperframes_env(), stdout=out, stderr=err, timeout=180, check=True)
     check = json.loads((work / "check.json").read_bytes())
     if not check["ok"] or check["browserSkipped"]:
@@ -139,7 +139,7 @@ def preview():
         raise SystemExit("Run the pilot first to generate a Studio project.")
     project = latest.parent / "studio"
     print(project, flush=True)
-    subprocess.run(["node", CLI, "preview", "--foreground", "--open", "--browser-path", BRAVE],
+    subprocess.run(["bun", CLI, "preview", "--foreground", "--open", "--browser-path", BRAVE],
                    env=hyperframes_env(), cwd=project, check=True)
 
 

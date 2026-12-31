@@ -20,7 +20,9 @@ describe("selectRenderConcurrency", () => {
 
   it("falls back to one worker for invalid values", () => {
     expect(selectRenderConcurrency({ requested: 0, available: 8 })).toBe(1);
-    expect(selectRenderConcurrency({ requested: Number.NaN, available: 8 })).toBe(1);
+    expect(
+      selectRenderConcurrency({ requested: Number.NaN, available: 8 }),
+    ).toBe(1);
     expect(selectRenderConcurrency({ requested: 4, available: 0 })).toBe(1);
   });
 });

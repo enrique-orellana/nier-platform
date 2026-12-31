@@ -4,10 +4,14 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "tsx watch src/server.ts",
-    "build": "tsc",
-    "start": "node dist/server.js",
-    "test": "vitest run"
+    "dev": "bun --watch src/server.ts",
+    "typecheck": "bun check",
+    "build": "bun check && bun build src/server.ts --target=bun --packages external --outfile dist/server.js",
+    "start": "bun dist/server.js",
+    "test": "bun test ./src",
+    "format": "bun fmt src",
+    "format:check": "bun fmt --check src",
+    "lint": "bun lint --no-script --max-warnings=0 src"
   },
   "dependencies": {
     "@remotion/bundler": "4.0.509",
@@ -18,10 +22,9 @@
     "zod": "^4.3.6"
   },
   "devDependencies": {
+    "@types/bun": "1.5.0",
     "@types/express": "^5.0.0",
-    "@types/uuid": "^10.0.0",
-    "tsx": "^4.19.0",
-    "typescript": "^5.4.0",
-    "vitest": "^2.1.9"
-  }
+    "@types/uuid": "^10.0.0"
+  },
+  "packageManager": "bun@1.5.0"
 }

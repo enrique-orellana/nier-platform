@@ -29,7 +29,13 @@ export function rangeProxyCacheName(
   sourceSize: number,
   sourceMtimeMs: number,
 ): string {
-  const key = JSON.stringify({ sourcePath, startSeconds, durationSeconds, sourceSize, sourceMtimeMs });
+  const key = JSON.stringify({
+    sourcePath,
+    startSeconds,
+    durationSeconds,
+    sourceSize,
+    sourceMtimeMs,
+  });
   return `clip-${crypto.createHash("sha256").update(key).digest("hex").slice(0, 16)}.mp4`;
 }
 
@@ -40,11 +46,37 @@ export function buildRangeProxyArgs(
   durationSeconds: number,
 ): string[] {
   return [
-    "-y", "-ss", String(startSeconds), "-i", sourcePath, "-t", String(durationSeconds),
-    "-map", "0:v:0", "-map", "0:a:0?",
-    "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
-    "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "192k", "-shortest",
-    "-movflags", "+faststart", proxyPath,
+    "-y",
+    "-ss",
+    String(startSeconds),
+    "-i",
+    sourcePath,
+    "-t",
+    String(durationSeconds),
+    "-map",
+    "0:v:0",
+    "-map",
+    "0:a:0?",
+    "-c:v",
+    "libx264",
+    "-preset",
+    "veryfast",
+    "-crf",
+    "18",
+    "-pix_fmt",
+    "yuv420p",
+    "-c:a",
+    "aac",
+    "-ar",
+    "48000",
+    "-ac",
+    "2",
+    "-b:a",
+    "192k",
+    "-shortest",
+    "-movflags",
+    "+faststart",
+    proxyPath,
   ];
 }
 
@@ -71,11 +103,29 @@ export function buildStandardBackgroundProxyArgs(
   durationSeconds: number,
 ): string[] {
   return [
-    "-y", "-ss", String(startSeconds), "-i", sourcePath, "-t", String(durationSeconds),
-    "-map", "0:v:0",
-    "-vf", "scale=960:-2:flags=fast_bilinear,boxblur=luma_radius=12:luma_power=1",
-    "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
-    "-an", "-movflags", "+faststart", proxyPath,
+    "-y",
+    "-ss",
+    String(startSeconds),
+    "-i",
+    sourcePath,
+    "-t",
+    String(durationSeconds),
+    "-map",
+    "0:v:0",
+    "-vf",
+    "scale=960:-2:flags=fast_bilinear,boxblur=luma_radius=12:luma_power=1",
+    "-c:v",
+    "libx264",
+    "-preset",
+    "veryfast",
+    "-crf",
+    "18",
+    "-pix_fmt",
+    "yuv420p",
+    "-an",
+    "-movflags",
+    "+faststart",
+    proxyPath,
   ];
 }
 
@@ -94,17 +144,29 @@ function localOutputPath(videoUrl: string, outputDir: string): string | null {
   } catch {
     return null;
   }
-  if (!(parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")) return null;
+  if (!(parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1"))
+    return null;
   const prefix = "/output/";
   if (!parsed.pathname.startsWith(prefix)) return null;
-  const candidate = path.resolve(outputDir, decodeURIComponent(parsed.pathname.slice(prefix.length)));
+  const candidate = path.resolve(
+    outputDir,
+    decodeURIComponent(parsed.pathname.slice(prefix.length)),
+  );
   const root = path.resolve(outputDir);
-  if (candidate !== root && !candidate.startsWith(`${root}${path.sep}`)) return null;
+  if (candidate !== root && !candidate.startsWith(`${root}${path.sep}`))
+    return null;
   return candidate;
 }
 
-function proxyUrl(outputDir: string, proxyPath: string, serverPort: number): string {
-  const relativePath = path.relative(outputDir, proxyPath).split(path.sep).join("/");
+function proxyUrl(
+  outputDir: string,
+  proxyPath: string,
+  serverPort: number,
+): string {
+  const relativePath = path
+    .relative(outputDir, proxyPath)
+    .split(path.sep)
+    .join("/");
   return `http://localhost:${serverPort}/output/${relativePath}`;
 }
 
@@ -114,9 +176,13 @@ function isGeneratedClipPath(sourcePath: string): boolean {
 
 function runFfmpeg(args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
-    const child = spawn("ffmpeg", args, { stdio: ["ignore", "ignore", "pipe"] });
+    const child = spawn("ffmpeg", args, {
+      stdio: ["ignore", "ignore", "pipe"],
+    });
     let stderr = "";
-    child.stderr.on("data", (chunk) => { stderr += String(chunk); });
+    child.stderr.on("data", (chunk) => {
+      stderr += String(chunk);
+    });
     child.on("error", reject);
     child.on("close", (code) => {
       if (code === 0) resolve();
@@ -125,7 +191,11 @@ function runFfmpeg(args: string[]): Promise<void> {
           .replace(/https?:\/\/[^\s"'<>]+/gi, "[remote media URL]")
           .trim()
           .slice(-2000);
-        reject(new Error(safeStderr || `range proxy ffmpeg failed with code ${code}`));
+        reject(
+          new Error(
+            safeStderr || `range proxy ffmpeg failed with code ${code}`,
+          ),
+        );
       }
     });
   });
@@ -134,12 +204,14 @@ function runFfmpeg(args: string[]): Promise<void> {
 function normalizeRemoteSourceOrigin(value: string): string | null {
   try {
     const origin = new URL(value);
-    if ((origin.protocol !== "http:" && origin.protocol !== "https:")
-      || origin.username
-      || origin.password
-      || origin.pathname !== "/"
-      || origin.search
-      || origin.hash) {
+    if (
+      (origin.protocol !== "http:" && origin.protocol !== "https:") ||
+      origin.username ||
+      origin.password ||
+      origin.pathname !== "/" ||
+      origin.search ||
+      origin.hash
+    ) {
       return null;
     }
     return origin.origin;
@@ -156,22 +228,29 @@ export function storageProxySourceUrl(videoUrl: string): string | null {
   } catch {
     return null;
   }
-  if (parsed.origin !== "http://openshorts-storage.invalid"
-    || parsed.pathname !== "/api/storage/content"
-    || !parsed.searchParams.get("bucket")
-    || !parsed.searchParams.get("key")
-    || parsed.hash) {
+  if (
+    parsed.origin !== "http://openshorts-storage.invalid" ||
+    parsed.pathname !== "/api/storage/content" ||
+    !parsed.searchParams.get("bucket") ||
+    !parsed.searchParams.get("key") ||
+    parsed.hash
+  ) {
     return null;
   }
   const key = parsed.searchParams.get("key")!;
-  if (key.includes("\\") || key.includes("\0")
-    || key.split("/").some((part) => !part || part === "." || part === "..")) {
+  if (
+    key.includes("\\") ||
+    key.includes("\0") ||
+    key.split("/").some((part) => !part || part === "." || part === "..")
+  ) {
     return null;
   }
   const storageBase = normalizeRemoteSourceOrigin(
     process.env.RENDER_SOURCE_PROXY_STORAGE_BASE_URL?.trim() || "",
   );
-  return storageBase ? `${storageBase}${parsed.pathname}${parsed.search}` : null;
+  return storageBase
+    ? `${storageBase}${parsed.pathname}${parsed.search}`
+    : null;
 }
 
 function providerOrigins(): string[] {
@@ -183,9 +262,11 @@ function providerOrigins(): string[] {
     if (!value?.trim()) return [];
     try {
       const endpoint = new URL(value.trim());
-      if ((endpoint.protocol !== "http:" && endpoint.protocol !== "https:")
-        || endpoint.username
-        || endpoint.password) {
+      if (
+        (endpoint.protocol !== "http:" && endpoint.protocol !== "https:") ||
+        endpoint.username ||
+        endpoint.password
+      ) {
         return [];
       }
       return [endpoint.origin];
@@ -203,30 +284,40 @@ function signedRemoteSourceUrl(videoUrl: string): string | null {
     return null;
   }
 
-  if ((parsed.protocol !== "http:" && parsed.protocol !== "https:")
-    || parsed.username
-    || parsed.password) {
+  if (
+    (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
+    parsed.username ||
+    parsed.password
+  ) {
     return null;
   }
 
-  const configuredOrigins = process.env.RENDER_SOURCE_PROXY_ALLOWED_ORIGINS
-    ?.split(",")
-    .map((origin) => normalizeRemoteSourceOrigin(origin.trim()))
-    .filter((origin): origin is string => Boolean(origin));
+  const configuredOrigins =
+    process.env.RENDER_SOURCE_PROXY_ALLOWED_ORIGINS?.split(",")
+      .map((origin) => normalizeRemoteSourceOrigin(origin.trim()))
+      .filter((origin): origin is string => Boolean(origin));
   const allowedOrigins = configuredOrigins?.length
     ? configuredOrigins
     : providerOrigins();
   if (!allowedOrigins.includes(parsed.origin)) return null;
 
-  const hasSignature = [...parsed.searchParams.entries()].some(([name, value]) => {
-    const normalizedName = name.toLowerCase();
-    return (normalizedName === "x-amz-signature" || normalizedName === "signature")
-      && Boolean(value.trim());
-  });
+  const hasSignature = [...parsed.searchParams.entries()].some(
+    ([name, value]) => {
+      const normalizedName = name.toLowerCase();
+      return (
+        (normalizedName === "x-amz-signature" ||
+          normalizedName === "signature") &&
+        Boolean(value.trim())
+      );
+    },
+  );
   return hasSignature ? parsed.toString() : null;
 }
 
-async function ensureCachedProxy(cachePath: string, args: string[]): Promise<void> {
+async function ensureCachedProxy(
+  cachePath: string,
+  args: string[],
+): Promise<void> {
   if (fs.existsSync(cachePath) && fs.statSync(cachePath).size > 0) return;
 
   const temporaryPath = rangeProxyTemporaryPath(
@@ -244,7 +335,9 @@ async function ensureCachedProxy(cachePath: string, args: string[]): Promise<voi
 
 const inFlightProxies = new Map<string, Promise<RangeProxyResult>>();
 
-export function prepareRangeProxy(options: RangeProxyOptions): Promise<RangeProxyResult> {
+export function prepareRangeProxy(
+  options: RangeProxyOptions,
+): Promise<RangeProxyResult> {
   const {
     videoUrl,
     outputDir,
@@ -255,8 +348,16 @@ export function prepareRangeProxy(options: RangeProxyOptions): Promise<RangeProx
     durationSeconds,
     includeStandardBackground = false,
   } = options;
-  if (!Number.isFinite(startSeconds) || startSeconds < 0 || !Number.isFinite(durationSeconds) || durationSeconds <= 0) {
-    return Promise.resolve({ videoUrl, videoStartSeconds: Math.max(0, startSeconds || 0) });
+  if (
+    !Number.isFinite(startSeconds) ||
+    startSeconds < 0 ||
+    !Number.isFinite(durationSeconds) ||
+    durationSeconds <= 0
+  ) {
+    return Promise.resolve({
+      videoUrl,
+      videoStartSeconds: Math.max(0, startSeconds || 0),
+    });
   }
   const localSourcePath = localOutputPath(videoUrl, outputDir);
   const remoteSourceUrl = localSourcePath
@@ -271,7 +372,9 @@ export function prepareRangeProxy(options: RangeProxyOptions): Promise<RangeProx
   }
 
   const sourceIsGeneratedClip = Boolean(
-    localSourcePath && startSeconds === 0 && isGeneratedClipPath(localSourcePath),
+    localSourcePath &&
+    startSeconds === 0 &&
+    isGeneratedClipPath(localSourcePath),
   );
   if (sourceIsGeneratedClip && !includeStandardBackground) {
     return Promise.resolve({ videoUrl, videoStartSeconds: 0 });
@@ -283,12 +386,19 @@ export function prepareRangeProxy(options: RangeProxyOptions): Promise<RangeProx
   // Keep range proxies inside the owning job directory so project deletion
   // removes the cache together with the rendered output.
   const sharedCacheDir = path.join(outputDir, jobId, "render-cache");
-  const cacheDir = Number.isInteger(clipIndex) && clipIndex! >= 0
-    ? path.join(sharedCacheDir, `clip-${clipIndex}`)
-    : sharedCacheDir;
+  const cacheDir =
+    Number.isInteger(clipIndex) && clipIndex! >= 0
+      ? path.join(sharedCacheDir, `clip-${clipIndex}`)
+      : sharedCacheDir;
   const cachePath = path.join(
     cacheDir,
-    rangeProxyCacheName(cacheSourceIdentity, startSeconds, durationSeconds, sourceSize, sourceMtimeMs),
+    rangeProxyCacheName(
+      cacheSourceIdentity,
+      startSeconds,
+      durationSeconds,
+      sourceSize,
+      sourceMtimeMs,
+    ),
   );
   const standardBackgroundPath = includeStandardBackground
     ? path.join(
@@ -312,7 +422,12 @@ export function prepareRangeProxy(options: RangeProxyOptions): Promise<RangeProx
     if (foregroundProxyPath) {
       await ensureCachedProxy(
         foregroundProxyPath,
-        buildRangeProxyArgs(sourcePath, foregroundProxyPath, startSeconds, durationSeconds),
+        buildRangeProxyArgs(
+          sourcePath,
+          foregroundProxyPath,
+          startSeconds,
+          durationSeconds,
+        ),
       );
     }
 

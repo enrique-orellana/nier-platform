@@ -457,8 +457,8 @@ export default function ResultCard({
         try {
           const jsonErr = JSON.parse(errText);
           throw new Error(jsonErr.detail || errText);
-        } catch (e) {
-          throw new Error(errText);
+        } catch (cause) {
+          throw new Error(errText, { cause });
         }
       }
 
@@ -643,8 +643,8 @@ export default function ResultCard({
         try {
           const jsonErr = JSON.parse(errText);
           throw new Error(jsonErr.detail || errText);
-        } catch (e) {
-          throw new Error(errText);
+        } catch (cause) {
+          throw new Error(errText, { cause });
         }
       }
 
@@ -716,8 +716,8 @@ export default function ResultCard({
         try {
           const jsonErr = JSON.parse(errText);
           throw new Error(jsonErr.detail || errText);
-        } catch (e) {
-          throw new Error(errText);
+        } catch (cause) {
+          throw new Error(errText, { cause });
         }
       }
 

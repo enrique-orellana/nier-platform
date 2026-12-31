@@ -172,12 +172,11 @@ export const getHookBoxStyle = (
     padding: `${(isHeadlineCards ? 4 : 8) * scale}px ${
       (isHeadlineCards ? 8 : 12) * scale
     }px`,
-    borderRadius: isStreamer
-      ? "0px"
-      : `${(isHeadlineCards ? 4 : 8) * scale}px`,
-    boxShadow: isStreamer || isHeadlineCards
-      ? "none"
-      : "0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.1)",
+    borderRadius: isStreamer ? "0px" : `${(isHeadlineCards ? 4 : 8) * scale}px`,
+    boxShadow:
+      isStreamer || isHeadlineCards
+        ? "none"
+        : "0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.1)",
     WebkitTextStroke: isStreamer
       ? `${Math.max(2, Math.round(2 * scale))}px #000000`
       : undefined,
@@ -190,7 +189,7 @@ export const getHookBoxStyle = (
 
 export const getHookCardStackStyle = (
   boxStyle: string = "rounded",
-  renderWidth = HOOK_PREVIEW_WIDTH,
+  _renderWidth = HOOK_PREVIEW_WIDTH,
 ): CSSProperties => {
   if (normalizeHookBoxStyle(boxStyle) !== "headline_cards") return {};
   return {
