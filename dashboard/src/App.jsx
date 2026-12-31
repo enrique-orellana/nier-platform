@@ -96,7 +96,7 @@ import {
   pickCodexEffort,
   pickCodexModel,
 } from "./lib/openaiCodex";
-import { getApiUrl } from "./config";
+import { getApiUrl, localModelUrl } from "./config";
 import {
   OPENROUTER_BASE_URL,
   requiresAiApiKey,
@@ -298,7 +298,9 @@ const CONFIGURED_LMSTUDIO_BASE_URL = (
 const CONFIGURED_AI_QUALITY_PRESET = (
   import.meta.env.VITE_AI_QUALITY_PRESET || "balanced"
 ).trim();
-const DEFAULT_OLLAMA_BASE_URL = "http://host.docker.internal:11434";
+const DEFAULT_OLLAMA_BASE_URL = localModelUrl(
+  "http://host.docker.internal:11434",
+);
 
 // Mock polling function
 const pollJob = async (jobId) => {
@@ -322,13 +324,13 @@ function App() {
   );
   const [aiBaseUrl, setAiBaseUrl] = useState(
     () =>
-      localStorage.getItem("ai_base_url_v1") ||
-      CONFIGURED_LMSTUDIO_BASE_URL ||
+      localModelUrl(localStorage.getItem("ai_base_url_v1")) ||
+      localModelUrl(CONFIGURED_LMSTUDIO_BASE_URL) ||
       "",
   );
   const [ollamaBaseUrl, setOllamaBaseUrl] = useState(
     () =>
-      localStorage.getItem("local_ollama_base_url_v1") ||
+      localModelUrl(localStorage.getItem("local_ollama_base_url_v1")) ||
       DEFAULT_OLLAMA_BASE_URL,
   );
   const [ollamaModel, setOllamaModel] = useState(

@@ -109,15 +109,26 @@ func main() {
 		Handler:           httpapi.NewServerWithDependenciesAndSchedulerAndStorage(cfg, store, runner, translationClient, scheduler, objectStorage).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
+	if os.Getenv("OPENSHORTS_DESKTOP") == "1" {
+		server.Addr = "127.0.0.1" + server.Addr
+		server.Handler = desktopHandler(server.Handler, os.Getenv("OPENSHORTS_WEB_DIR"), cfg.RenderServiceURL, cfg.Port)
+	}
 
 	serverErrors := make(chan error, 1)
 	go func() {
-		log.Printf("control plane listening on %s", cfg.Address())
+		log.Printf("control plane listening on %s", server.Addr)
 		serverErrors <- server.ListenAndServe()
 	}()
 
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
+	if os.Getenv("OPENSHORTS_DESKTOP") == "1" {
+		go func() {
+			// The launcher owns this pipe. EOF also covers an unexpected exit.
+			_, _ = os.Stdin.Read(make([]byte, 1))
+			stop <- syscall.SIGTERM
+		}()
+	}
 	select {
 	case err := <-serverErrors:
 		if !errors.Is(err, http.ErrServerClosed) {

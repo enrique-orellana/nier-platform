@@ -2,6 +2,7 @@ import React from "react";
 import { ExternalLink, Eye, EyeOff, Loader2, RefreshCw } from "lucide-react";
 
 import { buildVisibleProviders } from "../lib/lmStudio";
+import { localModelUrl } from "../config";
 import { codexStatusLabel } from "../lib/openaiCodex";
 import {
   Badge,
@@ -51,7 +52,7 @@ export default function AISettingsPanel({
   onConnectCodex = () => {},
   onDisconnectCodex = () => {},
   onRefreshCodexModels = () => {},
-  ollamaBaseUrl = "http://host.docker.internal:11434",
+  ollamaBaseUrl = localModelUrl("http://host.docker.internal:11434"),
   setOllamaBaseUrl = () => {},
   ollamaModel = "",
   setOllamaModel = () => {},
@@ -634,7 +635,7 @@ export default function AISettingsPanel({
               <Input
                 value={ollamaBaseUrl}
                 onChange={(event) => setOllamaBaseUrl(event.target.value)}
-                placeholder="http://host.docker.internal:11434"
+                placeholder={localModelUrl("http://host.docker.internal:11434")}
                 aria-label="Ollama URL"
                 autoComplete="url"
               />

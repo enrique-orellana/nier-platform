@@ -8,6 +8,26 @@ import main
 from openshorts.observability.audit_capture import AuditEmitter
 
 
+class YouTubeCookieTests(unittest.TestCase):
+    def test_failed_download_removes_private_cookie_file(self):
+        secret = "synthetic-cookie-value"
+        paths = []
+
+        def fail_download(url, output_dir, cookie_path):
+            paths.append(Path(cookie_path))
+            self.assertEqual(paths[0].read_text(encoding="utf-8"), secret)
+            raise RuntimeError("offline")
+
+        with patch.dict(os.environ, {"YOUTUBE_COOKIES": secret}), \
+                patch.object(main, "yt_dlp", Mock()), \
+                patch.object(main, "_download_youtube_video", fail_download), \
+                patch("builtins.print") as output:
+            with self.assertRaisesRegex(RuntimeError, "offline"):
+                main.download_youtube_video("https://example.invalid/video")
+        self.assertFalse(paths[0].exists())
+        self.assertNotIn(secret, str(output.call_args_list))
+
+
 class DirectVideoUrlTests(unittest.TestCase):
     def setUp(self):
         self.storage_env = patch.dict(

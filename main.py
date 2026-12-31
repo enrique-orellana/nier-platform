@@ -577,7 +577,8 @@ def _get_yolo_model():
             if model is None:
                 from ultralytics import YOLO
 
-                model = YOLO("yolov8n.pt")
+                weights = Path(__file__).with_name("yolov8n.pt")
+                model = YOLO(str(weights) if weights.is_file() else "yolov8n.pt")
     return model
 
 
@@ -1446,6 +1447,15 @@ def download_youtube_video(url, output_dir="."):
     if yt_dlp is None:
         raise RuntimeError("yt-dlp is required for URL ingestion")
 
+    with tempfile.TemporaryDirectory(prefix="openshorts-ytdlp-") as directory:
+        cookies_path = None
+        if cookies := os.environ.get("YOUTUBE_COOKIES"):
+            cookies_path = str(Path(directory) / "cookies.txt")
+            Path(cookies_path).write_text(cookies, encoding="utf-8")
+        return _download_youtube_video(url, output_dir, cookies_path)
+
+
+def _download_youtube_video(url, output_dir, cookies_path):
     """
     Downloads a YouTube video using yt-dlp.
     Returns the path to the downloaded video and the video title.
@@ -1454,25 +1464,6 @@ def download_youtube_video(url, output_dir="."):
     print("📥 Downloading video from YouTube...")
     step_start_time = time.time()
 
-    cookies_path = '/app/cookies.txt'
-    cookies_env = os.environ.get("YOUTUBE_COOKIES")
-    if cookies_env:
-        print("🍪 Found YOUTUBE_COOKIES env var, creating cookies file inside container...")
-        try:
-            with open(cookies_path, 'w') as f:
-                f.write(cookies_env)
-            if os.path.exists(cookies_path):
-                 print(f"   Debug: Cookies file created. Size: {os.path.getsize(cookies_path)} bytes")
-                 with open(cookies_path, 'r') as f:
-                     content = f.read(100)
-                     print(f"   Debug: First 100 chars of cookie file: {content}")
-        except Exception as e:
-            print(f"⚠️ Failed to write cookies file: {e}")
-            cookies_path = None
-    else:
-        cookies_path = None
-        print("⚠️ YOUTUBE_COOKIES env var not found.")
-    
     # Common yt-dlp options to work around YouTube bot detection.
     # extractor_args tries multiple player clients in order; tv_embed / android
     # avoid the OAuth/PO-token checks that block server IPs.

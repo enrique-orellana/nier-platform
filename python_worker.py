@@ -294,6 +294,9 @@ def _run_clip_generation(request: Mapping[str, Any]) -> tuple[int, dict[str, Any
         else build_clip_generation_command(request)
     )
     environment = build_clip_generation_environment(request)
+    if os.environ.get("OPENSHORTS_DESKTOP") == "1":
+        # Desktop jobs run in the user's media folder, outside the checkout.
+        command[1] = str(Path(__file__).resolve().with_name("main.py"))
 
     process = subprocess.Popen(
         [sys.executable, *command],

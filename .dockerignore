@@ -38,6 +38,8 @@ dashboard/node_modules/
 videos/
 
 # Cache and Data
+.local-data/
+desktop/target/
 *.pt
 .cache/
 **/.cache/

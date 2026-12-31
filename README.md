@@ -127,18 +127,24 @@ OpenShorts is free. You only pay for the AI APIs you use — and most have gener
 
 ---
 
+## Windows desktop
+
+Double-click **OpenShorts** on the desktop. The native control window starts the local services and opens the editor in Brave. Use **Stop all** to release the services and **Start all** to restart them. Finish active exports before stopping. Closing the control window also shuts down the services it started.
+
+See [desktop setup and storage](desktop/README.md) for installing or rebuilding on Windows without Docker.
+
 ## Requirements
 
 - **OpenAI Codex (ChatGPT)** — optional alternative to a Gemini API key; connect it from Dashboard **Settings** with the device-code flow and no OpenAI API key.
 
-- **Docker & Docker Compose**
+- **Docker & Docker Compose** for container deployments only
 - **Google Gemini API Key** ([Free — get it here](https://aistudio.google.com/app/apikey)) — required for Gemini AI features; use OpenAI Codex as an alternative.
 - **ElevenLabs API Key** ([Free tier](https://elevenlabs.io)) — optional for voice dubbing
 - **Upload-Post API Key** ([free tier](https://upload-post.com)) — required for direct social posting
 
 ---
 
-## Getting Started
+## Getting Started with Docker
 
 ### 1. Clone
 ```bash

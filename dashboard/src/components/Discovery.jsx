@@ -21,7 +21,7 @@ import {
   Inbox,
   Clock,
 } from "lucide-react";
-import { getApiUrl } from "../config";
+import { getApiUrl, localModelUrl } from "../config";
 import { DiscoveryDialog, FolderTile, ClipPreview } from "./DiscoveryLibrary";
 import SourceMoments, { ProjectStatus } from "./DiscoveryInbox";
 import DiscoveryActivity from "./DiscoveryActivity";
@@ -308,7 +308,7 @@ export default function Discovery({
   const [models, setModels] = useState({});
   const [keys, setKeys] = useState({});
   const [studioOrigin, setStudioOrigin] = useState(
-    studioUrl || "http://host.docker.internal:1234",
+    localModelUrl(studioUrl || "http://host.docker.internal:1234"),
   );
   const isCodex = provider === "openai-codex";
   const suggestions =

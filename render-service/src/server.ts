@@ -181,6 +181,12 @@ process.once("SIGTERM", () => {
 process.once("SIGINT", () => {
   void shutdown("SIGINT").finally(() => process.exit(0));
 });
+if (process.env.OPENSHORTS_DESKTOP === "1") {
+  process.stdin.once("end", () => {
+    void shutdown("desktop").finally(() => process.exit(0));
+  });
+  process.stdin.resume();
+}
 
 async function main() {
   console.log("[render-service] Initializing Remotion bundle...");
@@ -197,9 +203,12 @@ async function main() {
   setRenderBrowser(browser);
   console.log("[render-service] Reusable Remotion browser ready.");
 
-  httpServer = app.listen(PORT, () => {
+  const listening = () => {
     console.log(`[render-service] Listening on port ${PORT}`);
-  });
+  };
+  httpServer = process.env.OPENSHORTS_DESKTOP === "1"
+    ? app.listen(PORT, "127.0.0.1", listening)
+    : app.listen(PORT, listening);
 }
 
 main().catch((err) => {

@@ -12,6 +12,7 @@
 !.codex/skills/graphify/**
 .npm/
 .local-data
+desktop/target/
 
 # YOLO model
 *.pt
