@@ -1,6 +1,7 @@
 """Run on Windows after setup with the launcher closed. Does not submit jobs."""
 
 import json
+from pathlib import Path
 import queue
 import socket
 import subprocess
@@ -11,8 +12,37 @@ import unittest
 from unittest.mock import patch
 from urllib.request import urlopen
 
+import win32api
+import win32con
+import win32gui
+from win32com.client import Dispatch
+
 from supervisor import AUDIO, EDITOR, OLLAMA, RENDER, ROOT, healthy, ollama_env
-from database import PORT, check_port
+from database import PORT, TOOLS, check_port
+
+
+class LauncherIconTests(unittest.TestCase):
+    def test_gpui_icon_loads_at_small_and_large_sizes(self):
+        module = win32api.LoadLibraryEx(
+            str(TOOLS / "OpenShorts.exe"), 0, win32con.LOAD_LIBRARY_AS_DATAFILE
+        )
+        self.addCleanup(win32api.FreeLibrary, module)
+        # GPUI looks up resource 1. Do not allow the system icon as a fallback.
+        for size in (16, 32, 48, 256):
+            with self.subTest(size=size):
+                icon = win32gui.LoadImage(module, 1, win32con.IMAGE_ICON, size, size, 0)
+                self.assertTrue(icon)
+                win32gui.DestroyIcon(icon)
+
+    def test_shortcut_uses_installed_executable_icon(self):
+        shell = Dispatch("WScript.Shell")
+        shortcut = Path(shell.SpecialFolders("Desktop")) / "OpenShorts.lnk"
+        self.assertTrue(shortcut.is_file())
+        link = shell.CreateShortcut(str(shortcut))
+        path, index = link.IconLocation.rsplit(",", 1)
+        self.assertEqual(Path(link.TargetPath), TOOLS / "OpenShorts.exe")
+        self.assertEqual(Path(path.strip('"')), Path(link.TargetPath))
+        self.assertEqual(int(index), 0)
 
 
 class OllamaSettingsTests(unittest.TestCase):

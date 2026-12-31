@@ -1,8 +1,8 @@
 #![windows_subsystem = "windows"]
 
 use gpui::{
-    App, Application, Bounds, Context, FontWeight, Timer, TitlebarOptions, Window, WindowBounds,
-    WindowOptions, div, prelude::*, px, rgb, size,
+    App, Application, Bounds, Context, FontWeight, Image, ImageFormat, ObjectFit, Timer,
+    TitlebarOptions, Window, WindowBounds, WindowOptions, div, img, prelude::*, px, rgb, size,
 };
 use std::{
     env,
@@ -11,6 +11,7 @@ use std::{
     os::windows::process::CommandExt,
     path::PathBuf,
     process::{Child, Command, Stdio},
+    sync::Arc,
     sync::mpsc::{self, Receiver},
     thread,
     time::Duration,
@@ -47,6 +48,7 @@ fn open_editor() -> bool {
 }
 
 struct Panel {
+    logo: Arc<Image>,
     process: Option<Child>,
     events: Option<Receiver<[String; 2]>>,
     states: [String; 5],
@@ -57,6 +59,10 @@ struct Panel {
 impl Panel {
     fn new(cx: &mut Context<Self>) -> Self {
         let mut panel = Self {
+            logo: Arc::new(Image::from_bytes(
+                ImageFormat::Png,
+                include_bytes!("../../dashboard/public/logo-openshorts.png").to_vec(),
+            )),
             process: None,
             events: None,
             states: Default::default(),
@@ -213,9 +219,15 @@ impl Render for Panel {
                 div()
                     .flex()
                     .items_center()
-                    .justify_between()
+                    .gap_3()
+                    .child(
+                        img(self.logo.clone())
+                            .size(px(34.))
+                            .object_fit(ObjectFit::Contain),
+                    )
                     .child(
                         div()
+                            .flex_1()
                             .text_size(px(26.))
                             .font_weight(FontWeight::BOLD)
                             .child("OpenShorts"),

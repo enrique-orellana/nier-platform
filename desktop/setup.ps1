@@ -80,6 +80,7 @@ $shortcut = Join-Path ([Environment]::GetFolderPath('Desktop')) 'OpenShorts.lnk'
 $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
 if ($link.TargetPath -and $link.TargetPath -ne $exe) { throw 'Another OpenShorts shortcut already exists.' }
 $link.TargetPath = $exe
+$link.IconLocation = "$exe,0"
 $link.WorkingDirectory = $PWD.Path
 $link.Description = 'Start the OpenShorts desktop editor and local services'
 $link.Save()
